@@ -315,7 +315,9 @@ export default function Recover({ onRecovered }: RecoverProps) {
   }, []);
 
   const unlockExisting = useCallback(async () => {
-    if (!unlockPassword || unlocking) return;
+    // Never while recovery is finishing: it has already chosen between
+    // adding to this keystore and replacing it.
+    if (!unlockPassword || unlocking || loading) return;
     setUnlocking(true);
     setError(null);
     try {
@@ -331,7 +333,7 @@ export default function Recover({ onRecovered }: RecoverProps) {
     } finally {
       setUnlocking(false);
     }
-  }, [unlockPassword, unlocking]);
+  }, [unlockPassword, unlocking, loading]);
 
   // Case (a) bootstrap: if the URL carries an externalUserId, try to
   // pre-fill the email from a previously-recorded recovery email on
@@ -686,7 +688,7 @@ export default function Recover({ onRecovered }: RecoverProps) {
   }, [challengeId, otp, pickedToken, candidates, pinnedExternalUserId, pinnedResourceId, email, emailMasked, buildClient, abandonSpentChallenge, keystoreMode]);
 
   const completeRecovery = useCallback(async () => {
-    if (!verifyResult || !ephemeralPrivateKeyHex) return;
+    if (!verifyResult || !ephemeralPrivateKeyHex || unlocking) return;
     // Re-read: the wallet may have auto-locked (or been unlocked
     // elsewhere) since this screen decided what to show.
     const mode = await readKeystoreMode().catch(() => "locked" as const);
@@ -828,12 +830,30 @@ export default function Recover({ onRecovered }: RecoverProps) {
       // session, sparing the user a redundant OTP prompt seconds
       // after they typed one.
       setStatusMessage("Saving wallet on this device...");
-      if (verifyResult.externalUserId && !keepHubUser) {
-        await walletStore.setInstallId(verifyResult.externalUserId);
-      }
-      if (addToExisting) {
+      // Last check before writing: the keystore may have been unlocked
+      // or locked during the passkey ceremony. Never replace a keystore
+      // that is now unlocked, and never add to one that is now locked.
+      const finalMode = await readKeystoreMode();
+      if (finalMode !== mode) setKeystoreMode(finalMode);
+      if (finalMode === "unlocked") {
+        const keepNow = await hubUserToKeep(finalMode);
+        if (keepNow && verifyResult.externalUserId && verifyResult.externalUserId !== keepNow) {
+          throw new Error(DIFFERENT_HUB_USER_MESSAGE);
+        }
+        if (verifyResult.externalUserId && !keepNow) {
+          await walletStore.setInstallId(verifyResult.externalUserId);
+        }
         await walletStore.recoverAccount(baseAccount);
+      } else if (addToExisting) {
+        // Locked (or gone) since the user chose to keep it; no password
+        // was asked for, so there is nothing to seal with.
+        throw new Error(
+          "Your wallet locked while you were recovering. Unlock it above to keep your other wallets, or set a new password, then try again.",
+        );
       } else {
+        if (verifyResult.externalUserId) {
+          await walletStore.setInstallId(verifyResult.externalUserId);
+        }
         await walletStore.completeOnboarding(password, baseAccount);
       }
 
@@ -873,6 +893,7 @@ export default function Recover({ onRecovered }: RecoverProps) {
     navigate,
     onRecovered,
     keystoreMode,
+    unlocking,
   ]);
 
   const otpHint = useMemo(() => {
@@ -952,7 +973,7 @@ export default function Recover({ onRecovered }: RecoverProps) {
               value={unlockPassword}
               onChange={(e) => setUnlockPassword(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") void unlockExisting();
+                if (e.key === "Enter" && !loading) void unlockExisting();
               }}
               placeholder="Current password"
               autoComplete="current-password"
@@ -1221,7 +1242,7 @@ export default function Recover({ onRecovered }: RecoverProps) {
           <button
             className="btn btn-primary btn-full"
             onClick={completeRecovery}
-            disabled={loading || keystoreMode === null || !password || password !== confirm}
+            disabled={loading || unlocking || keystoreMode === null || !password || password !== confirm}
           >
             {loading
               ? statusMessage ?? "Finalizing..."
