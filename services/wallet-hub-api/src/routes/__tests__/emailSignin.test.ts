@@ -209,6 +209,25 @@ function walletRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
+async function buildServerWithLogs() {
+  const logged: Array<Record<string, unknown>> = [];
+  const app = Fastify({
+    logger: {
+      level: "info",
+      stream: { write: (line: string) => logged.push(JSON.parse(line)) },
+    },
+  });
+  app.decorate("config", { TURNKEY_ORGANIZATION_ID: ROOT_ORG } as never);
+  app.decorate("idTokenSigner", {} as never);
+  app.addHook("onRequest", async (request) => {
+    (request as any).app = { appId: "app", apiKeyId: "key", apiKeyPrefix: "p" };
+  });
+  await app.register(sensible);
+  await app.register(registerRecoveryRoutes, { prefix: "/v1" });
+  await app.ready();
+  return { app, logged };
+}
+
 async function buildServer() {
   const app = Fastify();
   app.decorate("config", { TURNKEY_ORGANIZATION_ID: ROOT_ORG } as never);
@@ -672,6 +691,157 @@ describe("email sign-in", () => {
 
     expect(res.statusCode).toBe(401);
     expect(res.payload).not.toMatch(/session-jwt/);
+  });
+
+  describe("Turnkey error mapping and server-side email validation", () => {
+    it("maps Turnkey max-OTP error to 429 OTP_RATE_LIMITED with Retry-After, logged at warn with masked email", async () => {
+      const { app, logged } = await buildServerWithLogs();
+      mocks.turnkey.initOtp.mockRejectedValueOnce({
+        code: 3,
+        message: "Turnkey error 3: Max number of OTPs have been initiated please wait and try again",
+        details: null,
+      });
+
+      const res = await signin(app, "alice.secret@example.com");
+
+      expect(res.statusCode).toBe(429);
+      expect(Number(res.headers["retry-after"])).toBe(60);
+      expect(res.json()).toMatchObject({
+        statusCode: 429,
+        code: "OTP_RATE_LIMITED",
+      });
+      const warnLogs = logged.filter((l) => l.level === 40);
+      const errLogs = logged.filter((l) => l.level === 50);
+      expect(warnLogs.length).toBeGreaterThan(0);
+      expect(errLogs).toHaveLength(0);
+      expect(JSON.stringify(logged)).not.toContain("alice.secret@example.com");
+      expect(JSON.stringify(warnLogs)).toContain("a****t@example.com");
+    });
+
+    it("maps Turnkey 'could not reach email' to 422 EMAIL_UNREACHABLE, logged at warn with masked email", async () => {
+      const { app, logged } = await buildServerWithLogs();
+      mocks.turnkey.initOtp.mockRejectedValueOnce({
+        code: 3,
+        message: "Turnkey error 3: could not reach email",
+        details: null,
+      });
+
+      const res = await signin(app, "alice.secret@example.com");
+
+      expect(res.statusCode).toBe(422);
+      expect(res.json()).toMatchObject({
+        statusCode: 422,
+        code: "EMAIL_UNREACHABLE",
+      });
+      expect(logged.filter((l) => l.level === 40).length).toBeGreaterThan(0);
+      expect(logged.filter((l) => l.level === 50)).toHaveLength(0);
+      expect(JSON.stringify(logged)).not.toContain("alice.secret@example.com");
+    });
+
+    it.each([
+      "Turnkey error 3: invalid email MX record for email alice.secret@no-mx.example",
+      "Turnkey error 3: invalid email TLD passed for email alice.secret@no-mx.example",
+      "Turnkey error 3: invalid email address provided",
+    ])("maps Turnkey %s to 400 INVALID_EMAIL at warn level without logging raw email", async (message) => {
+      const { app, logged } = await buildServerWithLogs();
+      mocks.turnkey.initOtp.mockRejectedValueOnce({
+        code: 3,
+        message,
+        details: null,
+      });
+
+      const res = await signin(app, "alice.secret@no-mx.example");
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({
+        statusCode: 400,
+        code: "INVALID_EMAIL",
+      });
+      expect(logged.filter((l) => l.level === 40).length).toBeGreaterThan(0);
+      expect(logged.filter((l) => l.level === 50)).toHaveLength(0);
+      expect(JSON.stringify(logged)).not.toContain("alice.secret@no-mx.example");
+    });
+
+    it("uses structured Turnkey details and RetryInfo over message text", async () => {
+      const { app } = await buildServerWithLogs();
+      mocks.turnkey.initOtp.mockRejectedValueOnce({
+        code: 3,
+        message: "Turnkey error 3: opaque",
+        details: [
+          { reason: "MAX_OTP_INITIATED" },
+          { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "120s" },
+        ],
+      });
+
+      const res = await signin(app);
+
+      expect(res.statusCode).toBe(429);
+      expect(res.headers["retry-after"]).toBe("120");
+      expect(res.json()).toMatchObject({ code: "OTP_RATE_LIMITED" });
+    });
+
+    it("keeps unmapped Turnkey errors as HTTP 500", async () => {
+      const { app } = await buildServerWithLogs();
+      mocks.turnkey.initOtp.mockRejectedValueOnce({
+        code: 14,
+        message: "Turnkey error 14: upstream unavailable",
+        details: null,
+      });
+
+      const res = await signin(app);
+      expect(res.statusCode).toBe(500);
+
+      mocks.turnkey.initOtp.mockRejectedValueOnce({
+        code: 3,
+        message: "Turnkey error 3: unexpected organization configuration",
+        details: null,
+      });
+      const res2 = await signin(app);
+      expect(res2.statusCode).toBe(500);
+    });
+
+    it("rejects typo TLDs and bad syntax server-side before calling Turnkey or DB", async () => {
+      const { app, logged } = await buildServerWithLogs();
+
+      for (const bad of [
+        "not-an-email",
+        "alice@example.con",
+        "alice@example.comm",
+        "alice@example.xom",
+        "alice@example.vom",
+        "alice@example.comi",
+      ]) {
+        const res = await signin(app, bad);
+        expect(res.statusCode).toBe(400);
+        expect(res.json()).toMatchObject({ statusCode: 400, code: "INVALID_EMAIL" });
+      }
+
+      expect(mocks.turnkey.initOtp).not.toHaveBeenCalled();
+      expect(mocks.countRecentChallenges).not.toHaveBeenCalled();
+      expect(logged.filter((l) => l.level === 50)).toHaveLength(0);
+      expect(JSON.stringify(logged)).not.toContain("alice@example.con");
+    });
+
+    it.each(["alice@gmal.com", "alice@gamil.com", "alice@hmail.com"])(
+      "returns a 'Did you mean gmail.com?' hint for %s before calling Turnkey",
+      async (typoEmail) => {
+        const { app, logged } = await buildServerWithLogs();
+
+        const res = await signin(app, typoEmail);
+
+        expect(res.statusCode).toBe(400);
+        expect(res.json()).toMatchObject({
+          statusCode: 400,
+          code: "INVALID_EMAIL",
+          hint: "Did you mean gmail.com?",
+        });
+        expect(res.json().message).toContain("Did you mean gmail.com?");
+        expect(mocks.turnkey.initOtp).not.toHaveBeenCalled();
+        expect(logged.filter((l) => l.level === 40).length).toBeGreaterThan(0);
+        expect(logged.filter((l) => l.level === 50)).toHaveLength(0);
+        expect(JSON.stringify(logged)).not.toContain(typoEmail);
+      },
+    );
   });
 });
 
