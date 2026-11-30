@@ -8,8 +8,10 @@ import { auditEvent } from "../audit/audit.js";
 import { computeDisplayHash } from "../signingRequests/displayHash.js";
 import { decodeDisplayableUtf8 } from "../signingRequests/messageGuards.js";
 import { buildBip322ToSignPsbtBase64, computeBip322ToSignTaprootSighash, extractBip322TaprootSignature64 } from "../bitcoin/bip322.js";
-import { createArchRpcClient, submitArchTransaction, parsePubkey, getFinalizedBlockhash, waitForProcessedTransaction } from "../arch/arch.js";
+import { createArchRpcClient, parsePubkey, getFinalizedBlockhash, waitForProcessedTransaction } from "../arch/arch.js";
 import { resolveDestTokenAccount } from "../arch/tokenAccount.js";
+import { broadcastArchTransaction } from "../arch/broadcast.js";
+import { archTxidFields, computeArchTxidHex } from "../arch/txid.js";
 import { getTurnkeyResourceByIdForApp, updateTurnkeyResourceDefaultPublicKeyHexForApp } from "../db/queries.js";
 import { getTurnkeyClient } from "../turnkey/store.js";
 import { SystemInstruction as SystemInstructionUtil, SanitizedMessageUtil, SignatureUtil, PubkeyUtil, type Instruction, type Pubkey, type AccountMeta } from "@arch-network/arch-sdk";
@@ -1437,15 +1439,21 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
 
       if (!archRpcUrl) return reply.notImplemented("ARCH_RPC_NODE_URL not configured");
 
+      // The txid is a hash of the signed transaction, so it is known before
+      // broadcasting. Recording it with the claim lets GET reconcile the
+      // row from the chain even if the broadcast reply is lost or this
+      // process dies before the reply arrives.
+      const localTxidHex = computeArchTxidHex(runtimeTransaction);
+
       // SECURITY: claim the row atomically BEFORE broadcasting so two
-      // parallel /submit calls can't both reach `submitArchTransaction`
+      // parallel /submit calls can't both reach the broadcast
       // for the same signing request (would result in double-submit /
       // double-spend exposure on the Arch network).
       const claimed = await withDbTransaction(db, (client) =>
         markSigningRequestSubmitted(client, {
           id: row.id,
           submittedSignatureJson: submittedSigJson,
-          resultJson: null
+          resultJson: archTxidFields(localTxidHex)
         })
       );
       if (!claimed) {
@@ -1459,41 +1467,81 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
           signingRequestId: row.id,
           actionType: row.action_type,
           nodeUrl: archRpcUrl,
-          signWith: storedSignWith
+          signWith: storedSignWith,
+          txidHex: localTxidHex
         },
         "arch.send_transaction.requested"
       );
-      let txidHex: string;
-      try {
-        txidHex = await submitArchTransaction({ nodeUrl: archRpcUrl, tx: runtimeTransaction });
-      } catch (err: any) {
+      const broadcast = await broadcastArchTransaction({ nodeUrl: archRpcUrl, tx: runtimeTransaction });
+
+      if (broadcast.kind === "rejected") {
+        // The node refused it: nothing went out, so this is a real failure.
         await withDbTransaction(db, (client) =>
           markSigningRequestFailed(client, {
             id: row.id,
-            errorJson: { phase: "broadcast", message: err?.message ?? String(err) }
+            errorJson: { phase: "broadcast", message: broadcast.message, ...archTxidFields(localTxidHex) }
           })
         );
-        throw err;
+        server.log.warn(
+          { signingRequestId: row.id, txidHex: localTxidHex, code: broadcast.code, httpStatus: broadcast.httpStatus, message: broadcast.message },
+          "arch.send_transaction.rejected"
+        );
+        return reply.code(422).send({
+          statusCode: 422,
+          error: "ArchBroadcastRejected",
+          message: `The Arch node rejected the transaction: ${broadcast.message}`
+        });
       }
+
+      if (broadcast.kind === "unknown") {
+        // We never got the node's answer: the transaction may still land.
+        // Reporting a failure here is what made users retry and send
+        // twice. Leave the row `submitted` with its txid and let the
+        // client poll GET, which reconciles it against the chain.
+        server.log.warn(
+          { signingRequestId: row.id, txidHex: localTxidHex, message: broadcast.message },
+          "arch.send_transaction.unknown"
+        );
+        return {
+          signingRequestId: row.id,
+          status: "submitted",
+          result: {
+            ...archTxidFields(localTxidHex),
+            broadcastStatus: "unknown",
+            broadcastError: broadcast.message,
+            turnkeyActivityId: body.turnkeyActivityId ?? null
+          }
+        };
+      }
+
       // Arch RPC txids are 32-byte values; the RPC returns them as a 64-hex string.
       // For client UX (wallet/explorer-like), we return base58 while preserving the hex for RPC lookups.
-      const txidBase58 = (() => {
-        try {
-          const buf = Buffer.from(txidHex, "hex");
-          return buf.length === 32 ? bs58.encode(buf) : null;
-        } catch {
-          return null;
-        }
-      })();
+      const txidHex = broadcast.txidHex;
+      const { txidBase58 } = archTxidFields(txidHex);
+      if (txidHex !== localTxidHex) {
+        // Not expected. Trust the node's txid and record it in place of ours.
+        server.log.error(
+          { signingRequestId: row.id, txidHex, localTxidHex },
+          "arch.send_transaction.txid_mismatch"
+        );
+        await withDbTransaction(db, async (client) => {
+          await client.query(
+            `UPDATE signing_requests
+                SET result_json = $2::jsonb,
+                    updated_at = NOW()
+              WHERE id = $1`,
+            [row.id, JSON.stringify(archTxidFields(txidHex))]
+          );
+        });
+      }
       server.log.info(
         { signingRequestId: row.id, txidHex, txidBase58, nodeUrl: archRpcUrl },
         "arch.send_transaction.accepted"
       );
 
       const submitResult = {
-        txid: txidBase58 ?? txidHex,
-        txidHex,
-        txidBase58,
+        ...archTxidFields(txidHex),
+        broadcastStatus: "accepted" as const,
         turnkeyActivityId: body.turnkeyActivityId ?? null,
         runtimeTransaction: {
           version: runtimeTransaction.version,
@@ -1501,22 +1549,6 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
           message: runtimeTransaction.message
         }
       };
-
-      // The row was already transitioned to `submitted` above; here we
-      // just record the broadcast result so client status reads have
-      // the txid. We update by id only (status is already submitted).
-      await withDbTransaction(db, async (client) => {
-        await client.query(
-          `UPDATE signing_requests
-              SET result_json = $2::jsonb,
-                  updated_at = NOW()
-            WHERE id = $1`,
-          [
-            row.id,
-            JSON.stringify({ txid: txidBase58 ?? txidHex, txidHex, txidBase58 })
-          ]
-        );
-      });
 
       // Best-effort: wait briefly for execution result so we can return a truthful status to clients/UX.
       const processed = await waitForProcessedTransaction({
