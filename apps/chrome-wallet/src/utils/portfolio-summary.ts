@@ -16,7 +16,10 @@ export interface HoldingsSnapshot {
   btcPartial: boolean;
   /** Null when the Arch account couldn't be read. */
   archLamports: number | null;
-  tokenCount: number;
+  /** Null while the token list isn't known (still loading, or failed). */
+  tokenCount: number | null;
+  /** The token list couldn't be read. */
+  tokensUnavailable?: boolean;
 }
 
 export type PortfolioTone = "value" | "test" | "empty" | "unavailable";
@@ -63,7 +66,9 @@ export function describePortfolio(
   if (btcSats === null) notes.push("Bitcoin balance couldn't be loaded");
   else if (snapshot.btcPartial) notes.push("Some Bitcoin addresses couldn't be loaded");
   if (archLamports === null) notes.push("ARCH balance couldn't be loaded");
+  if (snapshot.tokensUnavailable) notes.push("Token balances couldn't be loaded");
 
+  // Unknown tokens are not "no tokens": a token-only wallet must not read as empty.
   const isEmpty = (btcSats ?? 0) === 0 && (archLamports ?? 0) === 0 && snapshot.tokenCount === 0;
   if (isEmpty && notes.length === 0) {
     return { tone: "empty", primary: formatBtc(0), secondary: "No assets yet", notes };
