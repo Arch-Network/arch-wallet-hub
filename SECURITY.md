@@ -62,8 +62,11 @@ Top-level invariants the codebase enforces:
 
 1. **Per-user isolation.** No server endpoint will sign for
    `externalUserId` X using credentials proving control of `externalUserId`
-   Y. Enforced in `services/wallet-hub-api/src/routes/signingRequests.ts`
-   via `assertCallerOwnsResource`.
+   Y. Enforced by `services/wallet-hub-api/src/plugins/sessionAuth.ts`
+   (binds the request's `externalUserId` to the session principal on the
+   routes in `SESSION_ENFORCED_ROUTES`) plus the `resource.user_id` /
+   `row.user_id` ownership checks in
+   `services/wallet-hub-api/src/routes/signingRequests.ts`.
 2. **Origin-bound dApp permissions.** Browser-extension RPC calls are
    keyed by `sender.tab.url` and `sender.id === chrome.runtime.id` in
    `apps/chrome-wallet/entrypoints/background.ts`; cross-extension
@@ -71,5 +74,8 @@ Top-level invariants the codebase enforces:
 3. **Display = sign.** What the user approves in the Approve UI must
    be the byte-for-byte payload signed. Mismatch is treated as a bug,
    not a UX trade-off.
-4. **Secrets never in logs.** `services/wallet-hub-api/src/audit/audit.ts`
-   redacts known sensitive fields before INSERT.
+4. **Secrets never in logs.** Goal, not yet enforced for the audit log:
+   `services/wallet-hub-api/src/audit/audit.ts` does **not** redact
+   payloads, and some audit payloads carry raw upstream (Turnkey) error
+   text that can include email addresses. Route payloads through a
+   redactor before INSERT before relying on this invariant.

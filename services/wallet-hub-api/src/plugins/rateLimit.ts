@@ -168,7 +168,12 @@ const rateLimitPlugin: FastifyPluginAsync = async (server) => {
     server.log.warn("Rate limiting is DISABLED (RATE_LIMIT_ENABLED=false)");
     return;
   }
-  server.log.info({ mode }, "Rate limiting is enabled (per-group limits, see plugins/rateLimit.ts)");
+  // Groups that 429 even in log mode (RATE_LIMIT_ENFORCE_GROUPS).
+  const enforcedGroups = new Set<RateLimitGroup>(server.config.RATE_LIMIT_ENFORCE_GROUPS ?? []);
+  server.log.info(
+    { mode, enforcedGroups: [...enforcedGroups] },
+    "Rate limiting is enabled (per-group limits, see plugins/rateLimit.ts)",
+  );
 
   await server.register(rateLimit, {
     global: false,
@@ -203,10 +208,11 @@ const rateLimitPlugin: FastifyPluginAsync = async (server) => {
   // Both modes stop at the first exceeded check, so log-only counts
   // exactly what enforcing would.
   async function limitRequest(request: FastifyRequest, reply: FastifyReply) {
-    for (const check of checks[request.routeOptions.config.rateLimitGroup ?? "global"]) {
+    const group = request.routeOptions.config.rateLimitGroup ?? "global";
+    for (const check of checks[group]) {
       const exceeded = await check(request, reply);
       if (!exceeded) continue;
-      if (mode === "enforce") throw exceeded.error;
+      if (mode === "enforce" || enforcedGroups.has(group)) throw exceeded.error;
       reply.removeHeader("retry-after");
       request.log.warn(
         {

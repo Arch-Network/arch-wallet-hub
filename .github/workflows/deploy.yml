@@ -27,6 +27,8 @@ concurrency:
 
 jobs:
   build-and-deploy:
+    # Manual runs can be started from any branch; only main deploys.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

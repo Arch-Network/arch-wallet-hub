@@ -22,6 +22,9 @@ jobs:
       # Required for npm provenance attestation (Sigstore signing
       # via the GitHub OIDC token).
       id-token: write
+    # Configure required reviewers on this environment and move NPM_TOKEN
+    # into it, so a publish needs a second person.
+    environment: npm-publish
     defaults:
       run:
         working-directory: packages/wallet-hub-sdk
@@ -34,6 +37,21 @@ jobs:
         with:
           node-version: "22.23.4"
           registry-url: "https://registry.npmjs.org"
+
+      # Only release commits that are already on main (reviewed and
+      # merged). A tag or a manual run can otherwise point at any commit
+      # anyone with write access pushed.
+      - name: Refuse commits that are not on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          status=$(gh api "repos/$REPO/compare/main...$SHA" --jq .status)
+          if [ "$status" != "identical" ] && [ "$status" != "behind" ]; then
+            echo "::error::$SHA is not on main (compare status: $status). Merge it first, then release."
+            exit 1
+          fi
 
       - name: Determine version
         id: version
@@ -52,7 +70,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies
-        run: npm ci || npm install
+        run: npm ci
 
       - name: Set package version
         env:
