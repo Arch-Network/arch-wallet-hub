@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { interpretMessage, parseSiwaMessage } from "../sign-message";
+import {
+  interpretMessage,
+  isTransactionHashLikeMessage,
+  parseSiwaMessage,
+  signMessageRefusal,
+  TRANSACTION_HASH_MESSAGE_ERROR,
+} from "../sign-message";
 
 describe("interpretMessage", () => {
   function hex(s: string): string {
@@ -179,3 +185,52 @@ describe("interpretMessage > SIWA", () => {
   });
 });
 
+describe("isTransactionHashLikeMessage / signMessageRefusal", () => {
+  // Shape of SanitizedMessageUtil.hash: lowercase hex of a 32-byte digest.
+  const TX_HASH = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+  const ascii = (s: string) => new TextEncoder().encode(s);
+  const asciiHex = (s: string) =>
+    Array.from(ascii(s), (b) => b.toString(16).padStart(2, "0")).join("");
+
+  it("flags 32 raw bytes", () => {
+    expect(isTransactionHashLikeMessage(new Uint8Array(32).fill(0xab))).toBe(true);
+    expect(signMessageRefusal(TX_HASH)).toBe(TRANSACTION_HASH_MESSAGE_ERROR);
+  });
+
+  it.each([
+    ["lowercase", TX_HASH],
+    ["uppercase", TX_HASH.toUpperCase()],
+    ["mixed case", TX_HASH.slice(0, 32).toUpperCase() + TX_HASH.slice(32)],
+    ["0x-prefixed", `0x${TX_HASH}`],
+    ["0X-prefixed uppercase", `0X${TX_HASH.toUpperCase()}`],
+  ])("flags 64 ASCII hex chars (%s)", (_label, text) => {
+    expect(isTransactionHashLikeMessage(ascii(text))).toBe(true);
+    expect(signMessageRefusal(asciiHex(text))).toBe(TRANSACTION_HASH_MESSAGE_ERROR);
+  });
+
+  it.each([
+    ["63 hex chars", TX_HASH.slice(0, 63)],
+    ["65 hex chars", `${TX_HASH}a`],
+    ["0x + 63 hex chars", `0x${TX_HASH.slice(0, 63)}`],
+    ["0x + 65 hex chars", `0x${TX_HASH}a`],
+    ["64 chars, not all hex", `${TX_HASH.slice(0, 63)}g`],
+    ["64 chars of prose", "Sign in to example.com to prove you own this wallet. Nonce: 1234"],
+    ["66 chars without 0x", `ab${TX_HASH}`],
+    ["short text", "Hello, Arch!"],
+  ])("allows %s", (_label, text) => {
+    expect(isTransactionHashLikeMessage(ascii(text))).toBe(false);
+    expect(signMessageRefusal(asciiHex(text))).toBeNull();
+  });
+
+  it("allows 31 and 33 raw bytes and 64 non-ASCII bytes", () => {
+    expect(isTransactionHashLikeMessage(new Uint8Array(31))).toBe(false);
+    expect(isTransactionHashLikeMessage(new Uint8Array(33))).toBe(false);
+    expect(isTransactionHashLikeMessage(new Uint8Array(64).fill(0xff))).toBe(false);
+  });
+
+  it("refuses a missing or non-string message", () => {
+    expect(signMessageRefusal(undefined)).not.toBeNull();
+    expect(signMessageRefusal("")).not.toBeNull();
+    expect(signMessageRefusal(42)).not.toBeNull();
+  });
+});

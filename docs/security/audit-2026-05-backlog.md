@@ -51,7 +51,7 @@ triage (Critical / High / Medium / Low / Info).
 - **M4** Approve response broadcast to ALL tabs — DONE (per-tab delivery)
 - **M5** PSBT with unknown fee approvable — OPEN: hard-block when `exactFee=false` and value > N sats
 - **M6** PSBT no max-value sanity check — OPEN: introduce per-account "max spend without confirmation" guard
-- **M7** Binary `SIGN_MESSAGE` approvable — OPEN: render 32-byte payloads as a "this looks like a transaction hash" warning, gate behind extra checkbox
+- **M7** Binary `SIGN_MESSAGE` approvable — DONE for transaction hashes (refused, not warned). The planned 32-byte check was insufficient: an Arch transaction signature is BIP-322 over `SanitizedMessageUtil.hash`, which is the 64-char hex digest as ASCII bytes, so a dapp could send those 64 printable characters and get a valid transaction signature from a plain-text "Sign Message" card. `SIGN_MESSAGE` / `arch.sign_message` now refuse messages that are 32 raw bytes or 64 hex chars (any case, optional `0x`): the background rejects them before a popup opens, Approve and the Hub-response verifier refuse to sign them, and the Hub returns 400. Dapps must use `signArchMessageHash`, which shows a blind-signing warning. Other binary payloads still show the existing blind-signing warning.
 - **M8** `innerHTML` in sidepanel error fallback — DONE (textContent / createElement)
 - **M9** Clipboard no auto-clear — OPEN: clear after 30s for address/key copies
 - **M10** Recovery email enumeration — OPEN: server already partially addressed via candidate masking; client should hide candidate count

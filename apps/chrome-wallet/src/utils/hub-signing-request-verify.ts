@@ -23,6 +23,7 @@ import * as bitcoin from "bitcoinjs-lib";
 import bs58 from "bs58";
 import { archMessageFee, type ArchFee } from "./arch-fee";
 import { bytesToHex, computeBip322ToSignTaprootSighash, hexToBytes } from "./bip322";
+import { isTransactionHashLikeMessage, TRANSACTION_HASH_MESSAGE_ERROR } from "./sign-message";
 import { parseU64DecimalString } from "./u64-amount";
 
 export type HubSigningIntent =
@@ -280,7 +281,10 @@ function verifySignMessage(
   expectSigner(display.account, archAddress, signerScript);
   if (asObj(display.message, "display message").hex !== messageHex) mismatch("message");
   if (payload.messageHex !== undefined && payload.messageHex !== messageHex) mismatch("messageHex");
-  return hexToBytes(messageHex);
+  const bytes = hexToBytes(messageHex);
+  // Signing these bytes would produce a valid Arch transaction signature.
+  if (isTransactionHashLikeMessage(bytes)) throw new Error(TRANSACTION_HASH_MESSAGE_ERROR);
+  return bytes;
 }
 
 /**

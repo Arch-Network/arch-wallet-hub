@@ -356,6 +356,14 @@ describe("verifyHubSigningRequest: tampered Hub responses are refused", () => {
     expect(() => verify(MESSAGE, hub)).toThrow(/payloadHex/);
   });
 
+  it("refuses to sign a message that looks like a transaction hash, even if the Hub built it", () => {
+    // BIP-322 over these ASCII bytes is a valid Arch transaction signature.
+    const txHash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    const messageHex = Buffer.from(txHash, "utf8").toString("hex");
+    const hub = hubSignMessage(messageHex);
+    expect(() => verify({ type: "arch.sign_message", messageHex }, hub)).toThrow(/transaction hash/);
+  });
+
   it("rejects a dapp amount that is not a strict u64 decimal string", () => {
     const hub = hubTransaction(TRANSFER);
     expect(() => verify({ ...TRANSFER, lamports: "0x2540BE400" } as HubSigningIntent, hub)).toThrow(/lamports/);
