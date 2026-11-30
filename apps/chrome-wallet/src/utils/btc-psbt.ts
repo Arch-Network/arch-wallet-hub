@@ -9,7 +9,7 @@ import { requireRecipientAddress } from "./btc-address";
 // `@bitcoinerlab/secp256k1` is a pure-JS implementation that works in
 // MV3 service workers (no WASM, no native bindings).
 let ecclibInitialized = false;
-function ensureEccLib() {
+export function ensureEccLib() {
   if (!ecclibInitialized) {
     bitcoin.initEccLib(ecc);
     ecclibInitialized = true;
@@ -99,11 +99,11 @@ export function selectUtxos(
 }
 
 /** Approximate vsize for a P2TR-only tx with `inputCount` inputs and `outputCount` outputs. */
-function estimateTxSize(inputCount: number, outputCount: number): number {
+export function estimateTxSize(inputCount: number, outputCount: number): number {
   return 10.5 + inputCount * 57.5 + outputCount * 43;
 }
 
-function networkFromAddress(addr: string): bitcoin.Network {
+export function networkFromAddress(addr: string): bitcoin.Network {
   const isTestnet = addr.startsWith("tb1") || addr.startsWith("bcrt1");
   return isTestnet ? bitcoin.networks.testnet : bitcoin.networks.bitcoin;
 }

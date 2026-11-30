@@ -26,6 +26,12 @@ import { identityAddress } from "../../state/account-addresses";
 import QrScanner from "../../components/QrScanner";
 import BackBar from "../../components/BackBar";
 import { buildUnsignedPsbt, finalizeSignedPsbt } from "../../utils/btc-psbt";
+import { buildSendAllPsbt } from "../../utils/btc-send-all";
+import {
+  canSignPreparedBtc,
+  createLatestOnly,
+  feeTierAfterFailedPrepare,
+} from "../../utils/btc-prepare-sequence";
 import { dustThresholdForAddress } from "../../utils/btc-dust";
 import {
   buildExplorerUrl,
@@ -72,7 +78,13 @@ import {
 import SessionBootstrapper from "../../session/SessionBootstrapper";
 import {
   btcInputToUsd,
+  parseArchAmountToLamports,
+  parseBtcAmountToSats,
+  parseTokenDisplayAmountToRaw,
   rawTokenAmountToInput,
+  tryParseArchAmountToLamports,
+  tryParseBtcAmountToSats,
+  tryParseTokenDisplayAmountToRaw,
   usdInputToBtc,
 } from "../../utils/send-amounts";
 import { displayAmountUsd, tokenUsdValue, usdPerUnitForMint } from "../../utils/token-usd";
@@ -153,10 +165,17 @@ function renderAssetIcon(
 interface BtcPrepareResult {
   psbtHex: string;
   psbtBase64: string;
+  /** Exactly what the recipient output pays; the review renders this. */
+  amountSats: number;
+  toAddress: string;
   feeSats: number;
   feeRate: number;
   changeSats: number;
   inputCount: number;
+  /** Fee tier this PSBT was built at. */
+  feeTierId: FeeTierId;
+  /** Built by the MAX ("send everything") path: no change, amount = total - fee. */
+  sendAll: boolean;
 }
 
 const ASSET_META: Record<AssetType, { label: string; unit: string }> = {
@@ -249,6 +268,12 @@ export default function Send({ networkStatus }: SendProps) {
   const [preparing, setPreparing] = useState(false);
   const [feeTiers, setFeeTiers] = useState<FeeTier[]>(() => buildFeeTiers(null));
   const [feeTierId, setFeeTierId] = useState<FeeTierId>(DEFAULT_FEE_TIER_ID);
+  // MAX on a BTC send: spend every spendable UTXO and derive the
+  // amount from the fee, instead of sending the typed amount.
+  const [btcSendAll, setBtcSendAll] = useState(false);
+  const [prepareGate] = useState(createLatestOnly);
+  const btcPrepareRef = useRef<BtcPrepareResult | null>(null);
+  btcPrepareRef.current = btcPrepare;
 
   useEffect(() => {
     setReviewRecipient(null);
@@ -403,6 +428,7 @@ export default function Send({ networkStatus }: SendProps) {
         setAsset(f.asset as AssetType);
         setRecipient(f.asset === "btc" ? normalizeBtcAddress(f.recipient) : f.recipient);
         setAmount(f.amount);
+        setBtcSendAll(f.asset === "btc" && f.sendAll === true);
         // APL token selection is two-phase: stash the mint here,
         // a separate effect (below) resolves it against tokensHeld
         // once that list finishes loading.
@@ -443,11 +469,12 @@ export default function Send({ networkStatus }: SendProps) {
         selectedTokenMint: selectedToken?.mint ?? null,
         recipient,
         amount,
+        ...(asset === "btc" && btcSendAll ? { sendAll: true } : {}),
       },
       accountId: activeAccount.id,
       network: state.network,
     });
-  }, [step, asset, selectedToken?.mint, recipient, amount, activeAccount?.id, state.network]);
+  }, [step, asset, selectedToken?.mint, recipient, amount, btcSendAll, activeAccount?.id, state.network]);
 
   // Drop the parked form once a transaction broadcasts. We don't
   // want a successful send to leave its inputs lingering and
@@ -542,6 +569,12 @@ export default function Send({ networkStatus }: SendProps) {
       },
     ) => {
       if (!activeAccount || !recipient || !amount) return;
+      // Only the latest prepare may touch state: tier clicks can
+      // resolve out of order, and the user may leave the review
+      // screen while one is in flight.
+      const ticket = prepareGate.begin();
+      const activeTierId = opts?.feeTier ?? feeTierId;
+      const sendAll = btcSendAll;
       setPreparing(true);
       setError("");
       if (!opts?.keepStep) setBtcPrepare(null);
@@ -555,15 +588,18 @@ export default function Send({ networkStatus }: SendProps) {
           );
         }
         const toAddress = checked.address;
-        const amountSats = Math.round((Number(amount) || 0) * 1e8);
+        // Exact decimal parse: a float round-trip sent 1,235 sats for
+        // "0.000012345" while the review showed the typed string.
+        const amountSats = sendAll ? 0 : parseBtcAmountToSats(amount);
         // Dust threshold depends on the recipient's script type:
         // P2WPKH=294, P2TR/P2WSH=330, P2SH=540, P2PKH=546. The old
         // hardcoded 546 blocked legitimately-relayable small sends
         // to SegWit/Taproot recipients (which most modern wallets
         // are). dustThresholdForAddress() returns the canonical
         // post-segwit value matching Bitcoin Core's policy.
+        // Send-all checks dust against the derived amount itself.
         const recipientDust = dustThresholdForAddress(toAddress);
-        if (amountSats < recipientDust) {
+        if (!sendAll && amountSats < recipientDust) {
           throw new Error(`Amount too small (minimum ${recipientDust} sats for this address type)`);
         }
 
@@ -583,38 +619,63 @@ export default function Send({ networkStatus }: SendProps) {
         try {
           const estimates = await indexer.getBtcFeeEstimates();
           nextTiers = buildFeeTiers(estimates);
-          setFeeTiers(nextTiers);
+          if (prepareGate.isCurrent(ticket)) setFeeTiers(nextTiers);
         } catch {
           /* fall back to previously-resolved tiers */
         }
 
-        const activeTierId = opts?.feeTier ?? feeTierId;
         const feeRate = tierById(nextTiers, activeTierId).satPerVbyte;
 
-        const built = await buildUnsignedPsbt({
-          indexer,
-          fromAddress,
-          toAddress,
-          amountSats,
-          feeRate,
-        });
+        const built = sendAll
+          ? await buildSendAllPsbt({ indexer, fromAddress, toAddress, feeRate })
+          : await buildUnsignedPsbt({
+              indexer,
+              fromAddress,
+              toAddress,
+              amountSats,
+              feeRate,
+            });
+        if (!prepareGate.isCurrent(ticket)) return;
         setBtcPrepare({
           psbtHex: built.psbt.toHex(),
           psbtBase64: built.psbt.toBase64(),
+          amountSats: built.amountSats,
+          toAddress: built.toAddress,
           feeSats: built.feeSats,
           feeRate: built.feeRate,
           changeSats: built.changeSats,
           inputCount: built.inputCount,
+          feeTierId: activeTierId,
+          sendAll,
         });
         if (!opts?.keepStep) setStep(3);
       } catch (err: any) {
-        setError(err.message || "Failed to prepare transaction");
+        if (!prepareGate.isCurrent(ticket)) return;
+        const message = err?.message || "Failed to prepare transaction";
+        const prepared = btcPrepareRef.current;
+        if (opts?.keepStep && prepared) {
+          // The PSBT on screen is still the old tier's; put the picker
+          // back on it so what's shown is what would be signed.
+          const keptTier = feeTierAfterFailedPrepare(activeTierId, prepared);
+          setFeeTierId(keptTier);
+          const tried = tierById(feeTiers, activeTierId).label;
+          const kept = tierById(feeTiers, keptTier).label;
+          setError(`Couldn't switch to the ${tried} fee: ${message.replace(/\.?$/, ".")} The fee is still ${kept}.`);
+        } else {
+          setError(message);
+        }
       } finally {
-        setPreparing(false);
+        if (prepareGate.isCurrent(ticket)) setPreparing(false);
       }
     },
-    [activeAccount, recipient, amount, state.network, feeTiers, feeTierId],
+    [activeAccount, recipient, amount, btcSendAll, state.network, feeTiers, feeTierId, prepareGate],
   );
+
+  /** Drop any in-flight prepare, e.g. when leaving the review screen. */
+  const cancelBtcPrepare = useCallback(() => {
+    prepareGate.cancel();
+    setPreparing(false);
+  }, [prepareGate]);
 
   /**
    * User picked a different fee priority on the review screen.
@@ -633,6 +694,9 @@ export default function Send({ networkStatus }: SendProps) {
 
   const handleBtcSign = useCallback(async () => {
     if (!activeAccount || !btcPrepare) return;
+    // Never sign a PSBT that doesn't match the tier on screen, or one
+    // that's about to be replaced by an in-flight re-prepare.
+    if (!canSignPreparedBtc({ preparing, prepared: btcPrepare, selectedTierId: feeTierId })) return;
     setLoading(true);
     setError("");
     try {
@@ -683,7 +747,7 @@ export default function Send({ networkStatus }: SendProps) {
       // explorer for this tx. Amount-only message; no recipient.
       void notifyTxBroadcast({
         title: "Bitcoin transfer broadcast",
-        message: `${formatBtc(Math.round((Number(amount) || 0) * 1e8))} BTC sent`,
+        message: `${formatBtc(btcPrepare.amountSats)} sent`,
         explorerUrl: buildExplorerUrl({ kind: "btc", txid, network: state.network }),
       });
 
@@ -700,7 +764,7 @@ export default function Send({ networkStatus }: SendProps) {
       setLoading(false);
       setSignStatus(null);
     }
-  }, [activeAccount, btcPrepare, state.network, recipient, amount, addRecentRecipient]);
+  }, [activeAccount, btcPrepare, preparing, feeTierId, state.network, recipient, addRecentRecipient]);
 
   const handleSubmit = useCallback(async () => {
     if (!activeAccount) return;
@@ -718,7 +782,8 @@ export default function Send({ networkStatus }: SendProps) {
     setError("");
     setSignStatus("Preparing signing request…");
     try {
-      const archLamports = String(Math.round((Number(amount) || 0) * 1e9));
+      // Exact decimal parse; a float round-trip loses lamports above ~9M ARCH.
+      const archLamports = asset === "arch" ? parseArchAmountToLamports(amount).toString() : "0";
       const aplRawAmount =
         asset === "apl" && selectedToken
           ? parseTokenDisplayAmountToRaw(amount, selectedToken.decimals)
@@ -734,16 +799,22 @@ export default function Send({ networkStatus }: SendProps) {
       // fail with a missing-session 401. Prepare the signing session
       // and await the Hub token immediately before the enforced calls.
       await ensureSigningSessionForAccount(activeAccount);
-      const client = await getClient();
       const externalUserId = await getExternalUserId();
       await reconcileHubResourceId(activeAccount);
-      client.setSessionSigner(
-        buildSessionSigner(activeAccount, externalUserId, state.network),
-      );
-      await mintHubSessionWithRecovery(activeAccount, state.network, {
-        onRecovery: () => setSignStatus("Refreshing signing session…"),
-      });
-      setSignStatus("Preparing signing request…");
+      // getClient() caches per Hub config, so after a config reset the
+      // retry below must connect again rather than reuse this client.
+      const connectHub = async () => {
+        const c = await getClient();
+        c.setSessionSigner(
+          buildSessionSigner(activeAccount, externalUserId, state.network),
+        );
+        await mintHubSessionWithRecovery(activeAccount, state.network, {
+          onRecovery: () => setSignStatus("Refreshing signing session…"),
+        });
+        setSignStatus("Preparing signing request…");
+        return c;
+      };
+      let client = await connectHub();
 
       const submitViaHub = async (): Promise<string> => {
         const { action, intent } = buildSendHubAction(
@@ -796,6 +867,7 @@ export default function Send({ networkStatus }: SendProps) {
       } catch (err) {
         if (isWalletHubAuthError(err)) {
           await resetHubConfigToDefaults();
+          client = await connectHub();
         } else if (
           isWalletHubUnknownResourceError(err) &&
           !isExternalAccount(activeAccount) &&
@@ -890,6 +962,7 @@ export default function Send({ networkStatus }: SendProps) {
     setBtcPrepare(null);
     setBtcAmountMode("btc");
     setBtcUsdAmount("");
+    setBtcSendAll(false);
     // The form has been intentionally reset -- drop any parked
     // checkpoint so reopening the popup lands on the asset-picker
     // instead of restoring stale fields.
@@ -1071,6 +1144,13 @@ export default function Send({ networkStatus }: SendProps) {
         } catch (err: any) {
           setError(err.message || "Enter a valid token amount");
         }
+      } else if (asset === "arch") {
+        try {
+          parseArchAmountToLamports(amount);
+          setStep(3);
+        } catch (err: any) {
+          setError(err.message || "Enter a valid ARCH amount");
+        }
       } else {
         setStep(3);
       }
@@ -1114,7 +1194,10 @@ export default function Send({ networkStatus }: SendProps) {
       );
     const handleMax = () => {
       if (asset === "btc") {
-        const maxBtc = (btcSpendableSats / 1e8).toFixed(8);
+        // Send everything: the fee comes out of this amount, and the
+        // exact figure is computed at review for the chosen fee tier.
+        const maxBtc = rawTokenAmountToInput(String(btcSpendableSats), 8);
+        setBtcSendAll(true);
         setAmount(maxBtc);
         if (btcAmountMode === "usd") {
           setBtcUsdAmount(btcInputToUsd(maxBtc, btcUsd));
@@ -1136,12 +1219,23 @@ export default function Send({ networkStatus }: SendProps) {
         );
       }
     };
-    const btcUsdLine = asset === "btc" && Number(amount) > 0
-      ? btcUsdSubtitle(Math.round(Number(amount) * 1e8), btcUsd)
+    const typedBtcSats = asset === "btc" ? tryParseBtcAmountToSats(amount) : null;
+    const btcUsdLine = typedBtcSats !== null
+      ? btcUsdSubtitle(typedBtcSats, btcUsd)
       : null;
+    // Flag input more precise than the asset supports instead of
+    // silently rounding it at signing time.
+    const amountDecimals = asset === "btc" ? 8 : asset === "arch" ? 9 : selectedToken?.decimals ?? null;
+    const amountPrecisionError =
+      amountDecimals !== null && /\.\d+$/.test(amount.trim()) &&
+      amount.trim().split(".")[1]!.length > amountDecimals
+        ? `${asset === "apl" ? (selectedToken?.symbol || "This token") : meta.unit} supports up to ${amountDecimals} decimal places.`
+        : null;
+    const sendAllActive = asset === "btc" && btcSendAll;
     const amountInputValue =
       asset === "btc" && btcAmountMode === "usd" ? btcUsdAmount : amount;
     const handleAmountChange = (value: string) => {
+      setBtcSendAll(false);
       if (asset === "btc" && btcAmountMode === "usd") {
         setBtcUsdAmount(value);
         setAmount(usdInputToBtc(value, btcUsd));
@@ -1158,9 +1252,11 @@ export default function Send({ networkStatus }: SendProps) {
       }
     };
     const btcAmountHint =
-      asset !== "btc" || Number(amount) <= 0
+      asset !== "btc" || typedBtcSats === null
         ? null
-        : btcAmountMode === "usd"
+        : sendAllActive
+          ? "Sending your full spendable balance. The network fee is deducted from it; you'll see the exact amount on the next screen."
+          : btcAmountMode === "usd"
           ? `≈ ${amount} BTC`
           : btcUsdLine
             ? `≈ ${btcUsdLine}`
@@ -1192,7 +1288,7 @@ export default function Send({ networkStatus }: SendProps) {
 
     return (
       <div className="send-form-shell">
-        <BackBar onBack={() => setStep(1)} />
+        <BackBar onBack={() => { cancelBtcPrepare(); setStep(1); }} />
         <div className="page-header">
           <h2 className="page-title">Send {assetLabel}</h2>
           <div className="page-subtitle">Enter the recipient address and the amount to send.</div>
@@ -1386,7 +1482,11 @@ export default function Send({ networkStatus }: SendProps) {
               </button>
             )}
           </div>
-          {amountHint && (
+          {amountPrecisionError ? (
+            <div className="approve-risk approve-risk-danger" style={{ marginTop: 6 }}>
+              {amountPrecisionError}
+            </div>
+          ) : amountHint && (
             <div className="form-field-hint">{amountHint}</div>
           )}
         </div>
@@ -1405,6 +1505,7 @@ export default function Send({ networkStatus }: SendProps) {
           disabled={
             !recipient ||
             !amount ||
+            amountPrecisionError !== null ||
             preparing ||
             (asset === "btc" && !btcRecipient.ok) ||
             (asset !== "btc" && recipientResolution.status !== "resolved")
@@ -1420,7 +1521,10 @@ export default function Send({ networkStatus }: SendProps) {
   // Step 3: Review & confirm
   if (step === 3) {
     const meta = asset ? ASSET_META[asset] : ASSET_META.arch;
-    const amountSats = asset === "btc" ? Math.round((Number(amount) || 0) * 1e8) : 0;
+    // BTC renders what the PSBT pays (for MAX that's total - fee);
+    // ARCH renders the exact lamports that will be signed.
+    const amountSats = asset === "btc" ? btcPrepare?.amountSats ?? 0 : 0;
+    const archLamports = asset === "arch" ? tryParseArchAmountToLamports(amount) : null;
     const aplRawAmount =
       asset === "apl" && selectedToken
         ? tryParseTokenDisplayAmountToRaw(amount, selectedToken.decimals)
@@ -1430,9 +1534,11 @@ export default function Send({ networkStatus }: SendProps) {
       ? (selectedToken.symbol || selectedToken.name || "APL")
       : meta.label;
     const amountPrimary = asset === "btc"
-      ? `${Number(amount) || 0} BTC`
+      ? `${rawTokenAmountToInput(String(amountSats), 8) || "0"} BTC`
       : asset === "arch"
-        ? `${Number(amount) || 0} ARCH`
+        ? archLamports !== null
+          ? `${rawTokenAmountToInput(archLamports.toString(), 9)} ARCH`
+          : "Invalid amount"
         : selectedToken
           ? `${amount} ${selectedToken.symbol || "APL"}`
           : amount;
@@ -1440,10 +1546,10 @@ export default function Send({ networkStatus }: SendProps) {
       asset === "apl" && selectedToken
         ? tokenSendUsdLabel(selectedToken, amount, state.network, btcUsd)
         : null;
-    const amountSubline = asset === "arch" && Number(amount) > 0
-      ? `${Math.round((Number(amount) || 0) * 1e9).toLocaleString()} lamports`
+    const amountSubline = asset === "arch" && archLamports !== null
+      ? `${archLamports.toLocaleString()} lamports`
       : asset === "btc" && amountSats > 0
-        ? `${amountSats.toLocaleString()} sats`
+        ? `${amountSats.toLocaleString()} sats${btcPrepare?.sendAll ? " · full balance minus fee" : ""}`
         : tokenAmountUsd
           ? `≈ ${tokenAmountUsd}`
           : asset === "apl" && aplRawAmount !== null
@@ -1452,7 +1558,7 @@ export default function Send({ networkStatus }: SendProps) {
 
     return (
       <div className="send-form-shell">
-        <BackBar onBack={() => { setStep(2); setBtcPrepare(null); }} />
+        <BackBar onBack={() => { cancelBtcPrepare(); setStep(2); setBtcPrepare(null); }} />
         <div className="page-header">
           <h2 className="page-title">Review</h2>
           <div className="page-subtitle">Double-check the details before signing this transaction.</div>
@@ -1497,7 +1603,7 @@ export default function Send({ networkStatus }: SendProps) {
             <div className="review-row-label">To</div>
             <div className="review-row-value">
               <span className="review-row-mono">
-                {asset === "btc" ? btcRecipient.address : reviewRecipient}
+                {asset === "btc" ? btcPrepare?.toAddress ?? btcRecipient.address : reviewRecipient}
               </span>
               {asset !== "btc" && recipientResolution.result?.source === "arch-name" && (
                 <span className="review-row-sub">{recipientResolution.result.name}</span>
@@ -1571,10 +1677,16 @@ export default function Send({ networkStatus }: SendProps) {
         <button
           className="btn btn-primary btn-full"
           onClick={handleSubmit}
-          disabled={loading}
+          disabled={
+            loading ||
+            (asset === "btc" &&
+              !canSignPreparedBtc({ preparing, prepared: btcPrepare, selectedTierId: feeTierId }))
+          }
         >
           {loading
             ? (signStatus || "Signing…")
+            : asset === "btc" && preparing
+              ? "Updating fee…"
             : activeAccount && signerInfo(activeAccount).external
               ? signerInfo(activeAccount).approveLabel
               : "Confirm & Sign"}
@@ -1644,34 +1756,4 @@ function parseRawTokenAmount(rawAmount: string): bigint {
   const normalized = rawAmount.trim();
   if (!/^\d+$/.test(normalized)) return 0n;
   return BigInt(normalized);
-}
-
-function tryParseTokenDisplayAmountToRaw(input: string, decimals: number): bigint | null {
-  try {
-    return parseTokenDisplayAmountToRaw(input, decimals);
-  } catch {
-    return null;
-  }
-}
-
-function parseTokenDisplayAmountToRaw(input: string, decimals: number): bigint {
-  const normalized = input.trim();
-  if (!/^\d+(\.\d+)?$/.test(normalized)) {
-    throw new Error("Enter a valid token amount");
-  }
-
-  const [wholePart, fractionalPart = ""] = normalized.split(".");
-  if (fractionalPart.length > decimals) {
-    throw new Error(`Amount supports up to ${decimals} decimal places`);
-  }
-
-  const scale = 10n ** BigInt(decimals);
-  const whole = BigInt(wholePart || "0") * scale;
-  const fractional =
-    decimals > 0
-      ? BigInt((fractionalPart || "").padEnd(decimals, "0") || "0")
-      : 0n;
-  const raw = whole + fractional;
-  if (raw <= 0n) throw new Error("Amount must be greater than zero");
-  return raw;
 }
