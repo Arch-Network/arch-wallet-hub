@@ -28,6 +28,7 @@ vi.mock("../hub-session-store", () => ({
 import { WalletHubError } from "@arch-network/wallet-hub-sdk";
 import {
   formatWalletHubError,
+  isExistingHubUserWithoutSessionError,
   isWalletHubAuthError,
   isWalletHubSessionError,
   isWalletHubUnknownResourceError,
@@ -165,5 +166,25 @@ describe("the Hub's request id stays findable when its wording is replaced", () 
     const shown = formatWalletHubError(err);
     expect(shown).toMatch(/^Wallet Hub does not recognize this wallet yet/);
     expect(hubRequestIdFor(shown)).toBe("req-404");
+  });
+});
+
+describe("isExistingHubUserWithoutSessionError", () => {
+  const body = "WalletHub error 401 Unauthorized: Unauthorized: Missing or malformed session bearer";
+
+  it("matches the Hub's 401 for an existing user with no session", () => {
+    expect(isExistingHubUserWithoutSessionError(new WalletHubError(body, 401, "req-1"))).toBe(true);
+  });
+
+  it("needs the typed error and its status, not just the text", () => {
+    expect(isExistingHubUserWithoutSessionError(new Error(body))).toBe(false);
+    expect(isExistingHubUserWithoutSessionError(new WalletHubError(body, 403, undefined))).toBe(false);
+  });
+
+  it("ignores other 401s", () => {
+    const expired = "WalletHub error 401 Unauthorized: Unauthorized: Invalid or expired session token";
+    const appKey = "WalletHub error 401 Unauthorized: Unauthorized: Missing app authentication";
+    expect(isExistingHubUserWithoutSessionError(new WalletHubError(expired, 401, undefined))).toBe(false);
+    expect(isExistingHubUserWithoutSessionError(new WalletHubError(appKey, 401, undefined))).toBe(false);
   });
 });

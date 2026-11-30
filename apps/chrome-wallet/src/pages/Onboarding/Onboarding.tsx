@@ -4,7 +4,12 @@ import { WalletHubClient } from "@arch-network/wallet-hub-sdk";
 import { encryptOtpCodeToBundle } from "@turnkey/crypto";
 import { walletStore } from "../../state/wallet-store";
 import { keystore, scorePasswordStrength } from "../../crypto/keystore";
-import { getExternalUserId, invalidateClientCache, deriveArchAccountAddress } from "../../utils/sdk";
+import {
+  getExternalUserId,
+  invalidateClientCache,
+  deriveArchAccountAddress,
+  isExistingHubUserWithoutSessionError,
+} from "../../utils/sdk";
 import { emailWalletResourceId } from "../../utils/email-wallet";
 import { writeHubToken } from "../../utils/hub-session-store";
 import { generateRecoveryKeypair } from "../../crypto/turnkey-bundle";
@@ -66,6 +71,8 @@ type WizardStep = 0 | 1 | 2;
 type WizardMethod = "passkey" | "email" | "external" | null;
 
 const MIN_PASSWORD_LENGTH = 8;
+const EXISTING_HUB_USER_MESSAGE =
+  "This device already has a wallet on the server. Recover it with your email to use it here.";
 const ONBOARDING_HANDOFF_PREFIX = "arch_wallet_onboarding_handoff:";
 
 /**
@@ -441,7 +448,11 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       }
       finishOnboarding();
     } catch (e: any) {
-      setError(e?.message || "Failed to create passkey wallet");
+      setError(
+        !addMode && isExistingHubUserWithoutSessionError(e)
+          ? EXISTING_HUB_USER_MESSAGE
+          : e?.message || "Failed to create passkey wallet",
+      );
       setStep("welcome");
     }
   }, [finishOnboarding, buildClient, addMode, walletName, email, password, validatePassword]);
@@ -749,7 +760,9 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       setError(
         e instanceof BridgeError
           ? e.message
-          : `[${phase}] ${e?.message || "Failed to connect external wallet"}`,
+          : !addMode && isExistingHubUserWithoutSessionError(e)
+            ? EXISTING_HUB_USER_MESSAGE
+            : `[${phase}] ${e?.message || "Failed to connect external wallet"}`,
       );
       setStep("welcome");
     } finally {
@@ -1039,6 +1052,15 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
         <a className="link-btn onboarding-install-link" href={installLink.url} target="_blank" rel="noreferrer">
           Install {installLink.label}
         </a>
+      )}
+      {error === EXISTING_HUB_USER_MESSAGE && (
+        <button
+          type="button"
+          className="btn btn-secondary btn-full"
+          onClick={() => navigate("/recover")}
+        >
+          Recover with email
+        </button>
       )}
 
       {wizardStep === 0 && !createChoice && (

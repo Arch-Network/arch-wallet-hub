@@ -133,6 +133,89 @@ async function getOrCreateInstallId(): Promise<string> {
   }
 }
 
+/**
+ * Replace the install id with a fresh random one. The install id is the
+ * Hub `externalUserId`; once every wallet is gone from this device the
+ * old id still names a Hub user with credentials, and the Hub refuses
+ * to attach a new passkey or linked wallet to that user without its
+ * session (401 "Missing or malformed session bearer"). A fresh id lets
+ * the next onboarding start as a new Hub user. The old wallets stay
+ * reachable through email recovery, which rebinds the id.
+ */
+async function rotateInstallId(): Promise<void> {
+  const id =
+    globalThis.crypto?.randomUUID?.() ??
+    `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  try {
+    await chrome.storage.local.set({ [INSTALL_ID_KEY]: id });
+  } catch {
+    // Best-effort: never block a reset or a last-wallet forget on it.
+  }
+  // Bearers were minted for the old id; they can never be used again.
+  await clearAllHubTokens().catch(() => {});
+}
+
+/**
+ * Same wallet as `existing`? Ids match, or both are Turnkey wallets
+ * with the same Hub resource id, or the same sub-org and public key.
+ * The last case catches rows written by older recovery builds, which
+ * stored Turnkey's wallet id where the Hub resource id belongs.
+ */
+function isSameWallet(existing: WalletAccount, incoming: WalletAccount): boolean {
+  if (existing.id === incoming.id) return true;
+  if (existing.kind !== "turnkey" || incoming.kind !== "turnkey") return false;
+  if (
+    incoming.turnkeyResourceId &&
+    existing.turnkeyResourceId === incoming.turnkeyResourceId
+  ) {
+    return true;
+  }
+  return (
+    !!incoming.organizationId &&
+    !!incoming.publicKeyHex &&
+    existing.organizationId === incoming.organizationId &&
+    existing.publicKeyHex === incoming.publicKeyHex
+  );
+}
+
+/**
+ * Put `account` into `state.accounts` and make it active. A row for
+ * the same wallet is replaced in place (and any duplicates of it
+ * dropped); otherwise the account is appended. Connected sites bound
+ * to a replaced row's old id follow it to the new id. Every other
+ * account, contact, site and setting is left alone. Mutates `state`.
+ */
+export function upsertAccountInState(
+  state: AppState,
+  account: WalletAccount,
+  opts: { keepExistingLabel?: boolean } = {},
+): AppState {
+  const matches = state.accounts.filter((a) => isSameWallet(a, account));
+  const first = matches[0];
+  let next: WalletAccount = account;
+  if (first) {
+    next = {
+      ...first,
+      ...account,
+      label: opts.keepExistingLabel && first.label ? first.label : account.label,
+      createdAt: first.createdAt ?? account.createdAt,
+    };
+    const replacedIds = new Set(matches.map((a) => a.id));
+    const at = state.accounts.indexOf(first);
+    state.accounts = state.accounts.filter((a) => !matches.includes(a));
+    state.accounts.splice(at, 0, next);
+    for (const site of Object.values(state.connectedSites ?? {})) {
+      if (site.accountId && replacedIds.has(site.accountId)) {
+        site.accountId = next.id;
+      }
+    }
+  } else {
+    state.accounts.push(next);
+  }
+  state.activeAccountId = next.id;
+  return state;
+}
+
 async function loadPlaintextState(): Promise<AppState | null> {
   const raw = (await keystore.read()) as Partial<AppState> | null;
   if (!raw) return null;
@@ -500,10 +583,33 @@ export const walletStore = {
     // previous "only set when empty" semantics meant the active selection
     // silently stayed on the previous wallet after every add -- confusing
     // and easy to miss because the list scrolls past the just-created row.
+    //
+    // Adding a wallet that's already here (same id, or the same Turnkey
+    // wallet) replaces that row instead of pushing a duplicate; with a
+    // duplicate, forgetting one copy removed both.
     const state = await this.requireUnlockedState();
-    state.accounts.push(account);
-    state.activeAccountId = account.id;
+    upsertAccountInState(state, account);
     await savePlaintextState(state);
+  },
+
+  /**
+   * Finish email recovery on a device whose keystore is unlocked: put
+   * the recovered wallet back into the existing state (replacing the
+   * row for the same wallet, else adding it) and make it active. The
+   * password, network, other wallets, contacts, connected sites and
+   * Hub settings are kept. `completeOnboarding` is only for a device
+   * with no keystore to keep.
+   */
+  async recoverAccount(account: WalletAccount): Promise<AppState> {
+    const state = await this.requireUnlockedState();
+    const previousActive = state.activeAccountId;
+    upsertAccountInState(state, account, { keepExistingLabel: true });
+    await savePlaintextState(state);
+    if (previousActive !== state.activeAccountId) {
+      // Same rule as setActiveAccount: never stamp for the wrong wallet.
+      await sessionManager.close().catch(() => {});
+    }
+    return state;
   },
 
   async setActiveAccount(accountId: string): Promise<void> {
@@ -560,6 +666,9 @@ export const walletStore = {
       // remain, and it routes the next app boot to Onboarding.
       await keystore.wipe();
       void writeRecoverableAccountHint(null);
+      // The old install id still names a Hub user with credentials;
+      // keeping it would make the next onboarding fail with a 401.
+      await rotateInstallId();
       void sessionManager.close().catch(() => {});
       return;
     }
@@ -983,6 +1092,8 @@ export const walletStore = {
   async reset(): Promise<void> {
     await keystore.wipe();
     void writeRecoverableAccountHint(null);
+    // Start the next onboarding as a new Hub user. See rotateInstallId.
+    await rotateInstallId();
   },
 
   /**
