@@ -44,19 +44,16 @@ import type { PoolClient } from "pg";
 import { Type } from "@sinclair/typebox";
 import { withDbTransaction } from "../db/tx.js";
 import { getDbPool } from "../db/pool.js";
-import { claimEmailIdentity, createPerson, getIdentity, getPerson, getPersonByVerifiedEmail, setVerifiedPrimaryEmail, type PersonRow } from "../db/identities.js";
+import { claimEmailIdentity, createPerson, getPerson, setVerifiedPrimaryEmail, type PersonRow } from "../db/identities.js";
 import { mintSessionForUser } from "../auth/sessionToken.js";
 import { mintIdentityToken } from "../auth/idToken.js";
 import {
-  findEmailWalletByRecoveryEmail,
-  findEmailWalletByVerifiedEmail,
   insertTurnkeyResource,
-  listTurnkeyResourcesForUserForApp,
   lockEmailWallets,
   pinVerifiedEmail,
-  type EmailWalletRow,
-  type TurnkeyResourceRow
+  type EmailWalletRow
 } from "../db/queries.js";
+import { resolveExistingSignInWallet } from "../recovery/signInWallet.js";
 import {
   countRecentChallenges,
   getRecoveryChallenge,
@@ -72,7 +69,7 @@ import {
 } from "../db/recovery.js";
 import { classifyRecoveryChallengeAvailability } from "../recovery/otpObservability.js";
 import { validateSigninEmail } from "../recovery/emailValidation.js";
-import { classifyTurnkeySigninError, redactEmailsInText } from "../turnkey/clientError.js";
+import { classifyTurnkeySigninError, redactEmailsInText, redactErrorForLog, turnkeyErrorText } from "../turnkey/clientError.js";
 import { getTurnkeyClient } from "../turnkey/store.js";
 import { auditEvent } from "../audit/audit.js";
 
@@ -256,7 +253,7 @@ async function createEmailWallet(
     defaultPublicKeyHex = typeof match?.publicKey === "string" ? match.publicKey : null;
   } catch (e: any) {
     params.log.warn(
-      { err: String(e?.message ?? e), orgId: created.subOrganizationId },
+      { err: turnkeyErrorText(e), orgId: created.subOrganizationId },
       "recovery.signin.public_key_lookup_failed"
     );
   }
@@ -278,48 +275,6 @@ async function createEmailWallet(
     keyVerified: defaultPublicKeyHex !== null
   });
   return { ...resource, external_user_id: externalUserId };
-}
-
-/**
- * An email or OAuth wallet this person can open with OTP_LOGIN. Passkey
- * wallets are not reusable here: pinning one is permanent, and the passkey
- * sub-org's user email is not this inbox.
- */
-function selectSignInWallet(resources: TurnkeyResourceRow[], rootOrganizationId: string): TurnkeyResourceRow | null {
-  const usable = resources.filter(
-    (r) =>
-      (r.auth_method === "email" || r.auth_method === "oauth") &&
-      r.organization_id !== rootOrganizationId &&
-      r.turnkey_root_user_id &&
-      r.default_address &&
-      r.verified_email === null
-  );
-  return usable.find((r) => r.auth_method === "email") ?? usable.find((r) => r.auth_method === "oauth") ?? null;
-}
-
-/** The person `email` is already verified on, and their sign-in wallet if they have one. */
-async function findVerifiedPersonWallet(
-  client: PoolClient,
-  params: { appId: string; email: string; rootOrganizationId: string }
-): Promise<{ person: PersonRow; wallet: EmailWalletRow | null } | null> {
-  const person = await getPersonByVerifiedEmail(client, params);
-  if (!person) return null;
-  const resources = await listTurnkeyResourcesForUserForApp(client, { appId: params.appId, userId: person.id });
-  const wallet = selectSignInWallet(resources, params.rootOrganizationId);
-  return { person, wallet: wallet ? { ...wallet, external_user_id: person.external_user_id } : null };
-}
-
-async function walletForVerifiedIdentity(
-  client: PoolClient,
-  params: { appId: string; email: string; rootOrganizationId: string }
-): Promise<{ person: PersonRow; wallet: EmailWalletRow | null } | null> {
-  const identity = await getIdentity(client, { appId: params.appId, kind: "email", subject: params.email.trim().toLowerCase() });
-  if (!identity?.verified_at) return null;
-  const person = await getPerson(client, { appId: params.appId, userId: identity.user_id });
-  if (!person) throw new Error("Verified email identity has no person");
-  const resources = await listTurnkeyResourcesForUserForApp(client, { appId: params.appId, userId: person.id });
-  const wallet = selectSignInWallet(resources, params.rootOrganizationId);
-  return { person, wallet: wallet ? { ...wallet, external_user_id: person.external_user_id } : null };
 }
 
 function toCandidate(row: EmailWalletRow): RecoveryCandidate {
@@ -434,6 +389,7 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
             message: mapped.message,
           });
         }
+        redactErrorForLog(err, email);
         throw err;
       }
 
@@ -540,7 +496,7 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
         }));
       } catch (err: any) {
         request.log.warn(
-          { appId, challengeId: challenge.id, attempt: counted.attempts, err: String(err?.message ?? err) },
+          { appId, challengeId: challenge.id, attempt: counted.attempts, err: turnkeyErrorText(err) },
           "recovery.signin.verify.rejected"
         );
         await withDbTransaction(db, (client) =>
@@ -574,32 +530,33 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
       try {
         ({ row: wallet, attested } = await withDbTransaction(db, async (client) => {
           await lockEmailWallets(client, { appId, email });
-          let row = await findEmailWalletByVerifiedEmail(client, { appId, email });
+          const rootOrganizationId = server.config.TURNKEY_ORGANIZATION_ID;
+          // Same resolver /init uses, so a wallet sign-in can open is a
+          // recovery candidate too. A verified primary wins, then a verified
+          // email identity whose primary was never set. An unverified
+          // backfill identity does not: it is the oldest recovery_email,
+          // which was never proved.
+          const resolved = await resolveExistingSignInWallet(client, { appId, email, rootOrganizationId });
           let created = false;
-          const alreadyPinned = row !== null;
-          if (!row) {
-            const rootOrganizationId = server.config.TURNKEY_ORGANIZATION_ID;
-            // A verified primary wins, then a verified email identity whose
-            // primary was never set. An unverified backfill identity does
-            // not: it is the oldest recovery_email, which was never proved.
-            const verified =
-              (await findVerifiedPersonWallet(client, { appId, email, rootOrganizationId })) ??
-              (await walletForVerifiedIdentity(client, { appId, email, rootOrganizationId }));
-            row = verified?.wallet ?? (verified ? null : await findEmailWalletByRecoveryEmail(client, { appId, email, rootOrganizationId }));
-            if (!row) {
-              const person = verified?.person ?? (await createPerson(client, { appId, email, emailVerified: true }));
-              row = await createEmailWallet(client, {
-                appId,
-                person,
-                email,
-                network: networkDefaults(request.headers["x-network"] as string | undefined),
-                log: request.log,
-                onSubOrgCreated: (createdOrg) => {
-                  orphanedSubOrg.current = createdOrg;
-                }
-              });
-              created = true;
-            }
+          const alreadyPinned = resolved.wallet?.verified_email != null;
+          let row: EmailWalletRow;
+          if (resolved.wallet) {
+            row = resolved.wallet;
+          } else {
+            const person = resolved.verifiedPerson ?? (await createPerson(client, { appId, email, emailVerified: true }));
+            row = await createEmailWallet(client, {
+              appId,
+              person,
+              email,
+              network: networkDefaults(request.headers["x-network"] as string | undefined),
+              log: request.log,
+              onSubOrgCreated: (createdOrg) => {
+                orphanedSubOrg.current = createdOrg;
+              }
+            });
+            created = true;
+          }
+          if (!alreadyPinned) {
             await pinVerifiedEmail(client, { appId, resourceId: row.id, email });
           }
           // A wallet that is already this email's sign-in stays that way.
@@ -613,7 +570,7 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
             if (!alreadyPinned) throw err;
             identityOk = false;
             request.log.error(
-              { appId, userId: row.user_id, err: String((err as { message?: string })?.message ?? err) },
+              { appId, userId: row.user_id, err: turnkeyErrorText(err) },
               "recovery.signin.identity_claim_failed"
             );
           }
@@ -660,7 +617,7 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
         if (orphanedSubOrg.current) {
           const orphan = orphanedSubOrg.current;
           request.log.error(
-            { appId, ...orphan, err: String((err as { message?: string })?.message ?? err) },
+            { appId, ...orphan, err: turnkeyErrorText(err, email) },
             "recovery.signin.suborg_orphaned"
           );
           try {
@@ -674,6 +631,7 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
             );
           }
         }
+        redactErrorForLog(err, email);
         throw err;
       }
 
@@ -768,7 +726,7 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
         });
       } catch (err: any) {
         request.log.warn(
-          { appId, challengeId: body.challengeId, err: String(err?.message ?? err) },
+          { appId, challengeId: body.challengeId, err: turnkeyErrorText(err) },
           "recovery.signin.session.rejected"
         );
         await audit("failed", { resourceId: wallet.resourceId }, null);

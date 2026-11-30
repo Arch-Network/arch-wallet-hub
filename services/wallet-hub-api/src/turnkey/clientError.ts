@@ -212,3 +212,29 @@ export function redactEmailsInText(text: string, knownEmail?: string): string {
   }
   return out.replace(EMAIL_IN_TEXT_RE, (match) => maskEmail(match));
 }
+
+/** Message text from a Turnkey (or any) error, with email addresses masked. */
+export function turnkeyErrorText(err: unknown, knownEmail?: string): string {
+  const raw =
+    err && typeof err === "object" && "message" in err && (err as { message?: unknown }).message != null
+      ? String((err as { message?: unknown }).message)
+      : String(err ?? "");
+  return redactEmailsInText(raw, knownEmail);
+}
+
+/**
+ * Mask emails in an error's message and stack before it is logged or
+ * rethrown. Fastify logs the thrown error, including the stack line that
+ * repeats `message`, so redacting only the log field is not enough.
+ * Call once: a masked address can still match the email regex at its tail.
+ */
+export function redactErrorForLog(err: unknown, knownEmail?: string): void {
+  if (!err || typeof err !== "object") return;
+  const rec = err as { message?: unknown; stack?: unknown };
+  if (typeof rec.message === "string") {
+    rec.message = redactEmailsInText(rec.message, knownEmail);
+  }
+  if (typeof rec.stack === "string") {
+    rec.stack = redactEmailsInText(rec.stack, knownEmail);
+  }
+}
