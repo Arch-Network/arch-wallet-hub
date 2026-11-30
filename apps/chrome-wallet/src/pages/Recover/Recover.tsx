@@ -66,7 +66,6 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
-  WalletHubClient,
   WalletHubError,
   type RecoveryEmailCandidate,
 } from "@arch-network/wallet-hub-sdk";
@@ -75,7 +74,7 @@ import { TurnkeyClient } from "@turnkey/http";
 import { ApiKeyStamper } from "@turnkey/api-key-stamper";
 import { walletStore } from "../../state/wallet-store";
 import { keystore, scorePasswordStrength } from "../../crypto/keystore";
-import { deriveArchAccountAddress } from "../../utils/sdk";
+import { createStandaloneHubClient, deriveArchAccountAddress } from "../../utils/sdk";
 import { generateRecoveryKeypair } from "../../crypto/turnkey-bundle";
 import { sessionManager } from "../../session/SessionManager";
 import {
@@ -91,12 +90,7 @@ import {
   loadRecoverySession,
   saveRecoverySession,
 } from "../../state/recovery-session";
-import {
-  DEFAULT_HUB_API_KEY,
-  DEFAULT_HUB_BASE_URL,
-  isWatchAccount,
-  type WalletAccount,
-} from "../../state/types";
+import { isWatchAccount, type WalletAccount } from "../../state/types";
 import { createArchPasskey } from "../../session/passkey-hosted";
 import { passkeyUserName } from "../../session/passkey-webauthn";
 import { resolveRecoveredHubResourceId } from "../../utils/hub-resource";
@@ -468,17 +462,10 @@ export default function Recover({ onRecovered }: RecoverProps) {
   }, [step, email, challengeId, candidates, emailMasked, pickedToken, pinnedExternalUserId, pinnedResourceId, otpTargetBundle, verifyResult]);
 
   const buildClient = useCallback(async () => {
-    const state = await walletStore.getState().catch(() => null);
-    const apiKey = state?.hubApiKey || DEFAULT_HUB_API_KEY || "";
-    if (!apiKey) {
-      throw new Error(
-        "Missing Wallet Hub API key. Set WXT_HUB_API_KEY_DEV in apps/chrome-wallet/.env.local and rebuild.",
-      );
-    }
-    return new WalletHubClient({
-      baseUrl: state?.hubBaseUrl || DEFAULT_HUB_BASE_URL,
-      ...(apiKey ? { apiKey } : {}),
-    });
+    const { client } = await createStandaloneHubClient(
+      "Missing Wallet Hub API key. Set WXT_HUB_API_KEY_DEV in apps/chrome-wallet/.env.local and rebuild.",
+    );
+    return client;
   }, []);
 
   const abandonSpentChallenge = useCallback(async () => {

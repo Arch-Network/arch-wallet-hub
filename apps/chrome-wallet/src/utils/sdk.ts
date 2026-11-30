@@ -2,8 +2,8 @@ import { WalletHubClient, WalletHubError } from "@arch-network/wallet-hub-sdk";
 import type { ArchNetwork } from "@arch-network/wallet-hub-sdk";
 import bs58 from "bs58";
 import { walletStore } from "../state/wallet-store";
-import type { NetworkId } from "../state/types";
-import { DEFAULT_HUB_API_KEY, DEFAULT_HUB_BASE_URL } from "../state/types";
+import type { AppState, NetworkId } from "../state/types";
+import { DEFAULT_HUB_API_KEY, DEFAULT_HUB_BASE_URL, DEFAULT_STATE } from "../state/types";
 import { invalidateIndexerCache } from "./indexer";
 import { readHubToken } from "./hub-session-store";
 import { rememberShownError } from "./hub-error";
@@ -61,6 +61,28 @@ export async function getClient(): Promise<WalletHubClient> {
   cachedNetwork = network;
   await attachActiveSessionToken(cachedClient, state.activeAccountId);
   return cachedClient;
+}
+
+/**
+ * A new, uncached Hub client for onboarding, recovery and the email
+ * session gate. These screens run before (or without) an unlocked
+ * wallet, so they can't use getClient. Sends the wallet's network as
+ * `x-network`; the SDK otherwise sends testnet. A locked or missing
+ * keystore reads as the default network. `state` is what the client
+ * was built from, or null when it couldn't be read.
+ */
+export async function createStandaloneHubClient(
+  missingKeyMessage: string,
+): Promise<{ client: WalletHubClient; state: AppState | null }> {
+  const state = await walletStore.getState().catch(() => null);
+  const apiKey = state?.hubApiKey || DEFAULT_HUB_API_KEY || "";
+  if (!apiKey) throw new Error(missingKeyMessage);
+  const client = new WalletHubClient({
+    baseUrl: state?.hubBaseUrl || DEFAULT_HUB_BASE_URL,
+    network: networkIdToArch(state?.network ?? DEFAULT_STATE.network),
+    apiKey,
+  });
+  return { client, state };
 }
 
 /**
