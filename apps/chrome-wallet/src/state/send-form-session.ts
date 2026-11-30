@@ -67,6 +67,8 @@ export interface BtcArchAplFormState {
   selectedTokenMint: string | null;
   recipient: string;
   amount: string;
+  /** BTC MAX: send every spendable UTXO, fee deducted from the amount. */
+  sendAll?: boolean;
 }
 
 /** What we restore for the SendRune.tsx flow. */
