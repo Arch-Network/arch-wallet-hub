@@ -46,7 +46,8 @@ import type {
 } from "./indexer";
 import { IndexerApiKeyRejectedError } from "./indexer";
 import { HubIndexerError, hubErrorBodyMessage, upstreamStatusOf } from "./hub-error";
-import { fetchWithHubRateLimit } from "./hub-rate-limit";
+import { hubIndexerRouteBackoff, stableRpcParamsKey } from "./hub-indexer-backoff";
+import { fetchWithHubRateLimit, parseRetryAfterMs } from "./hub-rate-limit";
 
 export interface ArchHubIndexerClientOptions {
   /** Hub base URL, e.g. `https://hub.arch.network`. No trailing slash. */
@@ -125,40 +126,62 @@ export class ArchHubIndexerClient {
    * is kept in ours for the words those detectors also look for
    * ("rate limit", "too many requests", "not found", "api key").
    */
-  private async raiseForStatus(path: string, res: Response, method: string): Promise<never> {
+  private async raiseForStatus(
+    path: string,
+    res: Response,
+    method: string,
+    backoffKey?: string,
+  ): Promise<never> {
     const text = await res.text().catch(() => "");
     if (res.status === 401 || res.status === 403) this.rememberAuthFailure();
     const upstreamMsg = hubErrorBodyMessage(text);
-    throw new HubIndexerError(
-      `Hub indexer ${method} ${path} ${res.status} ${res.statusText}: ${upstreamMsg}`,
-      {
+    const message = `Hub indexer ${method} ${path} ${res.status} ${res.statusText}: ${upstreamMsg}`;
+    const upstreamStatus = upstreamStatusOf(upstreamMsg);
+    const requestId = res.headers.get("x-request-id") ?? undefined;
+    if (backoffKey) {
+      hubIndexerRouteBackoff.recordFailure(backoffKey, {
         status: res.status,
-        upstreamStatus: upstreamStatusOf(upstreamMsg),
-        requestId: res.headers.get("x-request-id") ?? undefined,
-      },
-    );
+        upstreamStatus,
+        retryAfterMs: parseRetryAfterMs(res.headers),
+        message,
+        requestId,
+      });
+    }
+    throw new HubIndexerError(message, {
+      status: res.status,
+      upstreamStatus,
+      requestId,
+    });
   }
 
   private fetchHub(url: string, init: RequestInit): Promise<Response> {
     return fetchWithHubRateLimit(this.fetchImpl, url, init);
   }
 
-  private async getJson<T>(path: string): Promise<T> {
+  private routeBackoffKey(routeKey: string): string {
+    return `${this.hubBaseUrl}|${this.network}|${routeKey}`;
+  }
+
+  private async getJson<T>(path: string, backoffKey?: string): Promise<T> {
     this.assertAuthAvailable();
+    if (backoffKey) hubIndexerRouteBackoff.assertAllowed(backoffKey);
     const res = await this.fetchHub(this.url(path), { headers: this.headers() });
-    if (!res.ok) await this.raiseForStatus(path, res, "GET");
+    if (!res.ok) await this.raiseForStatus(path, res, "GET", backoffKey);
+    if (backoffKey) hubIndexerRouteBackoff.recordSuccess(backoffKey);
     return (await res.json()) as T;
   }
 
-  private async postJson<T>(path: string, body: unknown): Promise<T> {
+  private async postJson<T>(path: string, body: unknown, backoffKey?: string): Promise<T> {
     this.assertAuthAvailable();
+    if (backoffKey) hubIndexerRouteBackoff.assertAllowed(backoffKey);
     const headers = this.headers({ "content-type": "application/json" });
     const res = await this.fetchHub(this.url(path), {
       method: "POST",
       headers,
       body: JSON.stringify(body)
     });
-    if (!res.ok) await this.raiseForStatus(path, res, "POST");
+    if (!res.ok) await this.raiseForStatus(path, res, "POST", backoffKey);
+    if (backoffKey) hubIndexerRouteBackoff.recordSuccess(backoffKey);
     return (await res.json()) as T;
   }
 
@@ -246,7 +269,10 @@ export class ArchHubIndexerClient {
   }
 
   getBtcAddressRunes(btcAddress: string): Promise<BtcAddressRunesResponse> {
-    return this.getJson(`/btc/address/${encodeURIComponent(btcAddress)}/runes`);
+    return this.getJson(
+      `/btc/address/${encodeURIComponent(btcAddress)}/runes`,
+      this.routeBackoffKey(`GET:/btc/address/${btcAddress}/runes`),
+    );
   }
 
   getBtcAddressRuneTransactions(
@@ -269,7 +295,8 @@ export class ArchHubIndexerClient {
   ): Promise<BtcAddressInscriptionsResponse> {
     const suffix = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
     return this.getJson(
-      `/btc/address/${encodeURIComponent(btcAddress)}/inscriptions${suffix}`
+      `/btc/address/${encodeURIComponent(btcAddress)}/inscriptions${suffix}`,
+      this.routeBackoffKey(`GET:/btc/address/${btcAddress}/inscriptions${suffix}`),
     );
   }
 
@@ -344,7 +371,11 @@ export class ArchHubIndexerClient {
    * error on JSON-RPC `.error`).
    */
   async rpc<T = unknown>(method: string, params: unknown): Promise<T> {
-    const result = await this.postJson<T>(`/arch/rpc`, { method, params });
+    const result = await this.postJson<T>(
+      `/arch/rpc`,
+      { method, params },
+      this.routeBackoffKey(`POST:/arch/rpc:${method}:${stableRpcParamsKey(params)}`),
+    );
     return result;
   }
 }

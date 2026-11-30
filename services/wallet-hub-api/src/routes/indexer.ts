@@ -55,6 +55,11 @@ import {
   MAX_INSCRIPTION_CONTENT_BYTES,
 } from "../indexer/inscriptionContentCap.js";
 import { createCoalescingCache } from "../indexer/coalescingCache.js";
+import {
+  createNegativeCache,
+  rpcParamsHash,
+  type NegativeCache,
+} from "../indexer/negativeCache.js";
 import { auditEvent } from "../audit/audit.js";
 import { getDbPool } from "../db/pool.js";
 import { withDbTransaction } from "../db/tx.js";
@@ -156,15 +161,42 @@ function noteUpstreamFailure(request: FastifyRequest, err: unknown): void {
  * keep going at your normal pace" -- the wallet-side client treats
  * 502 as transient.
  */
+export const INDEXER_NEGATIVE_CACHE_TTL_MS = 45_000;
+const INDEXER_NEGATIVE_CACHE_MAX_ENTRIES = 2_000;
+
 async function forward<T>(
   reply: FastifyReply,
   op: () => Promise<T>,
+  negativeCache?: { cache: NegativeCache; key: string },
 ): Promise<T | undefined> {
+  if (negativeCache) {
+    const hit = negativeCache.cache.get(negativeCache.key);
+    if (hit) {
+      reply.request.upstreamStatus = hit.upstreamStatus;
+      reply
+        .code(502)
+        .header("retry-after", String(hit.retryAfterSeconds))
+        .send({ statusCode: 502, error: "BadGateway", message: hit.message });
+      return undefined;
+    }
+  }
   try {
     return await op();
   } catch (err: any) {
     noteUpstreamFailure(reply.request, err);
     const message = err?.message ? String(err.message) : "Indexer proxy failed";
+    if (
+      negativeCache &&
+      err instanceof IndexerHttpError &&
+      err.status >= 500 &&
+      err.status < 600
+    ) {
+      const retryAfterSeconds = negativeCache.cache.set(negativeCache.key, {
+        upstreamStatus: err.status,
+        message,
+      });
+      reply.header("retry-after", String(retryAfterSeconds));
+    }
     reply
       .code(502)
       .send({ statusCode: 502, error: "BadGateway", message });
@@ -245,6 +277,10 @@ export const registerIndexerRoutes: FastifyPluginAsync = async (server) => {
   setDefaultRateLimitGroup(server, "indexer");
 
   const accountTokensCache = createCoalescingCache<unknown>({ ttlMs: 2_500, maxEntries: 1_000 });
+  const upstreamErrorCache = createNegativeCache({
+    ttlMs: INDEXER_NEGATIVE_CACHE_TTL_MS,
+    maxEntries: INDEXER_NEGATIVE_CACHE_MAX_ENTRIES,
+  });
 
   // ── Arch Accounts ──────────────────────────────────────────────
   server.get(
@@ -654,8 +690,11 @@ export const registerIndexerRoutes: FastifyPluginAsync = async (server) => {
       const indexer = indexerOr501(request, reply);
       if (!indexer) return;
       const { address } = request.params as { address: string };
-      const result = await forward(reply, () =>
-        indexer.getBtcAddressRunes(address),
+      const cacheKey = `${requestNetwork(request)}:/btc/address/${address}/runes`;
+      const result = await forward(
+        reply,
+        () => indexer.getBtcAddressRunes(address),
+        { cache: upstreamErrorCache, key: cacheKey },
       );
       if (result !== undefined) reply.send(result);
     },
@@ -678,8 +717,11 @@ export const registerIndexerRoutes: FastifyPluginAsync = async (server) => {
       if (!indexer) return;
       const { address } = request.params as { address: string };
       const { cursor } = request.query as { cursor?: string };
-      const result = await forward(reply, () =>
-        indexer.getBtcAddressInscriptions(address, cursor),
+      const cacheKey = `${requestNetwork(request)}:/btc/address/${address}/inscriptions${cursor ? `?cursor=${cursor}` : ""}`;
+      const result = await forward(
+        reply,
+        () => indexer.getBtcAddressInscriptions(address, cursor),
+        { cache: upstreamErrorCache, key: cacheKey },
       );
       if (result !== undefined) reply.send(result);
     },
@@ -1015,8 +1057,11 @@ export const registerIndexerRoutes: FastifyPluginAsync = async (server) => {
       if (!isAllowedArchRpcMethod(method)) {
         return reply.forbidden(`RPC method not allowed: ${method}`);
       }
-      const result = await forward(reply, () =>
-        indexer.archRpc(method, params),
+      const cacheKey = `${requestNetwork(request)}:/arch/rpc:${method}:${rpcParamsHash(params)}`;
+      const result = await forward(
+        reply,
+        () => indexer.archRpc(method, params),
+        { cache: upstreamErrorCache, key: cacheKey },
       );
       if (result !== undefined) reply.send(result);
     },
