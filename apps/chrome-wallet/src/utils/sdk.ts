@@ -172,6 +172,23 @@ export function isWalletHubAuthError(err: unknown): boolean {
   );
 }
 
+/**
+ * True when the Hub refused to attach a new wallet because this
+ * install's Hub user already owns one and the request carried no
+ * session (`requireSessionForExistingUser` in the Hub's
+ * `plugins/sessionAuth.ts`). During first-time onboarding that means
+ * the server holds a wallet this device no longer has locally: a reset
+ * by an older build, or a create the client gave up on while the
+ * server finished it. Recovery by email is the way back.
+ */
+export function isExistingHubUserWithoutSessionError(err: unknown): boolean {
+  return (
+    err instanceof WalletHubError &&
+    err.status === 401 &&
+    err.message.toLowerCase().includes("missing or malformed session bearer")
+  );
+}
+
 export function isWalletHubUnknownResourceError(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err ?? "");
   const is404 = err instanceof WalletHubError ? err.status === 404 : message.includes("404");

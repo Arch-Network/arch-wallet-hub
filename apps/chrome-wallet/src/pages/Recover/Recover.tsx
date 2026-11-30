@@ -23,11 +23,22 @@
  *   email -> otp -> (account-pick if >1 candidate) -> password ->
  *     [authMethod === "passkey":
  *        decrypt bundle -> WebAuthn create -> CREATE_AUTHENTICATORS
- *        stamped with recovered API key -> seal fresh keystore
+ *        stamped with recovered API key -> store the wallet
  *      authMethod === "email":
- *        seal fresh keystore -> openEmailSession with the same
+ *        store the wallet -> openEmailSession with the same
  *        bundle (saves a redundant OTP cycle on first unlock)]
  *     -> done
+ *
+ * Storing the wallet depends on the keystore on this device:
+ *
+ *   - unlocked (Settings, SessionBootstrapper): the wallet is put back
+ *     into the existing state with walletStore.recoverAccount. Other
+ *     wallets, contacts, sites, settings and the password are kept, so
+ *     the "password" step asks for no password.
+ *   - none (fresh device): a new keystore is sealed under a new password.
+ *   - locked (forgot password): the keystore can't be read, so a new
+ *     one replaces it, removing the other wallets on this device. The
+ *     screen says so and offers to unlock instead.
  *
  * Security notes:
  *
@@ -36,9 +47,9 @@
  *     locally using the private half of the ephemeral keypair we
  *     generated at the start of the verify call.
  *
- *   - We always require a fresh password. The keystore is re-sealed;
- *     the previous keystore (if any) is overwritten by
- *     walletStore.completeOnboarding. The password is never written
+ *   - Without an unlocked keystore we require a fresh password and
+ *     walletStore.completeOnboarding seals a new keystore, replacing
+ *     a locked one. The password is never written
  *     to the recovery checkpoint. The verified bundle is, so a window
  *     that still closes while the user copies a password reopens on
  *     this step instead of asking for a code Turnkey already spent.
@@ -46,19 +57,23 @@
  *   - A user who hits this screen with no externalUserId is in the
  *     fresh-device or forgot-password case. After completeOnboarding
  *     we call walletStore.setInstallId so subsequent Hub calls map
- *     to the recovered account.
+ *     to the recovered account. With an unlocked keystore that holds
+ *     Hub-bound wallets the install id is kept, and verify is pinned to
+ *     it, so a wallet of a different Hub user is refused before the
+ *     code is spent instead of orphaning the wallets already here.
  */
 
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   WalletHubClient,
+  WalletHubError,
   type RecoveryEmailCandidate,
 } from "@arch-network/wallet-hub-sdk";
 import { TurnkeyClient } from "@turnkey/http";
 import { ApiKeyStamper } from "@turnkey/api-key-stamper";
 import { walletStore } from "../../state/wallet-store";
-import { scorePasswordStrength } from "../../crypto/keystore";
+import { keystore, scorePasswordStrength } from "../../crypto/keystore";
 import { deriveArchAccountAddress } from "../../utils/sdk";
 import {
   decryptRecoveryBundle,
@@ -73,6 +88,7 @@ import {
 import {
   DEFAULT_HUB_API_KEY,
   DEFAULT_HUB_BASE_URL,
+  isWatchAccount,
   type WalletAccount,
 } from "../../state/types";
 import { createArchPasskey } from "../../session/passkey-hosted";
@@ -81,6 +97,44 @@ import { resolveRecoveredHubResourceId } from "../../utils/hub-resource";
 import ErrorBanner from "../../components/ErrorBanner";
 
 type Step = "email" | "otp" | "pick" | "password" | "done";
+
+/**
+ * What finishing recovery does to this device's keystore:
+ *   fresh    -- none exists; seal a new one.
+ *   unlocked -- add the wallet to it, keeping everything else.
+ *   locked   -- it can't be read; a new one replaces it.
+ */
+type KeystoreMode = "fresh" | "unlocked" | "locked";
+
+async function readKeystoreMode(): Promise<KeystoreMode> {
+  if (!(await keystore.isSealed())) return "fresh";
+  return (await keystore.isUnlocked()) ? "unlocked" : "locked";
+}
+
+/**
+ * The install id the recovered wallet has to belong to, or null when
+ * any Hub user will do. An unlocked keystore holding wallets bound to
+ * this install's Hub user can't take a wallet of another user:
+ * rebinding the install id would cut those wallets off.
+ */
+async function hubUserToKeep(mode: KeystoreMode): Promise<string | null> {
+  if (mode !== "unlocked") return null;
+  const state = await walletStore.getState();
+  if (!state.accounts.some((a) => !isWatchAccount(a))) return null;
+  return walletStore.getInstallId();
+}
+
+const DIFFERENT_HUB_USER_MESSAGE =
+  "This wallet belongs to a different Arch account than the wallets already on this device, so it can't be added here. Recover it in a browser profile that doesn't have a wallet yet.";
+
+/** The Hub's verify refusal when the pinned externalUserId doesn't own the wallet. */
+function isDifferentHubUserError(e: unknown): boolean {
+  return (
+    e instanceof WalletHubError &&
+    e.status === 400 &&
+    /externalUserId does not match candidate/i.test(e.message)
+  );
+}
 
 interface RecoverProps {
   onRecovered: () => void;
@@ -238,6 +292,46 @@ export default function Recover({ onRecovered }: RecoverProps) {
   // Courtesy throttle for the OTP-step resend. The Hub owns the real
   // per-challenge cooldown/cap; this just stops the user spamming it.
   const [resendCooldown, setResendCooldown] = useState(0);
+  // null until read. Decides whether finishing adds the wallet to the
+  // unlocked keystore or seals a new one (see KeystoreMode).
+  const [keystoreMode, setKeystoreMode] = useState<KeystoreMode | null>(null);
+  const [unlockPassword, setUnlockPassword] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    readKeystoreMode()
+      .then((mode) => {
+        if (!cancelled) setKeystoreMode(mode);
+      })
+      .catch(() => {
+        // Can't tell: treat it like a locked keystore so the screen
+        // asks for a password and warns before replacing anything.
+        if (!cancelled) setKeystoreMode("locked");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const unlockExisting = useCallback(async () => {
+    if (!unlockPassword || unlocking) return;
+    setUnlocking(true);
+    setError(null);
+    try {
+      await walletStore.unlock(unlockPassword);
+      setUnlockPassword("");
+      setKeystoreMode(await readKeystoreMode());
+    } catch (e: any) {
+      setError(
+        e?.name === "WrongPasswordError"
+          ? "Incorrect password"
+          : e?.message || "Failed to unlock",
+      );
+    } finally {
+      setUnlocking(false);
+    }
+  }, [unlockPassword, unlocking]);
 
   // Case (a) bootstrap: if the URL carries an externalUserId, try to
   // pre-fill the email from a previously-recorded recovery email on
@@ -526,13 +620,19 @@ export default function Recover({ onRecovered }: RecoverProps) {
     try {
       const client = await buildClient();
       const keypair = await generateRecoveryKeypair();
+      // The Hub checks this before spending the code, so a wallet that
+      // can't join the unlocked keystore is refused while the code is
+      // still good.
+      const boundExternalUserId =
+        pinnedExternalUserId ??
+        (await hubUserToKeep(keystoreMode ?? (await readKeystoreMode())));
       const res = await client.verifyRecoveryEmail({
         challengeId,
         candidateToken: token,
         code: otp.trim(),
         ephemeralPublicKey: keypair.publicKeyUncompressedHex,
-        ...(pinnedExternalUserId
-          ? { externalUserId: pinnedExternalUserId }
+        ...(boundExternalUserId
+          ? { externalUserId: boundExternalUserId }
           : {}),
       });
       const verified = {
@@ -575,26 +675,53 @@ export default function Recover({ onRecovered }: RecoverProps) {
         await abandonSpentChallenge();
         return;
       }
+      if (isDifferentHubUserError(e)) {
+        setError(DIFFERENT_HUB_USER_MESSAGE);
+        return;
+      }
       setError(e?.message || "Invalid or expired code");
     } finally {
       setLoading(false);
     }
-  }, [challengeId, otp, pickedToken, candidates, pinnedExternalUserId, pinnedResourceId, email, emailMasked, buildClient, abandonSpentChallenge]);
+  }, [challengeId, otp, pickedToken, candidates, pinnedExternalUserId, pinnedResourceId, email, emailMasked, buildClient, abandonSpentChallenge, keystoreMode]);
 
   const completeRecovery = useCallback(async () => {
     if (!verifyResult || !ephemeralPrivateKeyHex) return;
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters");
+    // Re-read: the wallet may have auto-locked (or been unlocked
+    // elsewhere) since this screen decided what to show.
+    const mode = await readKeystoreMode().catch(() => "locked" as const);
+    if (mode !== keystoreMode) {
+      setKeystoreMode(mode);
+      setError(
+        mode === "locked"
+          ? "Your wallet locked while you were recovering. Unlock it below to keep your other wallets, or set a new password to replace them."
+          : "Your wallet changed while you were recovering. Check the details below and try again.",
+      );
       return;
     }
-    if (password !== confirm) {
-      setError("Passwords do not match");
-      return;
+    const addToExisting = mode === "unlocked";
+    if (!addToExisting) {
+      if (password.length < 8) {
+        setError("Password must be at least 8 characters");
+        return;
+      }
+      if (password !== confirm) {
+        setError("Passwords do not match");
+        return;
+      }
     }
     setLoading(true);
     setError(null);
     setStatusMessage("Decrypting recovery key...");
     try {
+      const keepHubUser = await hubUserToKeep(mode);
+      if (
+        keepHubUser &&
+        verifyResult.externalUserId &&
+        verifyResult.externalUserId !== keepHubUser
+      ) {
+        throw new Error(DIFFERENT_HUB_USER_MESSAGE);
+      }
       const displayName =
         verifyResult.defaultAddress
           ? `Recovered ${verifyResult.defaultAddress.slice(-6)}`
@@ -693,17 +820,22 @@ export default function Recover({ onRecovered }: RecoverProps) {
         baseAccount.passkeyCredentialId = passkey.attestation.credentialId;
       }
 
-      // Common tail: seal the keystore, persist the account, rebind
-      // installId. For passkey wallets the next unlock will open a
+      // Common tail: store the account (into the unlocked keystore,
+      // or a new one), rebind installId. For passkey wallets the next
+      // unlock will open a
       // session via WebAuthn; for email wallets we *also* immediately
       // burn the just-verified bundle to open the first IndexedDB
       // session, sparing the user a redundant OTP prompt seconds
       // after they typed one.
-      setStatusMessage("Sealing wallet on this device...");
-      if (verifyResult.externalUserId) {
+      setStatusMessage("Saving wallet on this device...");
+      if (verifyResult.externalUserId && !keepHubUser) {
         await walletStore.setInstallId(verifyResult.externalUserId);
       }
-      await walletStore.completeOnboarding(password, baseAccount);
+      if (addToExisting) {
+        await walletStore.recoverAccount(baseAccount);
+      } else {
+        await walletStore.completeOnboarding(password, baseAccount);
+      }
 
       if (verifyResult.authMethod === "email") {
         try {
@@ -740,6 +872,7 @@ export default function Recover({ onRecovered }: RecoverProps) {
     buildClient,
     navigate,
     onRecovered,
+    keystoreMode,
   ]);
 
   const otpHint = useMemo(() => {
@@ -789,6 +922,53 @@ export default function Recover({ onRecovered }: RecoverProps) {
       </p>
 
       {error && <ErrorBanner message={error} />}
+      {keystoreMode === "locked" && (step === "email" || step === "password") && (
+        <div
+          role="note"
+          style={{
+            width: "100%",
+            boxSizing: "border-box",
+            textAlign: "left",
+            fontSize: 12,
+            lineHeight: 1.5,
+            color: "var(--text-secondary)",
+            border: "1px solid var(--border-primary)",
+            borderRadius: 8,
+            padding: "10px 12px",
+            marginBottom: 12,
+          }}
+        >
+          <strong style={{ color: "var(--text-primary)" }}>
+            This device already has a locked wallet.
+          </strong>{" "}
+          Recovering without unlocking replaces it: every other wallet,
+          contact and connected site on this device will be removed.
+          Remember your password? Unlock first to keep them.
+          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+            <input
+              className="input"
+              type="password"
+              aria-label="Current wallet password"
+              value={unlockPassword}
+              onChange={(e) => setUnlockPassword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void unlockExisting();
+              }}
+              placeholder="Current password"
+              autoComplete="current-password"
+              style={{ flex: 1, minWidth: 0, boxSizing: "border-box" }}
+            />
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void unlockExisting()}
+              disabled={!unlockPassword || unlocking || loading}
+            >
+              {unlocking ? "Unlocking..." : "Unlock"}
+            </button>
+          </div>
+        </div>
+      )}
       {statusMessage && (
         <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
           {statusMessage}
@@ -958,7 +1138,34 @@ export default function Recover({ onRecovered }: RecoverProps) {
         </>
       )}
 
-      {step === "password" && (
+      {step === "password" && keystoreMode === "unlocked" && (
+        <>
+          <p
+            style={{
+              fontSize: 12,
+              color: "var(--text-secondary)",
+              marginBottom: 12,
+              lineHeight: 1.5,
+            }}
+          >
+            Email verified. This wallet goes back into your wallet list;
+            your other wallets, contacts and connected sites stay as they
+            are.
+            {verifyResult?.authMethod === "passkey"
+              ? " You'll be asked to create a new passkey next."
+              : ""}
+          </p>
+          <button
+            className="btn btn-primary btn-full"
+            onClick={completeRecovery}
+            disabled={loading}
+          >
+            {loading ? statusMessage ?? "Finalizing..." : "Recover wallet"}
+          </button>
+        </>
+      )}
+
+      {step === "password" && keystoreMode !== "unlocked" && (
         <>
           <p
             style={{
@@ -969,7 +1176,9 @@ export default function Recover({ onRecovered }: RecoverProps) {
             }}
           >
             Email verified. Set a password to seal the wallet on this
-            device; you'll be asked to create a new passkey next. This
+            device{verifyResult?.authMethod === "passkey"
+              ? "; you'll be asked to create a new passkey next"
+              : ""}. This
             window stays open while you copy that password from another app.
           </p>
           <div style={{ marginBottom: 8, textAlign: "left", width: "100%" }}>
@@ -1012,9 +1221,13 @@ export default function Recover({ onRecovered }: RecoverProps) {
           <button
             className="btn btn-primary btn-full"
             onClick={completeRecovery}
-            disabled={loading || !password || password !== confirm}
+            disabled={loading || keystoreMode === null || !password || password !== confirm}
           >
-            {loading ? statusMessage ?? "Finalizing..." : "Recover wallet"}
+            {loading
+              ? statusMessage ?? "Finalizing..."
+              : keystoreMode === "locked"
+                ? "Replace and recover wallet"
+                : "Recover wallet"}
           </button>
         </>
       )}
