@@ -45,6 +45,22 @@ const EnvSchema = z.object({
     .default("true")
     .transform((v) => (v === "true" ? "enforce" : v === "log" ? "log" : "off")),
 
+  // Comma-separated rate-limit groups (see RateLimitGroup in
+  // plugins/rateLimit.ts) that return 429 even when RATE_LIMIT_ENABLED is
+  // "log". Lets production enforce the brute-force-sensitive groups
+  // (auth, recovery) while the volume groups stay log-only. Ignored when
+  // the limiter is "false"; redundant when it is "true".
+  RATE_LIMIT_ENFORCE_GROUPS: z
+    .string()
+    .default("")
+    .transform((v) =>
+      v
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(z.enum(["global", "auth", "recovery", "indexer", "send", "report"]))),
+
   // Phase 2b of the session-auth rollout (docs/security/session-auth-rollout.md).
   // Comma-separated list of route keys (see plugins/sessionAuth.ts) on which
   // to ENFORCE a per-user session token + bind the body/query externalUserId

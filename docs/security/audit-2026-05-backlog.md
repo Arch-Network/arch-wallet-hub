@@ -58,7 +58,7 @@ triage (Critical / High / Medium / Low / Info).
 
 ### Low
 
-- **L1** `log.debug/info` raw `extra` to console — OPEN: route through `sanitize()`
+- **L1** `log.debug/info` raw `extra` to console — DONE (`src/utils/log.ts` runs every `extra` through `sanitize()` before the console and the log buffer)
 - **L2** No custom CSP in manifest — DONE
 - **L3** Hardcoded Hub API keys in source — DONE (env-only)
 - **L4** `MAX_SESSION_TTL_SECONDS = 4h` — DONE (reduced to 1h)
@@ -76,7 +76,7 @@ triage (Critical / High / Medium / Low / Info).
 - **H2** No row lock on signing-request status — DONE (atomic conditional `markSigningRequestSubmitted`)
 - **H3** `/turnkey/indexeddb-keys` parent-org scope — DONE (sub-org scoping via stored row)
 - **H4** Recovery `/init` returns unmasked `defaultAddress` — DONE
-- **H5** No global rate-limit plugin — DONE (`@fastify/rate-limit`)
+- **H5** No global rate-limit plugin — PARTIAL: the plugin is registered, but production runs `RATE_LIMIT_ENABLED=log`, so nothing returned 429. `RATE_LIMIT_ENFORCE_GROUPS=auth,recovery` now enforces the brute-force-sensitive groups in log mode; the volume groups stay log-only until the would-be-429 logs are reviewed.
 
 ### Medium
 
@@ -85,7 +85,7 @@ triage (Critical / High / Medium / Low / Info).
 - **M3** No security headers (Helmet) — DONE
 - **M4** No body-size limit — DONE (`bodyLimit: 256KiB`)
 - **M5** CORS wildcard with credentials — DONE (`@fastify/cors`; refuses `*` in prod)
-- **M6** Recovery `/verify` no row lock — OPEN: add `FOR UPDATE` around attempts increment
+- **M6** Recovery `/verify` no row lock — DONE (both verify paths use the atomic conditional `incrementRecoveryAttemptIfUnderCap` UPDATE)
 - **M7** Re-inject of raw `x-api-key` in sign-with-turnkey — OPEN: rotate to session token + sub-org-scoped sign call
 - **M8** `computeCandidateToken` weak — OPEN: use HMAC with server secret instead of plain sha256 of public inputs
 - **M9** Idempotency keys no TTL — OPEN: add scheduled GC job + per-row `expires_at`
@@ -172,18 +172,18 @@ The deprecated mobile platform API key (`x7NaU5AHiZ...`) still must be
 
 - **H1** GitHub Actions pinned to tags — DONE
 - **H2** `chrome-webstore-upload-cli` unpinned — DONE
-- **H3** No HTTPS / no 80→443 redirect — DONE (gated on `certificateArn`)
-- **H4** SSH + 3005 in public SG — DONE (no SSH; API service is private)
+- **H3** No HTTPS / no 80→443 redirect — OPEN: the port-80 listener still forwards `/v1/*` to the API in plaintext (the hand-made 443 listener is outside CDK, and the stack throws if `certificateArn` is passed); `REQUIRE_HTTPS` is unset. Fix: 301 on port 80, then `REQUIRE_HTTPS=true`.
+- **H4** SSH + 3005 in public SG — PARTIAL: no SSH and the API SG only admits the ALB, but tasks still get public IPs (`assignPublicIp: true`); not private yet.
 - **H5** `CORS_ALLOW_ORIGINS=*` default in CDK — DONE (refuses to deploy with `*`)
 - **H6** No detection or paging (CloudTrail, GuardDuty, alarms) — OPEN ([#140](https://github.com/Arch-Network/arch-wallet-hub/issues/140)). Phase 1–2 is `WalletHubMonitoringStack`: a management-event trail (except KMS; `GetSecretValue` is a management event), GuardDuty, 365-day app-log retention, SNS, and alerts for reads of the wallet-hub, mainnet CLAMM keeper, program-deploy, and launchpad secrets, and for deploys outside the GitHub OIDC role. IAM, security-group, and RDS snapshot alarms, plus AI triage, remain in that issue.
 
 ### Medium
 
-- **M1** nginx no security headers — DONE
+- **M1** nginx no security headers — PARTIAL: fixed in `deploy/`, but frontend image builds are disabled (`if: false` in `deploy.yml`) so production still serves the March image without HSTS/CSP/X-Frame-Options.
 - **M2** `INTERNAL_API_KEY` plain env — DONE (Secrets Manager)
-- **M3** RDS in public subnets — DONE (private with egress)
+- **M3** RDS in public subnets — PARTIAL: `publiclyAccessible=false` and SG-locked, but the instance is still in public subnets (`wallet-hub-stack.ts`), not private-with-egress.
 - **M4** RDS no deletion protection — DONE
-- **M5** Containers run as root — DONE (`USER node` / `USER nginx`)
+- **M5** Containers run as root — PARTIAL: API image runs as `node`; the frontend still runs the pre-hardening root image (see M1).
 - **M6** apt-get without `--no-install-recommends` — N/A (Alpine images; documented to maintainers)
 - **M7** Base images pinned to tag — OPEN: pin to digest in next CI run that records them
 - **M8** `npm publish` no provenance, missing `id-token` — DONE

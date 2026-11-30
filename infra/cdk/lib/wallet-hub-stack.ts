@@ -217,6 +217,11 @@ export class WalletHubStack extends cdk.Stack {
         // Log mode, matching live revision 19: would-be 429s are logged and
         // allowed through. Enforce ("true") only as a deliberate change.
         RATE_LIMIT_ENABLED: "log",
+        // Except the brute-force-sensitive groups: session challenge/mint
+        // (auth, 20/min per route + IP) and email recovery (recovery,
+        // 10/min per route + IP) return 429 even in log mode. Without this
+        // the per-IP limits on OTP guessing are never applied in prod.
+        RATE_LIMIT_ENFORCE_GROUPS: "auth,recovery",
         // SECURITY: never default to `*`. Refuse to deploy without an
         // explicit allow-list. The `@fastify/cors` plugin also
         // enforces this server-side.

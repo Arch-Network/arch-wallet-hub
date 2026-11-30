@@ -48,6 +48,21 @@ jobs:
           cache: "npm"
           cache-dependency-path: apps/chrome-wallet/package-lock.json
 
+      # Only release commits that are already on main (reviewed and
+      # merged). A tag or a manual run can otherwise point at any commit
+      # anyone with write access pushed.
+      - name: Refuse commits that are not on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          status=$(gh api "repos/$REPO/compare/main...$SHA" --jq .status)
+          if [ "$status" != "identical" ] && [ "$status" != "behind" ]; then
+            echo "::error::$SHA is not on main (compare status: $status). Merge it first, then release."
+            exit 1
+          fi
+
       - name: Determine version
         id: version
         # SECURITY: never interpolate the user-controlled `inputs.version`
@@ -69,13 +84,13 @@ jobs:
       - name: Build wallet-hub-sdk
         working-directory: packages/wallet-hub-sdk
         run: |
-          npm ci || npm install
+          npm ci
           npm run build
 
       - name: Build arch-swap-engine
         working-directory: packages/arch-swap-engine
         run: |
-          npm ci || npm install
+          npm ci
           npm run build
 
       - name: Install chrome-wallet dependencies
@@ -163,6 +178,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     if: ${{ !inputs.skip_cws }}
+    # Publishing reaches every user's browser (--auto-publish). Configure
+    # required reviewers on this environment and move the CWS_* secrets
+    # into it, so a publish needs a second person.
+    environment: chrome-web-store
     # Minimal scope: this job only needs to download the artifact and
     # publish to the Chrome Web Store. No repo write needed.
     permissions:

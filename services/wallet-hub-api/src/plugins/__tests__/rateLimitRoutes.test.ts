@@ -26,13 +26,14 @@ const CLIENT = "203.0.113.7";
 const INSTALL_A = "11111111-1111-4111-8111-111111111111";
 const INSTALL_B = "22222222-2222-4222-8222-222222222222";
 
-async function buildServer(mode: "enforce" | "log", logs: any[] = []) {
+async function buildServer(mode: "enforce" | "log", logs: any[] = [], enforceGroups: string[] = []) {
   const app = Fastify({
     trustProxy: TRUST_PROXY_HOPS,
     logger: { level: "warn", stream: { write: (line: string) => logs.push(JSON.parse(line)) } },
   });
   app.decorate("config", {
     RATE_LIMIT_ENABLED: mode,
+    RATE_LIMIT_ENFORCE_GROUPS: enforceGroups,
     SESSION_ENFORCED_ROUTES: "",
     TURNKEY_ORGANIZATION_ID: "root-org",
   } as never);
@@ -249,6 +250,25 @@ describe("log-only mode", () => {
     });
     expect(log.warnings[0].level).toBe(40);
   });
+
+  it("enforces the groups in RATE_LIMIT_ENFORCE_GROUPS and only logs the rest", async () => {
+    const logs: any[] = [];
+    const app = await buildServer("log", logs, ["auth", "recovery"]);
+
+    const auth = await hitN(app, RATE_LIMITS.auth.max + 1, "POST", "/v1/auth/session/challenge");
+    expect(auth.slice(0, RATE_LIMITS.auth.max)).not.toContain(429);
+    expect(auth[RATE_LIMITS.auth.max]).toBe(429);
+
+    const recovery = await hitN(app, RATE_LIMITS.recovery.max + 1, "POST", "/v1/recovery/email/init");
+    expect(recovery[RATE_LIMITS.recovery.max]).toBe(429);
+
+    // Global stays log-only: over the limit, still allowed, and logged.
+    const plain = await hitN(app, RATE_LIMITS.global.max + 1, "GET", "/v1/plain");
+    expect(plain).not.toContain(429);
+    const warnings = logs.filter((l) => l.rateLimit);
+    expect(warnings.map((w) => w.rateLimit.rule)).toEqual(["global"]);
+    await app.close();
+  }, 30_000);
 
   it("logs the per-IP ceiling with its count, and skips it for requests the install limit already caught", async () => {
     const ceiling = RATE_LIMITS.indexer.ipCeiling!;

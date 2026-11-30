@@ -7,13 +7,13 @@ WORKDIR /app
 # Copy SDK first (all files, then install + build)
 COPY packages/wallet-hub-sdk ./packages/wallet-hub-sdk/
 WORKDIR /app/packages/wallet-hub-sdk
-RUN npm ci || npm install \
+RUN npm ci \
  && npm run build
 
 # Copy and build API
 WORKDIR /app/services/wallet-hub-api
-COPY services/wallet-hub-api/package.json services/wallet-hub-api/package-lock.json* ./
-RUN npm ci || npm install
+COPY services/wallet-hub-api/package.json services/wallet-hub-api/package-lock.json ./
+RUN npm ci
 COPY services/wallet-hub-api ./
 RUN npm run build \
  # Drop devDependencies from the runtime install to reduce attack surface.
