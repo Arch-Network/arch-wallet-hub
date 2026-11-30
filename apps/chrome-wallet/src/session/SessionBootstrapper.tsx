@@ -72,6 +72,18 @@ interface Props {
 
 type Stage = "init" | "otp" | "verifying" | "ready" | "error";
 
+/**
+ * /init answers 200 with no candidates when this email has no wallet the
+ * Hub can open. That is the same lookup Recover via email uses, and it is
+ * not a rate limit (those are a separate server log). Don't tell the user
+ * to wait, and don't send them through Recover.
+ */
+export const EMPTY_RECOVERY_CANDIDATES_MESSAGE =
+  "No wallet we can verify is on file for this email. Forget this wallet on this device and sign in again with the email that opens it.";
+
+/** Courtesy gap so Retry cannot hammer /init while the screen is already showing a definitive empty result. */
+const EMPTY_CANDIDATE_RETRY_SECONDS = 3;
+
 function candidateMatchesAccount(
   candidate: RecoveryEmailCandidate,
   account: WalletAccount,
@@ -121,6 +133,10 @@ export default function SessionBootstrapper({
   // user can't hammer the button (and so a 429 isn't the first thing
   // they hit).
   const [resendCooldown, setResendCooldown] = useState(0);
+  // Empty /init is terminal for this attempt. Retry stays disabled until
+  // the cooldown elapses, and the effect does not fire again on its own.
+  const [emptyCandidates, setEmptyCandidates] = useState(false);
+  const [retryCooldown, setRetryCooldown] = useState(0);
 
   const forgetCurrentAccount = useCallback(async () => {
     if (forgetting) return;
@@ -197,19 +213,16 @@ export default function SessionBootstrapper({
         ]);
         if (cancelled) return;
         if (res.candidates.length === 0) {
-          // The Hub returns empty candidates for three reasons:
-          //   1) Email genuinely matches no user (anti-enumeration)
-          //   2) Per-email rate limit hit (also anti-enumeration --
-          //      same shape as case 1)
-          //   3) User exists but has no eligible sub-org wallets
-          // We can't tell the cases apart from the response so we
-          // cover the realistic remediation paths in one message.
-          throw new Error(
-            "We couldn't find an active code for that email. " +
-              "If you've tried a few times in the last hour, wait a bit and retry. " +
-              "Otherwise lock the wallet and use Recover via email from there.",
-          );
+          // Definitive: the Hub has nothing to send a code to. Stay on
+          // the error stage; do not flip back to "init" (that would
+          // send another request immediately).
+          setEmptyCandidates(true);
+          setRetryCooldown(EMPTY_CANDIDATE_RETRY_SECONDS);
+          setError(EMPTY_RECOVERY_CANDIDATES_MESSAGE);
+          setStage("error");
+          return;
         }
+        setEmptyCandidates(false);
         // Unlocking is account-specific. The same email may back multiple
         // wallets, so choose the candidate tied to this local account instead
         // of spending the OTP against whichever wallet the Hub returned first.
@@ -233,6 +246,7 @@ export default function SessionBootstrapper({
         setStage("otp");
       } catch (e: any) {
         if (cancelled) return;
+        setEmptyCandidates(false);
         const isTimeout = e?.message === "init-timeout";
         setError(
           isTimeout
@@ -332,6 +346,19 @@ export default function SessionBootstrapper({
     const t = setTimeout(() => setResendCooldown((s) => s - 1), 1000);
     return () => clearTimeout(t);
   }, [resendCooldown]);
+
+  useEffect(() => {
+    if (retryCooldown <= 0) return;
+    const t = setTimeout(() => setRetryCooldown((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [retryCooldown]);
+
+  const retryInit = useCallback(() => {
+    if (retryCooldown > 0) return;
+    setEmptyCandidates(false);
+    setError(null);
+    setStage("init");
+  }, [retryCooldown]);
 
   // Resend re-sends the OTP on the *existing* challenge instead of
   // re-running init. Re-initing would mint a fresh challengeId and
@@ -537,22 +564,22 @@ export default function SessionBootstrapper({
           {!noEmailOnFile && (
             <button
               className="btn btn-secondary btn-full"
-              onClick={() => {
-                setError(null);
-                setStage("init");
-              }}
+              onClick={retryInit}
+              disabled={retryCooldown > 0}
               style={{ marginBottom: 8 }}
             >
-              Retry
+              {retryCooldown > 0 ? `Retry in ${retryCooldown}s` : "Retry"}
             </button>
           )}
-          <button
-            className="btn btn-primary btn-full"
-            onClick={() => navigate("/recover")}
-            style={{ marginBottom: 8 }}
-          >
-            Recover via email
-          </button>
+          {!emptyCandidates && (
+            <button
+              className="btn btn-primary btn-full"
+              onClick={() => navigate("/recover")}
+              style={{ marginBottom: 8 }}
+            >
+              Recover via email
+            </button>
+          )}
 
           {/* Switch-wallet only renders when there's at least one
               healthy peer to switch to. The picker stays compact --

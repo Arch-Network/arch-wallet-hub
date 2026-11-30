@@ -3,6 +3,8 @@ import {
   classifyTurnkeySigninError,
   isTurnkeyInvalidRequest,
   redactEmailsInText,
+  redactErrorForLog,
+  turnkeyErrorText,
 } from "../clientError.js";
 
 describe("isTurnkeyInvalidRequest", () => {
@@ -231,5 +233,21 @@ describe("redactEmailsInText", () => {
     );
     expect(redacted).not.toContain("bob@example.con");
     expect(redacted).toContain("b*b@example.con");
+  });
+});
+
+describe("turnkeyErrorText / redactErrorForLog", () => {
+  it("masks emails inside Max-OTP and unreachable-email messages, including the stack", () => {
+    const email = "ada.wallet@example.com";
+    const err = new Error(
+      `Turnkey error 3: Max number of OTPs have been initiated for ${email}; could not reach email ${email}`,
+    );
+    const text = turnkeyErrorText(err, email);
+    expect(text).not.toContain(email);
+    expect(text).toContain("a****t@example.com");
+
+    redactErrorForLog(err, email);
+    expect(err.message).not.toContain(email);
+    expect(err.stack).not.toContain(email);
   });
 });

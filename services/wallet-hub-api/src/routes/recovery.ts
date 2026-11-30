@@ -20,10 +20,14 @@
  * Flow overview:
  *
  *   POST /recovery/email/init  { email }
- *     ├─ rate-limit by sha256(email) (3 inits / hour / app)
+ *     ├─ rate-limit by sha256(email) (10 inits / hour / app)
  *     ├─ findUsersByRecoveryEmail; for each user, list their
  *     │  sub-org turnkey_resources (parent-org rows filtered as a
  *     │  defence-in-depth check against legacy data)
+ *     ├─ also include the wallet resolveExistingSignInWallet would
+ *     │  open (verified_email pin, verified person, verified identity,
+ *     │  then recovery_email). Email unlock calls /init, including for
+ *     │  a Google wallet later signed in by email.
  *     ├─ persist a recovery_challenges row with all candidates
  *     └─ returns { challengeId, candidates: [...masked + authMethod...],
  *                  emailMasked, expiresAt }
@@ -72,7 +76,8 @@ import { getDbPool } from "../db/pool.js";
 import { findUsersByRecoveryEmail, getUserByExternalId } from "../db/apps.js";
 import { setDefaultRateLimitGroup } from "../plugins/rateLimit.js";
 import { registerEmailSigninRoutes } from "./recoverySignin.js";
-import { listTurnkeyResourcesForUserForApp } from "../db/queries.js";
+import { listTurnkeyResourcesForUserForApp, type TurnkeyResourceRow } from "../db/queries.js";
+import { resolveExistingSignInWallet } from "../recovery/signInWallet.js";
 import {
   computeCandidateToken,
   countRecentChallenges,
@@ -89,6 +94,7 @@ import {
   type RecoveryCandidate
 } from "../db/recovery.js";
 import { getTurnkeyClient } from "../turnkey/store.js";
+import { turnkeyErrorText } from "../turnkey/clientError.js";
 import { auditEvent } from "../audit/audit.js";
 import {
   buildReviewInitResponse,
@@ -116,6 +122,45 @@ import {
 function safeEqualHex(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   return timingSafeEqual(Buffer.from(a, "utf8"), Buffer.from(b, "utf8"));
+}
+
+/** Why a row was not offered as a recovery candidate. Counts only; never ids or emails. */
+type CandidateSkipCounts = {
+  rootOrg: number;
+  oauth: number;
+  missingRootUser: number;
+  missingUser: number;
+};
+
+/**
+ * OAuth sub-orgs that sign-in can open bootstrap through the email OTP
+ * path (the extension stores them as authMethod "email"). Everything else
+ * that is not an email wallet is a passkey, including legacy NULL rows
+ * from before migration 011.
+ */
+function candidateAuthMethod(method: TurnkeyResourceRow["auth_method"]): "passkey" | "email" {
+  return method === "email" || method === "oauth" ? "email" : "passkey";
+}
+
+function toSourceCandidate(
+  row: TurnkeyResourceRow,
+  user: { id: string; externalUserId: string | null }
+) {
+  return {
+    resourceId: row.id,
+    userId: user.id,
+    externalUserId: user.externalUserId,
+    organizationId: row.organization_id,
+    rootUserId: row.turnkey_root_user_id ?? null,
+    walletId: row.wallet_id,
+    walletLabel:
+      (row.default_address && `Wallet ${row.default_address.slice(-4)}`) ||
+      "Arch Wallet",
+    defaultAddress: row.default_address,
+    defaultPublicKeyHex: row.default_public_key_hex ?? null,
+    createdAt: row.created_at,
+    authMethod: candidateAuthMethod(row.auth_method)
+  };
 }
 
 // Bumped from the original 3/hour after early field reports of
@@ -374,12 +419,18 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
       const users = await withDbTransaction(db, (client) =>
         findUsersByRecoveryEmail(client, { appId, email })
       );
+      // The wallet /signin would open, including one that lives on a
+      // different user than `recovery_email` (verified pin or identity).
+      const signIn = await withDbTransaction(db, (client) =>
+        resolveExistingSignInWallet(client, { appId, email, rootOrganizationId: rootOrgId })
+      );
+      const signInWalletId = signIn.wallet?.id ?? null;
 
-      // Walk every user, collect their sub-org wallets. Post-P4
-      // the only kinds we expect are passkey and email sub-org
-      // wallets; the parent-org filter below is now a defence-in-
-      // depth check against legacy DB rows that pre-date the
-      // migration, not a meaningful product distinction.
+      // Walk every recovery_email user and collect sub-org wallets.
+      // Passkey recovery stays on this walk. An OAuth wallet is included
+      // only when it is the sign-in wallet: otherwise OTP_AUTH cannot
+      // open it, and reporting it as a passkey would offer a code that
+      // fails. Parent-org rows are skipped: OTP_AUTH is per sub-org.
       const sourceCandidates: Array<{
         resourceId: string;
         userId: string;
@@ -393,49 +444,66 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
         createdAt: string;
         authMethod: "passkey" | "email";
       }> = [];
+      const skipped: CandidateSkipCounts = {
+        rootOrg: 0,
+        oauth: 0,
+        missingRootUser: 0,
+        missingUser: 0
+      };
+      const seen = new Set<string>();
+      const noteSkip = (id: string, reason: keyof CandidateSkipCounts) => {
+        if (seen.has(id)) return;
+        seen.add(id);
+        skipped[reason] += 1;
+      };
 
       for (const user of users) {
         const rows = await withDbTransaction(db, (client) =>
           listTurnkeyResourcesForUserForApp(client, { appId, userId: user.id })
         );
         for (const row of rows) {
-          // Defence-in-depth: a legacy parent-org row could still
-          // exist in the DB. Turnkey OTP_AUTH is per sub-org, and
-          // the parent org is a multi-user root org, so attempting
-          // to recover into it would just fail. Skip silently.
-          if (row.organization_id === rootOrgId) continue;
-          // A social-login wallet (migration 020) has no OTP bootstrap of
-          // its own yet: its session opens through OAUTH_LOGIN
-          // (routes/authOAuth.ts). Offering it here would surface it as a
-          // passkey wallet the code could never open. Linking an email
-          // code to it is the identity-link flow, not recovery.
-          if (row.auth_method === "oauth") continue;
-          // Default NULL auth_method (legacy rows predating migration
-          // 011) to "passkey" -- there were no email wallets before
-          // that migration shipped.
-          const authMethod: "passkey" | "email" =
-            row.auth_method === "email" ? "email" : "passkey";
-          sourceCandidates.push({
-            resourceId: row.id,
-            userId: user.id,
-            externalUserId: user.external_user_id,
-            organizationId: row.organization_id,
-            rootUserId: (row as any).turnkey_root_user_id ?? null,
-            walletId: row.wallet_id,
-            walletLabel:
-              (row.default_address && `Wallet ${row.default_address.slice(-4)}`) ||
-              "Arch Wallet",
-            defaultAddress: row.default_address,
-            defaultPublicKeyHex: (row as any).default_public_key_hex ?? null,
-            createdAt: row.created_at,
-            authMethod
-          });
+          if (seen.has(row.id)) continue;
+          if (row.organization_id === rootOrgId) {
+            noteSkip(row.id, "rootOrg");
+            continue;
+          }
+          if (row.auth_method === "oauth" && row.id !== signInWalletId) {
+            noteSkip(row.id, "oauth");
+            continue;
+          }
+          sourceCandidates.push(
+            toSourceCandidate(row, { id: user.id, externalUserId: user.external_user_id })
+          );
+          seen.add(row.id);
+        }
+      }
+
+      if (signIn.wallet && !seen.has(signIn.wallet.id)) {
+        const row = signIn.wallet;
+        if (!row.user_id) {
+          noteSkip(row.id, "missingUser");
+        } else if (row.organization_id === rootOrgId) {
+          noteSkip(row.id, "rootOrg");
+        } else {
+          sourceCandidates.push(
+            toSourceCandidate(row, {
+              id: row.user_id,
+              externalUserId: row.external_user_id
+            })
+          );
+          seen.add(row.id);
         }
       }
 
       if (sourceCandidates.length === 0) {
         request.log.info(
-          { appId, emailHash, matchedUsers: users.length, candidateCount: 0 },
+          {
+            appId,
+            emailHash,
+            matchedUsers: users.length,
+            candidateCount: 0,
+            skipped
+          },
           "recovery.init.no_candidates"
         );
         await withDbTransaction(db, (client) =>
@@ -449,7 +517,7 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
             entityId: null,
             turnkeyActivityId: null,
             turnkeyRequestId: null,
-            payloadJson: { emailHash, candidateCount: 0 },
+            payloadJson: { emailHash, candidateCount: 0, matchedUsers: users.length, skipped },
             outcome: "succeeded"
           })
         );
@@ -466,6 +534,7 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
           // (turnkey_root_user_id) we can't recover that wallet via
           // OTP. Skip silently; user can still recover other wallets
           // tied to the same email.
+          skipped.missingRootUser += 1;
           failed.push({ resourceId: c.resourceId, error: "missing_root_user_id" });
           continue;
         }
@@ -492,9 +561,11 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
           {
             appId,
             emailHash,
+            matchedUsers: users.length,
             sourceCandidateCount: sourceCandidates.length,
             failureCount: failed.length,
-            failures: failed
+            failures: failed,
+            skipped
           },
           "recovery.init.no_otp_capable_candidates"
         );
@@ -509,7 +580,7 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
             entityId: null,
             turnkeyActivityId: null,
             turnkeyRequestId: null,
-            payloadJson: { emailHash, candidateCount: 0, failures: failed },
+            payloadJson: { emailHash, candidateCount: 0, failures: failed, skipped },
             outcome: "failed"
           })
         );
@@ -960,7 +1031,7 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
             isResend,
             previousOtpAgeMs,
             turnkeyElapsedMs: Date.now() - startRequestedAtMs,
-            err: String(err?.message ?? err)
+            err: turnkeyErrorText(err, email)
           },
           "recovery.start.otp_failed"
         );
@@ -979,7 +1050,7 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
               candidateResourceId: candidate.resourceId,
               isResend,
               otpStartCount: previousOtpStartCount,
-              error: String(err?.message ?? err)
+              error: turnkeyErrorText(err, email)
             },
             outcome: "failed"
           })
@@ -1485,7 +1556,7 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
               candidateResourceId: candidate.resourceId,
               attempt: verifyAttempt,
               otpStartCount: getOtpStartCount(candidate),
-              error: String(err?.message ?? err)
+              error: turnkeyErrorText(err)
             },
             outcome: "failed"
           })
@@ -1499,7 +1570,7 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
             ...(otpIdHashDrift ? { otpIdHashDrift: true } : {}),
             codeLength: body.code.length,
             turnkeyElapsedMs: Date.now() - verifyRequestedAtMs,
-            err: String(err?.message ?? err)
+            err: turnkeyErrorText(err)
           },
           "recovery.verify.failed"
         );

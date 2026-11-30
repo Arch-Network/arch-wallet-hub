@@ -800,6 +800,20 @@ describe("email sign-in", () => {
       expect(res2.statusCode).toBe(500);
     });
 
+    it("redacts emails in an unmapped Turnkey error before Fastify logs it", async () => {
+      const { app, logged } = await buildServerWithLogs();
+      const email = "alice.secret@example.com";
+      mocks.turnkey.initOtp.mockRejectedValueOnce(
+        new Error(`Turnkey error 13: Max number of OTPs for ${email}; could not reach email ${email}`),
+      );
+
+      const res = await signin(app, email);
+
+      expect(res.statusCode).toBe(500);
+      expect(JSON.stringify(logged)).not.toContain(email);
+      expect(JSON.stringify(logged)).toContain("a****t@example.com");
+    });
+
     it("rejects typo TLDs and bad syntax server-side before calling Turnkey or DB", async () => {
       const { app, logged } = await buildServerWithLogs();
 
