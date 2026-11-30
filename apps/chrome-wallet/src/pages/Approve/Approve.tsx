@@ -98,6 +98,8 @@ import {
   computeArchTransferGate,
   computeTokenTransferGate,
   computeArchSpendCapGate,
+  spendCapGateBlocksApprove,
+  SPEND_CAP_UNAVAILABLE_MESSAGE,
   type ArchBalanceGate,
   type TokenBalanceGate,
   type ArchSpendCapGate,
@@ -1197,10 +1199,9 @@ export default function Approve() {
     }).then((gate) => {
       if (!cancelled) setArchSpendCapGate(gate);
     }).catch(() => {
-      // Fail open: a storage-read error shouldn't brick all dapp
-      // transfers. The user already opted into the cap; a transient
-      // read failure simply skips enforcement for this request.
-      if (!cancelled) setArchSpendCapGate({ state: "ok" });
+      // Fail closed: the user opted into a cap, so a failed read
+      // blocks Approve rather than skipping enforcement.
+      if (!cancelled) setArchSpendCapGate({ state: "error" });
     });
     return () => {
       cancelled = true;
@@ -1219,6 +1220,7 @@ export default function Approve() {
     | { state: "n/a" }
     | { state: "loading" }
     | { state: "ok" }
+    | { state: "error" }
     | { state: "cap-blocked"; capSats: bigint; recentSats: bigint }
   >({ state: "n/a" });
 
@@ -1253,7 +1255,8 @@ export default function Approve() {
         setBtcSpendCapGate({ state: "ok" });
       }
     })().catch(() => {
-      if (!cancelled) setBtcSpendCapGate({ state: "ok" });
+      // Fail closed, same as the ARCH cap above.
+      if (!cancelled) setBtcSpendCapGate({ state: "error" });
     });
     return () => {
       cancelled = true;
@@ -1371,6 +1374,17 @@ export default function Approve() {
     }
     if (request.type === "SIGN_PSBT" && btcSpendCapGate.state === "cap-blocked") {
       setError("Daily Bitcoin spend cap exceeded for this site. Refusing to sign.");
+      return;
+    }
+    if (
+      (request.type === "SEND_TRANSFER" && spendCapGateBlocksApprove(archSpendCapGate)) ||
+      (request.type === "SIGN_PSBT" && spendCapGateBlocksApprove(btcSpendCapGate))
+    ) {
+      setError(
+        archSpendCapGate.state === "cap-blocked"
+          ? "Daily spend cap exceeded for this site. Refusing to send."
+          : SPEND_CAP_UNAVAILABLE_MESSAGE,
+      );
       return;
     }
     setLoading(true);
@@ -1834,6 +1848,11 @@ export default function Approve() {
             {archTransferGate && (
               <ArchBalanceCard gate={archTransferGate} requestedLamports={requestedArchLamports} />
             )}
+            {archSpendCapGate.state === "error" && (
+              <div className="approve-risk approve-risk-danger" style={{ marginTop: 8 }}>
+                {SPEND_CAP_UNAVAILABLE_MESSAGE}
+              </div>
+            )}
             {archSpendCapGate.state === "cap-blocked" && (
               <div className="approve-risk approve-risk-danger" style={{ marginTop: 8 }}>
                 Daily spend cap exceeded for this site.{" "}
@@ -1943,6 +1962,11 @@ export default function Approve() {
                 </label>
               </div>
             )}
+            {deterministicPsbtSpend !== null && btcSpendCapGate.state === "error" && (
+              <div className="approve-risk approve-risk-danger" style={{ marginTop: 8 }}>
+                {SPEND_CAP_UNAVAILABLE_MESSAGE}
+              </div>
+            )}
             {deterministicPsbtSpend !== null && btcSpendCapGate.state === "cap-blocked" && (
               <div className="approve-risk approve-risk-danger" style={{ marginTop: 8 }}>
                 Daily Bitcoin spend cap exceeded for this site. {formatSats(Number(btcSpendCapGate.recentSats))} already
@@ -2009,13 +2033,13 @@ export default function Approve() {
             (request.type === "SEND_TRANSFER" &&
               (archTransferGate?.state === "invalid-amount" || archSpendCapGate.state === "invalid-amount")) ||
             (request.type === "SEND_TOKEN_TRANSFER" && tokenTransferGate?.state === "invalid-amount") ||
-            // Per-origin daily spend cap (Permission Center). We
-            // explicitly do NOT block while the gate is loading; the
-            // user can still approve after the lookup resolves.
-            (request.type === "SEND_TRANSFER" && archSpendCapGate.state === "cap-blocked") ||
+            // Per-origin daily spend cap (Permission Center). Fails
+            // closed: disabled while the check loads, when it's over
+            // the cap, and when the cap or spend log couldn't be read.
+            (request.type === "SEND_TRANSFER" && spendCapGateBlocksApprove(archSpendCapGate)) ||
             // BTC is capped only when the PSBT has a deterministic,
             // user-understandable wallet outflow.
-            (request.type === "SIGN_PSBT" && btcSpendCapGate.state === "cap-blocked")
+            (request.type === "SIGN_PSBT" && spendCapGateBlocksApprove(btcSpendCapGate))
           }
         >
           {loading

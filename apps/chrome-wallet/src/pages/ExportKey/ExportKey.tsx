@@ -10,10 +10,8 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { IframeStamper } from "@turnkey/iframe-stamper";
 import { useWallet } from "../../hooks/useWallet";
 import { sessionManager } from "../../session/SessionManager";
-import {
-  EmailSessionNeededError,
-  ensureSigningSessionForAccount,
-} from "../../session/ensure-signing-session";
+import { EmailSessionNeededError } from "../../session/ensure-signing-session";
+import { verifyFreshlyForExport } from "../../session/export-verification";
 import SessionBootstrapper from "../../session/SessionBootstrapper";
 import BackBar from "../../components/BackBar";
 import { isTurnkeyAccount, type WalletAccount } from "../../state/types";
@@ -57,14 +55,15 @@ export default function ExportKey() {
     setPhase("intro");
   };
 
-  const reveal = async () => {
+  const reveal = async (opts: { emailCodeJustVerified?: boolean } = {}) => {
     if (!activeAccount || !isTurnkeyAccount(activeAccount) || !material) return;
     setError(null);
     setPhase("working");
     const account = activeAccount;
     try {
-      const existing = await sessionManager.ensureClient(account.id);
-      if (!existing && account.authMethod === "passkey" && isInSidePanel()) {
+      // Export always re-verifies (passkey tap / email code), so a
+      // passkey wallet always needs the prompt the side panel can't show.
+      if (account.authMethod === "passkey" && isInSidePanel()) {
         await openWalletPopup({
           path: "/export",
           query: { material },
@@ -73,7 +72,9 @@ export default function ExportKey() {
         setError("Continue in the popup window. The side panel can't show the passkey prompt.");
         return;
       }
-      await ensureSigningSessionForAccount(account);
+      // Fresh verification even if a signing session is live: a session
+      // opened up to an hour ago must not be enough to reveal the secret.
+      await verifyFreshlyForExport(account, opts);
       const client = await sessionManager.ensureClient(account.id);
       if (!client) throw new Error("Signing session didn't open. Unlock the wallet and try again.");
       const container = frameRef.current;
@@ -100,7 +101,7 @@ export default function ExportKey() {
       stamperRef.current?.clear();
       stamperRef.current = null;
       if (err instanceof EmailSessionNeededError) {
-        revealAgain.current = reveal;
+        revealAgain.current = () => reveal({ emailCodeJustVerified: true });
         setOtpAccount(account);
         setPhase("intro");
         return;

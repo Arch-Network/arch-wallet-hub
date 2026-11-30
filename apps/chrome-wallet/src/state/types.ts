@@ -224,6 +224,15 @@ export interface AppState {
   activeAccountId: string | null;
   accounts: WalletAccount[];
   connectedSites: Record<string, ConnectedSite>;
+  /**
+   * Daily spending caps of sites that disconnected themselves, restored
+   * when they connect again so a disconnect can't reset a cap. Cleared
+   * when the user removes the site in Settings.
+   */
+  disconnectedSiteCaps?: Record<
+    string,
+    Pick<SitePermissions, "spendingLimitSatsPerDay" | "btcSpendingLimitSatsPerDay">
+  >;
 
   // Wallet Hub API (Turnkey + signing-requests + custodial BTC send)
   hubBaseUrl: string;

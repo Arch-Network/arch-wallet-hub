@@ -3,6 +3,7 @@ import {
   computeArchTransferGate,
   computeTokenTransferGate,
   computeArchSpendCapGate,
+  spendCapGateBlocksApprove,
 } from "../transfer-gates";
 import { parseU64DecimalString } from "../u64-amount";
 
@@ -117,5 +118,15 @@ describe("computeArchSpendCapGate", () => {
       readRecentLamports: async () => 500n,
     });
     expect(gate).toEqual({ state: "cap-blocked", capLamports: 1_000n, recentLamports: 500n });
+  });
+});
+
+describe("spendCapGateBlocksApprove fails closed", () => {
+  it.each(["loading", "error", "cap-blocked", "invalid-amount"])("blocks while %s", (state) => {
+    expect(spendCapGateBlocksApprove({ state })).toBe(true);
+  });
+
+  it.each(["ok", "n/a"])("allows %s", (state) => {
+    expect(spendCapGateBlocksApprove({ state })).toBe(false);
   });
 });

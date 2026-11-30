@@ -11,7 +11,8 @@ import type { OpenAsMode } from "../src/state/types";
 import type { BridgeConnectResult, BridgeResponse } from "../src/wallets/bridge/protocol";
 import { BridgeError } from "../src/wallets/bridge/errors";
 import { relinkedAddresses } from "../src/wallets/relink";
-import { DEFAULT_HUB_BASE_URL, DEFAULT_SITE_PERMISSIONS } from "../src/state/types";
+import { isInternalUiSenderFor } from "../src/utils/internal-sender";
+import { DEFAULT_HUB_BASE_URL } from "../src/state/types";
 import { identityAddress } from "../src/state/account-addresses";
 import { parseU64DecimalString } from "../src/utils/u64-amount";
 import {
@@ -80,14 +81,11 @@ function isOwnSender(sender: chrome.runtime.MessageSender): boolean {
  * popup since it's still our extension origin).
  */
 function isInternalUiSender(sender: chrome.runtime.MessageSender): boolean {
-  if (!isOwnSender(sender)) return false;
-  const url = sender.url ?? "";
-  if (!url) return true; // direct service-worker -> service-worker (rare)
-  // chrome-extension://<id>/popup.html ... or sidepanel.html
-  if (url.startsWith(chrome.runtime.getURL("/popup.html"))) return true;
-  if (url.startsWith(chrome.runtime.getURL("/sidepanel.html"))) return true;
-  // chrome-extension://<id>/ for anything else our extension serves.
-  return url.startsWith(chrome.runtime.getURL("/"));
+  // Fails closed on a missing sender.url (see internal-sender.ts).
+  return isInternalUiSenderFor(sender, {
+    id: chrome.runtime.id,
+    baseUrl: chrome.runtime.getURL("/"),
+  });
 }
 
 /**
@@ -689,7 +687,10 @@ export default defineBackground(() => {
             iconUrl: message.iconUrl,
             connectedAt: Date.now(),
             accountId,
-            permissions: message.permissions ?? { ...DEFAULT_SITE_PERMISSIONS },
+            // Undefined unless the approval explicitly set permissions:
+            // connectSite then keeps the origin's stored permissions
+            // (incl. daily spending caps) instead of resetting them.
+            permissions: message.permissions,
           });
           await pendingRequestsStore.remove(message.requestId);
           deliverResponseToTab(pending.sourceTabId, message.requestId, {
@@ -857,7 +858,9 @@ export default defineBackground(() => {
       }
 
       case "DISCONNECT": {
-        await walletStore.disconnectSite(origin);
+        // Dapp-initiated: keep its daily caps so disconnect + connect
+        // can't reset them. Settings' "remove site" forgets them.
+        await walletStore.disconnectSite(origin, { retainSpendingCaps: true });
         return { id: msg.id, success: true };
       }
 
