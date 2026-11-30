@@ -88,6 +88,18 @@ export {
   type SignaturePlacement,
 } from "./lib/arch/transaction-runner";
 export {
+  TransactionPendingError,
+  isTransactionPendingError,
+  type TransactionPendingReason,
+} from "./lib/arch/pending";
+export { computeRuntimeTxid } from "./lib/arch/txid";
+export {
+  submitAndConfirm,
+  waitForConfirmation,
+  isDefinitiveSubmitRejection,
+  type WaitForConfirmationOptions,
+} from "./lib/indexer/transactions";
+export {
   signRuntimeTransactionWithSigner,
   toSdkMessage,
 } from "./lib/arch/signing";

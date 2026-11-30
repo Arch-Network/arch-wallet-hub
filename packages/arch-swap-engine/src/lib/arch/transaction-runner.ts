@@ -53,6 +53,8 @@ function composeSignatures(
  * Returns the confirmed transaction hash. Throws on wallet rejection, signing
  * failure, or submission failure — callers are responsible for converting
  * thrown errors into a user-facing message via `classifyTransactionError`.
+ * A `TransactionPendingError` is not a failure: the transaction was sent
+ * and may still confirm, so callers must show it as pending.
  */
 export async function signAndSendTransaction(
   tx: RuntimeTransaction,

@@ -31,10 +31,16 @@ export class IndexerHttpError extends Error {
 }
 
 export class IndexerRpcError extends Error {
+  /**
+   * `code` is the JSON-RPC error code when the server answered with one.
+   * `httpStatus` is set when it never did: the HTTP status of a non-2xx
+   * reply, or 0 for a timeout.
+   */
   constructor(
     public readonly method: string,
     public readonly code: number | undefined,
     message: string,
+    public readonly httpStatus?: number,
   ) {
     super(message);
     this.name = "IndexerRpcError";
@@ -169,6 +175,7 @@ export async function indexerRpc<T>(
         method,
         undefined,
         `Indexer RPC ${method} → HTTP ${response.status}${body ? `: ${body.slice(0, 240)}` : ""}`,
+        response.status,
       );
     }
     const body = (await response.json()) as JsonRpcResponse<T>;
@@ -206,6 +213,7 @@ export async function indexerRpc<T>(
         method,
         undefined,
         `Indexer RPC ${method} timed out after ${cfg.requestTimeoutMs ?? 8_000}ms`,
+        0,
       );
     }
     throw error;
