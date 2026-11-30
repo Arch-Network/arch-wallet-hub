@@ -1,10 +1,13 @@
 import CopyButton from "../../components/CopyButton";
 import { NftImagePreview } from "../../components/NftImagePreview";
 import type { EnrichedToken } from "../../utils/enrich-token";
+import { WATCH_ONLY_SEND_HINT } from "./watch-only";
 
 interface AplCollectibleDetailProps {
   token: EnrichedToken;
   onSend: () => void;
+  /** False for a watch-only account: Send is shown disabled with a hint. */
+  canSend: boolean;
 }
 
 function truncMiddle(value: string, head = 12, tail = 10): string {
@@ -12,7 +15,7 @@ function truncMiddle(value: string, head = 12, tail = 10): string {
   return `${value.slice(0, head)}\u2026${value.slice(-tail)}`;
 }
 
-export function AplCollectibleDetail({ token, onSend }: AplCollectibleDetailProps) {
+export function AplCollectibleDetail({ token, onSend, canSend }: AplCollectibleDetailProps) {
   if (!token.image) return null;
 
   return (
@@ -42,9 +45,15 @@ export function AplCollectibleDetail({ token, onSend }: AplCollectibleDetailProp
         </div>
       </div>
 
-      <button className="btn btn-primary btn-full" onClick={onSend}>
+      <button
+        className="btn btn-primary btn-full"
+        onClick={onSend}
+        disabled={!canSend}
+        title={canSend ? undefined : WATCH_ONLY_SEND_HINT}
+      >
         Send
       </button>
+      {!canSend && <div className="form-field-hint">{WATCH_ONLY_SEND_HINT}</div>}
     </div>
   );
 }

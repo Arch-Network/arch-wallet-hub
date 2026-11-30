@@ -49,7 +49,7 @@ import { signerInfo } from "../../wallets/capabilities";
 import { reopenForExternalSigning } from "../../utils/runtime-context";
 import { broadcastOrReconcile } from "../../utils/btc-broadcast";
 import { buildExplorerUrl, notifyTxBroadcast } from "../../utils/notifications";
-import { formatBtc } from "../../utils/format";
+import { formatBtcAmount } from "../../utils/format";
 import BackBar from "../../components/BackBar";
 import {
   clearSendForm,
@@ -57,6 +57,13 @@ import {
   saveSendForm,
 } from "../../state/send-form-session";
 import ErrorBanner from "../../components/ErrorBanner";
+import WatchOnlyNotice from "./WatchOnlyNotice";
+import {
+  describeBroadcastError,
+  describeLoadError,
+  describePrepareError,
+  describeSignError,
+} from "./send-errors";
 
 type Step = "form" | "confirm" | "sent";
 
@@ -68,12 +75,18 @@ export default function SendRune() {
   const runeId = decodeURIComponent(runeIdParam ?? "");
   // Rune sends spend from the Taproot identity address on this network.
   const fromAddress = activeAccount ? identityAddress(activeAccount, state.network) : null;
+  // Watch-only accounts can browse the form but never sign; the
+  // notice says why and the Review / Sign buttons stay disabled.
+  const canSign = activeAccount ? signerInfo(activeAccount).canSign : false;
 
   // Balance for THIS rune from the active address. We refetch on
   // mount; the dashboard's cached value would be stale on a
   // back-navigate after a confirmed send.
   const [balance, setBalance] = useState<BtcAddressRuneBalance | null>(null);
   const [balanceError, setBalanceError] = useState<string>("");
+  // Only a failed read is worth retrying; "you don't hold this rune" is an answer.
+  const [balanceRetryable, setBalanceRetryable] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const [step, setStep] = useState<Step>("form");
   const [recipient, setRecipient] = useState<string>("");
@@ -84,6 +97,23 @@ export default function SendRune() {
   const [signStatus, setSignStatus] = useState<string>("");
   const [error, setError] = useState<string>("");
   const [sentTxid, setSentTxid] = useState<string>("");
+  // Set synchronously on click so a double-click can't start a second
+  // prepare or sign before React re-renders the disabled button.
+  const busyRef = useRef(false);
+
+  // A prepared PSBT belongs to the account + network it was built for.
+  // Switching either drops back to the form so the review screen never
+  // shows (or signs) the previous account's transaction.
+  const flowKey = `${activeAccount?.id ?? ""}|${state.network}`;
+  const flowKeyRef = useRef(flowKey);
+  useEffect(() => {
+    if (flowKeyRef.current === flowKey) return;
+    flowKeyRef.current = flowKey;
+    setStep("form");
+    setPrepared(null);
+    setError("");
+    setSentTxid("");
+  }, [flowKey]);
 
   // ── Load the rune balance for this address ─────────────────────
   const activeAccountId = activeAccount?.id;
@@ -91,6 +121,7 @@ export default function SendRune() {
     let cancelled = false;
     setBalance(null);
     setBalanceError("");
+    setBalanceRetryable(false);
     if (!runeId) return;
     if (!fromAddress) {
       if (activeAccountId) setBalanceError("This account has no Bitcoin address on this network.");
@@ -107,15 +138,19 @@ export default function SendRune() {
           return;
         }
         setBalance(match);
-      } catch (e: any) {
+      } catch (e: unknown) {
         if (cancelled) return;
-        setBalanceError(e?.message ?? "Failed to load balance");
+        setBalanceError(describeLoadError(e, "your rune balance"));
+        setBalanceRetryable(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [activeAccountId, fromAddress, runeId]);
+    // Keyed on the account id and address, not the account object: a
+    // wallet-state update that rebuilds the account object must not
+    // blank the page back to "Loading…" mid-review.
+  }, [activeAccountId, fromAddress, runeId, reloadKey]);
 
   // ── Form-state persistence (chrome.storage.session) ───────────
   //
@@ -186,6 +221,7 @@ export default function SendRune() {
   const recipientCheck = checkBtcAddress(recipient, state.network);
 
   const canContinue =
+    canSign &&
     !!balance &&
     recipientCheck.ok &&
     amountMinor !== null &&
@@ -194,7 +230,8 @@ export default function SendRune() {
 
   // ── Step transitions ───────────────────────────────────────────
   const handleContinue = useCallback(async () => {
-    if (!fromAddress || !balance || amountMinor === null) return;
+    if (!fromAddress || !balance || amountMinor === null || !canSign) return;
+    if (busyRef.current) return;
     if (!recipientCheck.ok) {
       setError(
         recipientCheck.reason === "wrong-network"
@@ -203,6 +240,8 @@ export default function SendRune() {
       );
       return;
     }
+    busyRef.current = true;
+    const startedFor = flowKeyRef.current;
     setPreparing(true);
     setError("");
     try {
@@ -214,33 +253,39 @@ export default function SendRune() {
         runeId,
         amount: amountMinor,
       });
+      if (flowKeyRef.current !== startedFor) return;
       setPrepared(result);
       setStep("confirm");
     } catch (err: any) {
+      if (flowKeyRef.current !== startedFor) return;
       const msg =
         err?.code === "INSUFFICIENT_RUNE_BALANCE"
           ? `Not enough ${balance.spaced_name}: have ${formatRuneAmount(balance.amount, balance.divisibility)}`
           : err?.code === "INSUFFICIENT_BTC_FOR_RUNE_SEND"
           ? "Not enough plain BTC to cover the runestone fees + dust. Send some BTC to this address first."
-          : err?.message ?? "Failed to prepare transaction";
+          : describePrepareError(err);
       setError(msg);
     } finally {
+      busyRef.current = false;
       setPreparing(false);
     }
-  }, [fromAddress, balance, amountMinor, recipientCheck, runeId, state.network]);
+  }, [fromAddress, balance, amountMinor, recipientCheck, runeId, state.network, canSign]);
 
   const handleSign = useCallback(async () => {
-    if (!activeAccount || !prepared) return;
-    if (
-      isExternalAccount(activeAccount) &&
-      (await reopenForExternalSigning(`/send-rune/${encodeURIComponent(runeId)}`))
-    ) {
-      return;
-    }
-    setSigning(true);
-    setError("");
-    setSignStatus("Signing transaction\u2026");
+    if (!activeAccount || !prepared || !canSign) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
+    let stage: "sign" | "broadcast" = "sign";
     try {
+      if (
+        isExternalAccount(activeAccount) &&
+        (await reopenForExternalSigning(`/send-rune/${encodeURIComponent(runeId)}`))
+      ) {
+        return;
+      }
+      setSigning(true);
+      setError("");
+      setSignStatus("Signing transaction\u2026");
       let signedPsbtBase64: string;
       if (isExternalAccount(activeAccount)) {
         const adapter = getExternalWalletAdapter(activeAccount.externalProvider);
@@ -264,6 +309,7 @@ export default function SendRune() {
 
       setSignStatus("Broadcasting transaction\u2026");
       const rawTxHex = finalizeSignedPsbt(signedPsbtBase64, prepared.network);
+      stage = "broadcast";
       const indexer = await getIndexer();
       const txid = await broadcastOrReconcile(indexer, rawTxHex);
       setSentTxid(txid);
@@ -277,13 +323,14 @@ export default function SendRune() {
         message: `${human} ${balance?.spaced_name ?? ""} sent`,
         explorerUrl: buildExplorerUrl({ kind: "btc", txid, network: state.network }),
       });
-    } catch (err: any) {
-      setError(err?.message ?? "Signing or broadcast failed");
+    } catch (err: unknown) {
+      setError(stage === "broadcast" ? describeBroadcastError(err) : describeSignError(err));
     } finally {
+      busyRef.current = false;
       setSigning(false);
       setSignStatus("");
     }
-  }, [activeAccount, prepared, balance, state.network, runeId]);
+  }, [activeAccount, prepared, balance, state.network, runeId, canSign]);
 
   // ── Derived UI values ──────────────────────────────────────────
   const balanceHuman = balance ? formatRuneAmount(balance.amount, balance.divisibility) : "";
@@ -317,6 +364,15 @@ export default function SendRune() {
           <h2 className="page-title">Send {labelForRune({ spaced_name: runeId })}</h2>
         </div>
         <ErrorBanner message={balanceError} />
+        {balanceRetryable && (
+          <button
+            className="btn btn-primary btn-full"
+            style={{ marginBottom: 8 }}
+            onClick={() => setReloadKey((k) => k + 1)}
+          >
+            Try again
+          </button>
+        )}
         <button className="btn btn-secondary btn-full" onClick={() => navigate("/dashboard")}>
           Back to dashboard
         </button>
@@ -328,7 +384,7 @@ export default function SendRune() {
     return (
       <div className="send-form-shell">
         <div className="page-header">
-          <h2 className="page-title">Loading\u2026</h2>
+          <h2 className="page-title">{"Loading\u2026"}</h2>
         </div>
       </div>
     );
@@ -384,6 +440,7 @@ export default function SendRune() {
           <div className="page-subtitle">Double-check the details before signing this transaction.</div>
         </div>
 
+        {!canSign && activeAccount && <WatchOnlyNotice label={activeAccount.label} />}
         {error && <ErrorBanner message={error} />}
 
         <div className="review-card">
@@ -427,7 +484,7 @@ export default function SendRune() {
             <div className="review-section-row">
               <span className="label">Fee</span>
               <span className="value">
-                {prepared.feeSats.toLocaleString()} sats ({formatBtc(prepared.feeSats)} BTC)
+                {prepared.feeSats.toLocaleString()} sats ({formatBtcAmount(prepared.feeSats)} BTC)
               </span>
             </div>
             <div className="review-section-row">
@@ -458,7 +515,7 @@ export default function SendRune() {
         <button
           className="btn btn-primary btn-full"
           onClick={handleSign}
-          disabled={signing}
+          disabled={signing || !canSign}
         >
           {signing
             ? (signStatus || "Signing\u2026")
@@ -486,6 +543,8 @@ export default function SendRune() {
         <h2 className="page-title">Send {balance.spaced_name}</h2>
         <div className="page-subtitle">Enter the recipient address and the amount to send.</div>
       </div>
+
+      {!canSign && activeAccount && <WatchOnlyNotice label={activeAccount.label} />}
 
       <div className="asset-summary-chip">
         <div className="asset-icon apl" aria-hidden>{runeGlyph}</div>
