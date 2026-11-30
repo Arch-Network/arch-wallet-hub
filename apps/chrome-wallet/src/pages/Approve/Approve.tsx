@@ -40,6 +40,10 @@ import { lookupKnownToken, type KnownTokenMeta } from "../../utils/known-tokens"
 import { interpretMessage } from "../../utils/sign-message";
 import { closeThisExtensionWindow } from "../../utils/wallet-autoclose";
 import {
+  lookupPendingRequest,
+  msUntilPendingRequestExpires,
+} from "../../messaging/pending-request-lookup";
+import {
   parsePsbt,
   psbtEncoding,
   encodePsbtAs,
@@ -859,6 +863,8 @@ export default function Approve() {
   const { requestId } = useParams<{ requestId: string }>();
   const { state, activeAccount, setNetwork, loading: walletLoading } = useWallet();
   const [request, setRequest] = useState<RequestDetails | null>(null);
+  // The request was answered, rejected, cleared by a lock, or expired.
+  const [requestUnavailable, setRequestUnavailable] = useState(false);
   const [isReturning, setIsReturning] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1273,15 +1279,33 @@ export default function Approve() {
     btcSpendCapApplies && btcSpendCapGate.state === "n/a" ? ({ state: "loading" } as const) : btcSpendCapGate;
 
   useEffect(() => {
-    if (!requestId) return;
-    chrome.runtime.sendMessage({ type: "GET_PENDING_REQUEST", requestId }, (response) => {
-      if (response) {
-        setRequest(response);
-        if (response.origin) {
-          walletStore.isSiteConnected(response.origin).then(setIsReturning).catch(() => setIsReturning(false));
-        }
+    let cancelled = false;
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+    setRequest(null);
+    setRequestUnavailable(false);
+    void lookupPendingRequest(requestId, {
+      send: (message) => chrome.runtime.sendMessage(message),
+    }).then((lookup) => {
+      if (cancelled) return;
+      if (lookup.state !== "found") {
+        setRequestUnavailable(true);
+        return;
+      }
+      const response = lookup.request;
+      setRequest(response);
+      // The service worker rejects it at expiry; stop offering Approve.
+      expiryTimer = setTimeout(
+        () => setRequestUnavailable(true),
+        msUntilPendingRequestExpires(response, Date.now()),
+      );
+      if (response.origin) {
+        walletStore.isSiteConnected(response.origin).then(setIsReturning).catch(() => setIsReturning(false));
       }
     });
+    return () => {
+      cancelled = true;
+      if (expiryTimer) clearTimeout(expiryTimer);
+    };
   }, [requestId]);
 
   useEffect(() => {
@@ -1713,6 +1737,26 @@ export default function Approve() {
             </svg>
           </div>
           <div style={{ fontWeight: 600 }}>Approved</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (requestUnavailable) {
+    return (
+      <div className="approve-page">
+        <div className="approve-body">
+          <div className="empty-state" role="status">
+            <div className="empty-state-title">This request is no longer available</div>
+            <div className="empty-state-sub">
+              It was already answered, cancelled, or it expired. Retry from the site if you still need it.
+            </div>
+          </div>
+        </div>
+        <div className="approve-footer">
+          <button className="btn btn-primary" onClick={() => void closeThisExtensionWindow()} autoFocus>
+            Close
+          </button>
         </div>
       </div>
     );

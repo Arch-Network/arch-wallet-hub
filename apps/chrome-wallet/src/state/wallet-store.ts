@@ -23,6 +23,7 @@ import { deriveArchAccountAddress } from "../utils/sdk";
 import { INDEXER_BASE_URL, DEFAULT_INDEXER_API_KEY } from "../utils/explorer-config";
 import { applyDiagnosticsRuntime } from "../utils/log";
 import { keystore, KeystoreLockedError } from "../crypto/keystore";
+import { clearConnectedOriginsIndex, syncConnectedOriginsIndex } from "./connected-origins-index";
 import { sessionManager } from "../session/SessionManager";
 import { passkeyBootstrap } from "../session/bootstrap-passkey";
 import type { IndexedDbStamper } from "@turnkey/indexed-db-stamper";
@@ -230,6 +231,9 @@ async function savePlaintextState(state: AppState): Promise<void> {
   // information. Best-effort: hint write failures don't fail the
   // real save.
   void writeRecoverableAccountHint(state);
+  // Mirror connected origins into the index the service worker reads
+  // while locked (see connected-origins-index.ts).
+  await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
 }
 
 /**
@@ -574,6 +578,7 @@ export const walletStore = {
     state.locked = false;
     await keystore.seal(password, state);
     void writeRecoverableAccountHint(state);
+    await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
     return state;
   },
 
@@ -792,6 +797,8 @@ export const walletStore = {
     const { state, migrated } = migrateState(raw);
     state.locked = false;
     if (migrated) await savePlaintextState(state);
+    // Builds the index for installs that predate it.
+    else await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
     return state;
   },
 
@@ -1123,6 +1130,7 @@ export const walletStore = {
   async reset(): Promise<void> {
     await keystore.wipe();
     void writeRecoverableAccountHint(null);
+    await clearConnectedOriginsIndex();
     // Start the next onboarding as a new Hub user. See rotateInstallId.
     await rotateInstallId();
   },

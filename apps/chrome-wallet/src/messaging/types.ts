@@ -130,5 +130,11 @@ export interface PendingRequest {
   windowId?: number;
   /** True when the user has previously granted blanket auto-approval for this method. */
   autoApproveAllowed?: boolean;
+  /**
+   * Opened while the wallet was locked, on the connected-origins index
+   * alone. The service worker re-checks `connectedSites` after unlock
+   * before handing the request to the Approve page.
+   */
+  siteCheckDeferred?: boolean;
   createdAt: number;
 }
