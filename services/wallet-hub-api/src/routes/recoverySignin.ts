@@ -71,6 +71,8 @@ import {
   type RecoveryCandidate
 } from "../db/recovery.js";
 import { classifyRecoveryChallengeAvailability } from "../recovery/otpObservability.js";
+import { validateSigninEmail } from "../recovery/emailValidation.js";
+import { classifyTurnkeySigninError, redactEmailsInText } from "../turnkey/clientError.js";
 import { getTurnkeyClient } from "../turnkey/store.js";
 import { auditEvent } from "../audit/audit.js";
 
@@ -80,7 +82,7 @@ const VERIFICATION_TOKEN_TTL_SECONDS = "300";
 const SESSION_TTL_SECONDS = 60 * 60;
 
 const SigninBody = Type.Object({
-  email: Type.String({ format: "email" })
+  email: Type.String({ minLength: 1, maxLength: 320 })
 });
 
 const SigninResponse = Type.Object({
@@ -356,8 +358,29 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
       if (!appId) return reply.unauthorized("Missing app context");
 
       const db = getDbPool();
-      const email = (request.body as typeof SigninBody.static).email.trim();
+      const rawEmail = (request.body as typeof SigninBody.static).email;
+      const emailCheck = validateSigninEmail(rawEmail);
+      if (!emailCheck.ok) {
+        request.log.warn(
+          {
+            appId,
+            emailMasked: maskEmail(rawEmail.trim()),
+            code: emailCheck.code,
+            reason: emailCheck.reason,
+          },
+          "recovery.signin.invalid_email",
+        );
+        return reply.code(400).send({
+          statusCode: 400,
+          error: emailCheck.code,
+          code: emailCheck.code,
+          message: emailCheck.message,
+          ...(emailCheck.hint ? { hint: emailCheck.hint } : {}),
+        });
+      }
+      const email = emailCheck.email;
       const emailHash = hashEmailForRateLimit(email);
+      const emailMasked = maskEmail(email);
 
       // Counts only /signin's own challenges, one per request whatever the
       // email: /init stores a row only for an email that has a wallet, so
@@ -366,16 +389,53 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
         countRecentChallenges(client, { appId, emailHash, windowMs: options.windowMs, signinOnly: true })
       );
       if (recentCount >= options.maxPerWindow) {
-        request.log.warn({ appId, emailHash, recentCount }, "recovery.signin.rate_limited");
+        request.log.warn({ appId, emailHash, emailMasked, recentCount }, "recovery.signin.rate_limited");
         return reply.tooManyRequests("Too many sign-in attempts for this email; try again later");
       }
 
-      const otp = await getTurnkeyClient().initOtp({
-        contact: email,
-        userIdentifier: otpUserIdentifier(appId, email),
-        expirationSeconds: String(options.challengeTtlMs / 1000),
-        ...initOtpEmailParams(options.otpEmail())
-      });
+      let otp: { otpId: string; otpEncryptionTargetBundle: string; activityId: string };
+      try {
+        otp = await getTurnkeyClient().initOtp({
+          contact: email,
+          userIdentifier: otpUserIdentifier(appId, email),
+          expirationSeconds: String(options.challengeTtlMs / 1000),
+          ...initOtpEmailParams(options.otpEmail())
+        });
+      } catch (err: unknown) {
+        const mapped = classifyTurnkeySigninError(err);
+        if (mapped) {
+          const rawMessage =
+            err && typeof err === "object" && "message" in err
+              ? String((err as { message?: unknown }).message ?? "")
+              : String(err);
+          const turnkeyCode =
+            err && typeof err === "object" && "code" in err
+              ? (err as { code?: unknown }).code
+              : undefined;
+          request.log.warn(
+            {
+              appId,
+              emailHash,
+              emailMasked,
+              code: mapped.code,
+              statusCode: mapped.statusCode,
+              ...(turnkeyCode !== undefined ? { turnkeyCode } : {}),
+              err: redactEmailsInText(rawMessage, email),
+            },
+            "recovery.signin.turnkey_user_error",
+          );
+          if (mapped.retryAfterSeconds !== undefined) {
+            reply.header("retry-after", String(mapped.retryAfterSeconds));
+          }
+          return reply.code(mapped.statusCode).send({
+            statusCode: mapped.statusCode,
+            error: mapped.code,
+            code: mapped.code,
+            message: mapped.message,
+          });
+        }
+        throw err;
+      }
 
       const challenge = await withDbTransaction(db, async (client) => {
         const row = await insertRecoveryChallenge(client, {
