@@ -33,6 +33,7 @@ import Recover from "../../src/pages/Recover/Recover";
 import Swap from "../../src/pages/Swap/Swap";
 import { hasActiveRecoveryCheckpoint } from "../../src/state/recovery-session";
 import { isInSidePanel } from "../../src/utils/runtime-context";
+import { watchUserActivity, type ActivityThrottle } from "../../src/utils/user-activity";
 
 const ROUTE_STORAGE_KEY = "arch_wallet_last_route";
 const SIDE_PANEL_NOTICE_DISMISSED_KEY = "arch_wallet_sidepanel_default_notice_dismissed";
@@ -102,17 +103,25 @@ function RouteRestorer() {
 
 /**
  * Notifies the background of UI activity so it can reset the
- * auto-lock idle timer. We only need to fire on navigation; the
- * background's chrome.idle listener handles passive user presence.
+ * auto-lock timer: right away on every navigation, and (throttled) on
+ * pointer, key and scroll input, so typing in Send or Swap without
+ * changing screens doesn't lock the wallet mid-flow. Popup and side
+ * panel both render this App.
  */
 function ActivityPinger() {
   const location = useLocation();
+  const throttleRef = useRef<ActivityThrottle | null>(null);
   useEffect(() => {
-    try {
-      chrome.runtime?.sendMessage?.({ type: "USER_ACTIVE" });
-    } catch {
-      /* ignore */
-    }
+    const { throttle, stop } = watchUserActivity(window);
+    throttleRef.current = throttle;
+    return () => {
+      throttleRef.current = null;
+      stop();
+    };
+  }, []);
+  // Declared after the effect above, so the throttle exists by now.
+  useEffect(() => {
+    throttleRef.current?.flush();
   }, [location.pathname]);
   return null;
 }
@@ -283,6 +292,7 @@ function AppRoutes() {
     return (
       <div className="app-container" data-network={state.network}>
         <div className="app-body" style={{ paddingTop: 8 }}>
+          <ActivityPinger />
           <Routes>
             <Route path="/approve/:requestId" element={<Approve />} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />

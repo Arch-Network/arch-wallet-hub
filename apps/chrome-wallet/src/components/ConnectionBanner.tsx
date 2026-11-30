@@ -1,4 +1,5 @@
 import type { NetworkStatus } from "../hooks/useApiStatus";
+import { USE_DIRECT_INDEXER } from "../utils/explorer-config";
 
 interface ConnectionBannerProps {
   status: NetworkStatus;
@@ -30,7 +31,24 @@ function WarningIcon() {
   );
 }
 
-function getBannerContent(status: NetworkStatus, showHubWarning: boolean): { title: string; sub: string; variant: "error" | "warning" } | null {
+export interface BannerContent {
+  title: string;
+  sub: string;
+  variant: "error" | "warning";
+}
+
+/**
+ * `directIndexer`: a `WXT_USE_DIRECT_INDEXER` rollback build talks to the
+ * indexer with a build-configured URL and key, so its outage copy names
+ * them. Normal builds go through Arch's servers, where there is nothing
+ * for the user to configure: the copy only asks them to check their
+ * connection. (Settings has no indexer section in either build.)
+ */
+export function getBannerContent(
+  status: NetworkStatus,
+  showHubWarning: boolean,
+  directIndexer: boolean = USE_DIRECT_INDEXER,
+): BannerContent | null {
   // Indexer drives the daily wallet experience (reads, faucet, BTC, RPC), so
   // it's the primary signal. Hub is only required for Turnkey wallet creation,
   // Arch/APL signing-requests, and custodial BTC — its outage is a soft warning.
@@ -39,17 +57,23 @@ function getBannerContent(status: NetworkStatus, showHubWarning: boolean): { tit
   const hubDown = status.api === "disconnected";
 
   if (btcDown && archDown) {
-    return {
-      title: "Indexer unreachable",
-      sub: "Check the Indexer Base URL / API key in Settings",
-      variant: "error",
-    };
+    return directIndexer
+      ? {
+          title: "Indexer unreachable",
+          sub: "Check the indexer URL and API key this build uses",
+          variant: "error",
+        }
+      : {
+          title: "Can't reach Arch servers",
+          sub: "Check your connection",
+          variant: "error",
+        };
   }
 
   if (btcDown) {
     return {
       title: "Bitcoin data unavailable",
-      sub: "Indexer BTC endpoints aren't responding",
+      sub: "Bitcoin balances and activity may be out of date",
       variant: "warning",
     };
   }
@@ -57,7 +81,7 @@ function getBannerContent(status: NetworkStatus, showHubWarning: boolean): { tit
   if (archDown) {
     return {
       title: "Arch data unavailable",
-      sub: "Indexer Arch endpoints aren't responding",
+      sub: "Arch balances and activity may be out of date",
       variant: "warning",
     };
   }

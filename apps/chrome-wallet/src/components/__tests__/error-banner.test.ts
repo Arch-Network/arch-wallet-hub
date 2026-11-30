@@ -355,6 +355,23 @@ describe("Send report", () => {
     expect(button(el, "Send report")).toBeUndefined();
   });
 
+  it("starts fresh when the banner moves on to a different error", async () => {
+    const el = mount({ message: "Wallet Hub error 503" });
+    await click(el, "Send report");
+    await click(el, "Send");
+    expect(el.querySelector('[role="status"]')?.textContent).toBe("Report sent. Reference 9c2f1a7e");
+
+    flushSync(() => root!.render(createElement(ErrorBanner, { message: "Enter an amount" })));
+    expect(el.querySelector('[role="status"]')).toBeNull();
+    expect(button(el, "Send report")).toBeDefined();
+
+    // A confirm left open is dropped too: it described the old error.
+    await click(el, "Send report");
+    expect(el.querySelector(".error-report-confirm")).not.toBeNull();
+    flushSync(() => root!.render(createElement(ErrorBanner, { message: "Wallet Hub error 502" })));
+    expect(el.querySelector(".error-report-confirm")).toBeNull();
+  });
+
   it("drops the oldest log lines so the report is one the Hub accepts", async () => {
     h.pageLogs = Array.from({ length: 300 }, (_, i) => ({
       ts: Date.parse("2026-11-13T11:00:00.000Z") + i * 1000,

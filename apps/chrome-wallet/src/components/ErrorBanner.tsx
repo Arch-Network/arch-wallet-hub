@@ -57,7 +57,8 @@ export default function ErrorBanner({ message, id, className, style }: Props) {
         {message}
       </span>
       {requestId ? <span className="error-banner-ref">Ref {shortReference(requestId)}</span> : null}
-      <ErrorReportActions message={message} requestId={requestId} />
+      {/* Keyed by message so a new error starts without the last one's "Report sent" / confirm state. */}
+      <ErrorReportActions key={message} message={message} requestId={requestId} />
     </div>
   );
 }

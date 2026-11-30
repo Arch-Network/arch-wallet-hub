@@ -452,19 +452,31 @@ export default function History() {
               {busySeconds > 0 ? `Retrying in ${busySeconds}s…` : "Retrying…"}
             </>
           ) : banner.kind === "rate-limit" ? (
+            // Only direct-indexer builds get here (normal builds show the
+            // countdown above). Their key is set at build time; Settings
+            // has no indexer section.
             <>
               <strong>
                 {banner.chain === "btc" ? "Bitcoin" : "Arch"} indexer rate-limited.
               </strong>{" "}
-              Your API key is sharing quota with too many callers. Update it in{" "}
-              <em>Settings → Show advanced settings → Indexer API</em> and try
-              again.
+              The indexer API key this build uses is out of quota. Try again in
+              a moment.
             </>
           ) : banner.kind === "auth" ? (
-            <>
-              <strong>Indexer rejected the API key.</strong> Set a valid key in{" "}
-              <em>Settings → Show advanced settings → Indexer API</em>.
-            </>
+            USE_DIRECT_INDEXER ? (
+              <>
+                <strong>Indexer rejected the API key.</strong> Check the indexer
+                API key this build uses.
+              </>
+            ) : (
+              <>
+                <strong>
+                  Couldn&apos;t load {banner.chain === "btc" ? "Bitcoin" : "Arch"}{" "}
+                  history.
+                </strong>{" "}
+                Arch servers turned the request down. Try again in a moment.
+              </>
+            )
           ) : (
             <>
               <strong>

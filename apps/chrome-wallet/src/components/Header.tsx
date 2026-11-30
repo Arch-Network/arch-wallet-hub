@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { hasConfirmedMainnet, markMainnetConfirmed } from "../utils/mainnet-confirm";
+import { useMainnetSwitchConfirm } from "../hooks/useMainnetSwitchConfirm";
 import { resolvePrimaryName } from "../utils/name-service";
 import AccountSwitcher from "./AccountSwitcher";
+import MainnetSwitchConfirm from "./MainnetSwitchConfirm";
 import type { WalletAccount, NetworkId } from "../state/types";
 import type { NetworkStatus } from "../hooks/useApiStatus";
 
@@ -66,7 +67,9 @@ interface NetworkSwitcherProps {
 
 function NetworkSwitcher({ network, networkStatus, onChange }: NetworkSwitcherProps) {
   const [open, setOpen] = useState(false);
-  const [confirmingMainnet, setConfirmingMainnet] = useState(false);
+  const mainnetGate = useMainnetSwitchConfirm(onChange);
+  const confirmingMainnet = mainnetGate.confirming;
+  const cancelMainnet = mainnetGate.cancel;
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -74,13 +77,13 @@ function NetworkSwitcher({ network, networkStatus, onChange }: NetworkSwitcherPr
     const handlePointer = (e: MouseEvent) => {
       if (!containerRef.current?.contains(e.target as Node)) {
         setOpen(false);
-        setConfirmingMainnet(false);
+        cancelMainnet();
       }
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setOpen(false);
-        setConfirmingMainnet(false);
+        cancelMainnet();
       }
     };
     document.addEventListener("mousedown", handlePointer);
@@ -89,26 +92,11 @@ function NetworkSwitcher({ network, networkStatus, onChange }: NetworkSwitcherPr
       document.removeEventListener("mousedown", handlePointer);
       document.removeEventListener("keydown", handleKey);
     };
-  }, [open, confirmingMainnet]);
+  }, [open, confirmingMainnet, cancelMainnet]);
 
   const handleSelect = async (next: NetworkId) => {
     setOpen(false);
-    if (next === network) return;
-    if (next === "mainnet") {
-      // Phase 2.4: confirm the first mainnet switch on this install.
-      const confirmed = await hasConfirmedMainnet();
-      if (!confirmed) {
-        setConfirmingMainnet(true);
-        return;
-      }
-    }
-    await onChange(next);
-  };
-
-  const confirmMainnet = async () => {
-    setConfirmingMainnet(false);
-    await markMainnetConfirmed();
-    await onChange("mainnet");
+    await mainnetGate.request(next, network);
   };
 
   return (
@@ -155,22 +143,11 @@ function NetworkSwitcher({ network, networkStatus, onChange }: NetworkSwitcherPr
       )}
 
       {confirmingMainnet && (
-        <div className="network-menu" role="alertdialog">
-          <div className="network-menu-header" style={{ color: "var(--color-negative-text)" }}>
-            Switch to Mainnet?
-          </div>
-          <div style={{ padding: "8px 12px", fontSize: 12, color: "var(--text-secondary)" }}>
-            Mainnet uses real funds. Make sure the Hub URL is HTTPS and that you intend to use real Bitcoin and ARCH.
-          </div>
-          <div style={{ display: "flex", gap: 8, padding: "8px 12px 12px" }}>
-            <button className="btn btn-sm btn-secondary" style={{ flex: 1 }} onClick={() => setConfirmingMainnet(false)}>
-              Cancel
-            </button>
-            <button className="btn btn-sm btn-primary" style={{ flex: 1 }} onClick={confirmMainnet}>
-              Switch
-            </button>
-          </div>
-        </div>
+        <MainnetSwitchConfirm
+          variant="popover"
+          onConfirm={() => void mainnetGate.confirm()}
+          onCancel={cancelMainnet}
+        />
       )}
     </div>
   );
