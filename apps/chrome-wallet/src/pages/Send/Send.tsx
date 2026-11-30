@@ -97,6 +97,11 @@ import {
 import { displayAmountUsd, tokenUsdValue, usdPerUnitForMint } from "../../utils/token-usd";
 import { isArchName, isAnsEnabledForNetwork, resolveName, type NameResolution } from "../../utils/name-service";
 import ErrorBanner from "../../components/ErrorBanner";
+import {
+  pollSigningRequestOutcome,
+  submitSigningRequestSafely,
+  type HubSubmitOutcome,
+} from "../../utils/hub-submit-outcome";
 
 type AssetType = "btc" | "arch" | "apl";
 type RecipientResolution =
@@ -274,6 +279,11 @@ export default function Send({ networkStatus }: SendProps) {
   // The network the send went out on: the result's explorer link must
   // not follow a network switch made while the send was in flight.
   const [txResult, setTxResult] = useState<{ txid: string; rawTxid: string; network: NetworkId } | null>(null);
+  // Arch/APL sends: the Hub's outcome pinned to the network it was sent on.
+  // `pending` = sent, not confirmed yet (shown as "Submitted — confirming"
+  // and polled, never as a failure).
+  const [archOutcome, setArchOutcome] = useState<(HubSubmitOutcome & { network: NetworkId }) | null>(null);
+  const [archPollDone, setArchPollDone] = useState(false);
   const [otpAccount, setOtpAccount] = useState<WalletAccount | null>(null);
   const [btcAmountMode, setBtcAmountMode] = useState<"btc" | "usd">("btc");
   const [btcUsdAmount, setBtcUsdAmount] = useState("");
@@ -626,7 +636,7 @@ export default function Send({ networkStatus }: SendProps) {
   }, [step, presetAsset, presetMint, tokensHeld, setSearchParams]);
 
   const signWithPasskey = useCallback(
-    async (signingRequestId: string, payloadHex: string): Promise<string> => {
+    async (signingRequestId: string, payloadHex: string): Promise<HubSubmitOutcome> => {
       if (!activeAccount?.organizationId)
         throw new Error("Missing organization ID for passkey wallet");
       // Route through the session-stamped signer so the prompt the
@@ -641,18 +651,16 @@ export default function Send({ networkStatus }: SendProps) {
       });
       const client = await getClient();
       const externalUserId = await getExternalUserId();
-      const submitRes = await client.submitSigningRequest(signingRequestId, {
+      return await submitSigningRequestSafely(client, signingRequestId, {
         externalUserId,
         signature64Hex,
       });
-      const res = (submitRes as any).result ?? submitRes;
-      return res?.txid || res?.txidHex || signingRequestId;
     },
     [activeAccount]
   );
 
   const signWithExternalWallet = useCallback(
-    async (signingRequestId: string, psbtBase64: string): Promise<string> => {
+    async (signingRequestId: string, psbtBase64: string): Promise<HubSubmitOutcome> => {
       if (!isExternalAccount(activeAccount)) {
         throw new Error("Active account is not an external wallet");
       }
@@ -666,12 +674,10 @@ export default function Send({ networkStatus }: SendProps) {
       setSignStatus("Submitting to Wallet Hub…");
       const client = await getClient();
       const externalUserId = await getExternalUserId();
-      const submitRes = await client.submitSigningRequest(signingRequestId, {
+      return await submitSigningRequestSafely(client, signingRequestId, {
         externalUserId,
         signature64Hex,
       });
-      const res = (submitRes as any).result ?? submitRes;
-      return res?.txid || res?.txidHex || signingRequestId;
     },
     [activeAccount, state.network],
   );
@@ -962,7 +968,7 @@ export default function Send({ networkStatus }: SendProps) {
       };
       let client = await connectHub();
 
-      const submitViaHub = async (): Promise<string> => {
+      const submitViaHub = async (): Promise<HubSubmitOutcome> => {
         const { action, intent } = buildSendHubAction(
           asset === "apl" && selectedToken
             ? {
@@ -1007,9 +1013,9 @@ export default function Send({ networkStatus }: SendProps) {
         return await signWithPasskey(sr.signingRequestId, verified.payloadHex);
       };
 
-      let txid: string;
+      let outcome: HubSubmitOutcome;
       try {
-        txid = await submitViaHub();
+        outcome = await submitViaHub();
       } catch (err) {
         if (isWalletHubAuthError(err)) {
           await resetHubConfigToDefaults();
@@ -1044,12 +1050,18 @@ export default function Send({ networkStatus }: SendProps) {
         } else {
           throw err;
         }
-        txid = await submitViaHub();
+        outcome = await submitViaHub();
       }
 
+      // Only a definitive failure is an error. A transfer that may have
+      // gone through moves on to "Submitted — confirming" below, so the
+      // user is never invited to sign it again.
+      if (outcome.kind === "failed") throw new Error(outcome.message);
       sent = true;
-      const displayTxid = formatArchId(txid);
-      setTxResult({ txid: displayTxid, rawTxid: txid, network: state.network });
+      const txid = outcome.txid;
+      setArchOutcome({ ...outcome, network: state.network });
+      setArchPollDone(false);
+      setTxResult(txid ? { txid: formatArchId(txid), rawTxid: txid, network: state.network } : null);
       if (asset === "apl" || asset === "arch") {
         void addRecentRecipient({
           address: reviewRecipient,
@@ -1071,10 +1083,13 @@ export default function Send({ networkStatus }: SendProps) {
         asset === "apl" && selectedToken
           ? `${formatTokenAmount(Number(aplRawAmount!), selectedToken.decimals)} ${selectedToken.symbol || "APL"} sent`
           : `${formatArch(archLamports)} ARCH sent`;
+      const confirmed = outcome.kind === "succeeded";
       void notifyTxBroadcast({
-        title: asset === "apl" ? "Token transfer broadcast" : "ARCH transfer broadcast",
-        message: notifMessage,
-        explorerUrl: buildExplorerUrl({ kind: "arch", txid, network: state.network }),
+        title: confirmed
+          ? asset === "apl" ? "Token transfer broadcast" : "ARCH transfer broadcast"
+          : asset === "apl" ? "Token transfer submitted" : "ARCH transfer submitted",
+        message: confirmed ? notifMessage : `${notifMessage} — confirming`,
+        ...(txid ? { explorerUrl: buildExplorerUrl({ kind: "arch", txid, network: state.network }) } : {}),
       });
 
       setStep(4);
@@ -1103,6 +1118,36 @@ export default function Send({ networkStatus }: SendProps) {
     void handleSubmit();
   }, [handleSubmit]);
 
+  // Follow a submitted-but-unconfirmed Arch transfer. The Hub's GET
+  // reconciles it against the chain by txid.
+  const pendingArchRequestId =
+    step === 4 && archOutcome?.kind === "pending" && !archPollDone
+      ? archOutcome.signingRequestId
+      : null;
+  useEffect(() => {
+    if (!pendingArchRequestId || !archOutcome) return;
+    const controller = new AbortController();
+    (async () => {
+      const client = await getClient();
+      const next = await pollSigningRequestOutcome(client, archOutcome, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setArchOutcome({ ...next, network: archOutcome.network });
+      if (next.txid) setTxResult({ txid: formatArchId(next.txid), rawTxid: next.txid, network: archOutcome.network });
+      if (next.kind === "pending") setArchPollDone(true);
+      if (next.kind === "failed") {
+        void notifyTxFailed({
+          title: asset === "apl" ? "Token transfer failed" : "ARCH transfer failed",
+          message: next.message.slice(0, 200),
+        });
+      }
+    })().catch(() => {
+      if (!controller.signal.aborted) setArchPollDone(true);
+    });
+    return () => controller.abort();
+    // Keyed on the request id only: archOutcome is the starting point,
+    // and the poll's own updates must not restart it.
+  }, [pendingArchRequestId]);
+
   const resetFlow = useCallback(() => {
     setStep(1);
     setAsset(null);
@@ -1113,6 +1158,8 @@ export default function Send({ networkStatus }: SendProps) {
     setAmount("");
     setError("");
     setTxResult(null);
+    setArchOutcome(null);
+    setArchPollDone(false);
     setBtcPrepare(null);
     setReview(null);
     setSwitchNotice(null);
@@ -1860,14 +1907,35 @@ export default function Send({ networkStatus }: SendProps) {
     ? `${sentOnTestnet ? BTC_EXPLORER_TESTNET : BTC_EXPLORER_MAINNET}${txResult?.rawTxid}`
     : `${sentOnTestnet ? ARCH_EXPLORER_TESTNET : ARCH_EXPLORER_MAINNET}${txResult?.rawTxid}`;
 
+  const archState = asset === "btc" ? null : archOutcome?.kind ?? null;
+  const completeCopy =
+    archState === "failed" && archOutcome?.kind === "failed"
+      ? { badge: "✕", title: "Transaction failed", subtitle: archOutcome.message }
+      : archState === "pending"
+        ? {
+            badge: "…",
+            title: "Submitted — confirming",
+            subtitle: archPollDone
+              ? "Not confirmed yet. It may still go through — check the explorer or Activity before sending again."
+              : "Waiting for the Arch network to confirm. Don't send it again.",
+          }
+        : {
+            badge: "✓",
+            title: "Transaction sent",
+            subtitle: `Your transaction is now broadcasting on the ${asset === "btc" ? "Bitcoin" : "Arch"} network.`,
+          };
+
   return (
     <div className="send-form-shell">
-      <div className="send-success">
-        <div className="send-success-badge" aria-hidden>✓</div>
-        <h2 className="send-success-title">Transaction sent</h2>
-        <div className="send-success-subtitle">
-          Your transaction is now broadcasting on the {asset === "btc" ? "Bitcoin" : "Arch"} network.
+      <div className="send-success" role="status">
+        <div
+          className={`send-success-badge${archState === "pending" ? " send-success-badge--pending" : archState === "failed" ? " send-success-badge--failed" : ""}`}
+          aria-hidden
+        >
+          {completeCopy.badge}
         </div>
+        <h2 className="send-success-title">{completeCopy.title}</h2>
+        <div className="send-success-subtitle">{completeCopy.subtitle}</div>
         {txResult?.txid && (
           <div className="send-success-txid">{txResult.txid}</div>
         )}

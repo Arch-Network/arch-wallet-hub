@@ -83,11 +83,16 @@ export interface SignPsbtMessage extends BaseMessage {
 export interface ApproveRequestMessage extends BaseMessage {
   type: "APPROVE_REQUEST";
   requestId: string;
+  /** Leave the approval window open (it is following a submitted transfer). */
+  keepOpen?: boolean;
 }
 
 export interface RejectRequestMessage extends BaseMessage {
   type: "REJECT_REQUEST";
   requestId: string;
+  reason?: string;
+  /** Leave the approval window open (it is following a submitted transfer). */
+  keepOpen?: boolean;
 }
 
 export type ProviderMessage =

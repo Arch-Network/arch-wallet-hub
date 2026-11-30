@@ -15,6 +15,8 @@ export type SwapValidation =
   | { kind: "quote-failed"; message: string }
   | { kind: "custodial-unsupported" }
   | { kind: "watch-only" }
+  /** A submitted swap hasn't resolved yet; block sending it twice. */
+  | { kind: "swap-pending" }
   | { kind: "valid" };
 
 type Props = {
@@ -42,6 +44,8 @@ function labelFor(validation: SwapValidation, isSubmitting: boolean): ReactNode 
       return "Email wallet swaps coming soon";
     case "watch-only":
       return "Watch-only wallet — read-only";
+    case "swap-pending":
+      return "Swap pending…";
     case "valid":
       return "Confirm swap";
   }

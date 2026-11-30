@@ -52,6 +52,13 @@ import {
 } from "../../utils/swap-engine";
 import { ensureSwapSigningSession } from "../../utils/swap-onboarding";
 
+import {
+  classifySwapError,
+  followPendingSwap,
+  pendingSwapCopy,
+  type PendingSwap,
+} from "./swap-outcome";
+
 import { DirectionToggle } from "./components/DirectionToggle";
 import { FaucetPanel } from "./components/FaucetPanel";
 import { OnboardingPanel } from "./components/OnboardingPanel";
@@ -174,6 +181,9 @@ export default function Swap() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successTxid, setSuccessTxid] = useState<string | null>(null);
+  // A submitted swap whose outcome isn't known yet. While set, "Confirm
+  // swap" stays disabled so the same swap can't be sent twice.
+  const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null);
   // Bumping this triggers a balance re-load. Driven by both the manual
   // refresh button and the post-faucet auto-retry ladder.
   const [balanceRefreshKey, setBalanceRefreshKey] = useState(0);
@@ -399,6 +409,7 @@ export default function Swap() {
   const validation: SwapValidation = useMemo(() => {
     if (!activeAccount) return { kind: "no-account" };
     if (isWatchAccount(activeAccount)) return { kind: "watch-only" };
+    if (pendingSwap) return { kind: "swap-pending" };
     // Block swap submission until the on-chain account + ATAs exist.
     // The OnboardingPanel above gives the user the path to fix this; the
     // submit button label points them at it so the page is self-documenting.
@@ -419,6 +430,7 @@ export default function Swap() {
     return { kind: "valid" };
   }, [
     activeAccount,
+    pendingSwap,
     onboarding.status,
     sellAmount,
     sellBalance,
@@ -506,7 +518,7 @@ export default function Swap() {
       return;
     }
     if (validation.kind !== "valid") return;
-    if (!activeAccount || !quote) return;
+    if (!activeAccount || !quote || pendingSwap) return;
 
     // Side panel → defer signing to a fresh popup window where
     // WebAuthn actually works. We hand off the current intent via URL
@@ -552,8 +564,18 @@ export default function Swap() {
       setSuccessTxid(txHash);
       setStatusMsg(null);
       setRawInput("");
+      refreshBalances();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Swap failed");
+      const outcome = classifySwapError(e);
+      if (outcome.kind === "pending") {
+        // Sent, outcome unknown: not an error. Clear the form so the
+        // refreshed quote can't be confirmed into a second swap.
+        setPendingSwap(outcome.pending);
+        setRawInput("");
+        refreshBalances();
+      } else {
+        setError(outcome.message);
+      }
       setStatusMsg(null);
     } finally {
       setIsSubmitting(false);
@@ -561,15 +583,53 @@ export default function Swap() {
   }, [
     validation,
     activeAccount,
+    pendingSwap,
     config,
     quote,
     refreshQuote,
+    refreshBalances,
     sidePanelMode,
     pair.sell,
     pair.buy,
     rawInput,
     sellAmount,
   ]);
+
+  // Keep following a pending swap after the engine's own budget ran out.
+  const pendingTxid = pendingSwap?.txid ?? null;
+  const pendingPhase = pendingSwap?.phase ?? null;
+  useEffect(() => {
+    if (pendingPhase !== "confirming" || !pendingTxid) return;
+    const controller = new AbortController();
+    followPendingSwap(pendingTxid, { signal: controller.signal }).then(
+      (result) => {
+        if (result.kind === "confirmed") {
+          setPendingSwap(null);
+          setSuccessTxid(pendingTxid);
+        } else if (result.kind === "failed") {
+          setPendingSwap(null);
+          setError(`Swap failed on chain: ${result.message}`);
+        } else {
+          setPendingSwap({ txid: pendingTxid, phase: "unconfirmed" });
+        }
+        refreshBalances();
+      },
+      () => {
+        /* aborted on unmount */
+      },
+    );
+    return () => controller.abort();
+  }, [pendingTxid, pendingPhase, refreshBalances]);
+
+  // An unresolved swap may still land: re-read balances a few times so
+  // the user can see whether it did before they dismiss and retry.
+  useEffect(() => {
+    if (pendingPhase !== "unconfirmed") return;
+    const handles = [4_000, 12_000, 24_000].map((delay) =>
+      setTimeout(refreshBalances, delay),
+    );
+    return () => handles.forEach(clearTimeout);
+  }, [pendingPhase, refreshBalances]);
 
   const tokenList = useMemo(
     () =>
@@ -725,6 +785,36 @@ export default function Swap() {
         {statusMsg && (
           <div className="swap-status" role="status">
             {statusMsg}
+          </div>
+        )}
+
+        {pendingSwap && (
+          <div className="swap-pending" role="status">
+            <div className="swap-pending__text">
+              <strong>{pendingSwapCopy(pendingSwap).title}</strong>
+              <span>{pendingSwapCopy(pendingSwap).detail}</span>
+            </div>
+            <div className="swap-pending__actions">
+              {pendingSwap.txid && (
+                <a
+                  href={`${explorerBase}${pendingSwap.txid}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-sm btn-secondary"
+                >
+                  View on Explorer →
+                </a>
+              )}
+              {pendingSwap.phase === "unconfirmed" && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
+                  onClick={() => setPendingSwap(null)}
+                >
+                  Dismiss
+                </button>
+              )}
+            </div>
           </div>
         )}
 

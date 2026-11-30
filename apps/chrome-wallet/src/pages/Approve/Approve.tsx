@@ -109,6 +109,8 @@ import {
   type ArchSpendCapGate,
 } from "../../utils/transfer-gates";
 import ErrorBanner from "../../components/ErrorBanner";
+import { submitSigningRequestSafely, type HubSubmitOutcome } from "../../utils/hub-submit-outcome";
+import SubmittedTransfer from "./SubmittedTransfer";
 
 interface RequestDetails {
   type: string;
@@ -156,7 +158,8 @@ async function assertDisplayHashMatches(sr: {
   }
 }
 
-// Returns the raw `result` object from the Hub so callers can pick the field they need
+// Returns the Hub's outcome; a transfer whose broadcast reply was lost
+// comes back `pending` (never as a thrown error) so it isn't retried.
 async function signAndSubmitRequest(
   client: Awaited<ReturnType<typeof getClient>>,
   activeAccount: WalletAccount,
@@ -164,7 +167,7 @@ async function signAndSubmitRequest(
   verified: VerifiedHubSigningRequest,
   externalUserId: string,
   network: NetworkId,
-): Promise<any> {
+): Promise<HubSubmitOutcome> {
   // Reuse the client the caller already prepared with this account's
   // session token. Calling getClient() here again would re-attach the
   // *active* account's cached token (clobbering the selected account's)
@@ -178,11 +181,10 @@ async function signAndSubmitRequest(
       psbtBase64,
       network,
     });
-    const submitRes = await client.submitSigningRequest(signingRequestId, {
+    return await submitSigningRequestSafely(client, signingRequestId, {
       externalUserId,
       signature64Hex,
     });
-    return (submitRes as any).result ?? submitRes;
   }
 
   // Both passkey and email wallets sign locally with the
@@ -194,15 +196,10 @@ async function signAndSubmitRequest(
     signingRequestId,
     payloadHex: verified.payloadHex,
   });
-  const submitRes = await client.submitSigningRequest(signingRequestId, {
+  return await submitSigningRequestSafely(client, signingRequestId, {
     externalUserId,
     signature64Hex,
   });
-  return (submitRes as any).result ?? submitRes;
-}
-
-function extractTxid(result: any, fallbackId: string): string {
-  return result?.txid || result?.txidHex || fallbackId;
 }
 
 function MessageSummary({ payload, origin }: { payload: any; origin: string }) {
@@ -869,6 +866,9 @@ export default function Approve() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  // A dApp transfer that was sent but isn't confirmed yet: the window
+  // stays open on it instead of showing an error.
+  const [submittedTransfer, setSubmittedTransfer] = useState<HubSubmitOutcome | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState<string>("");
   const [switchingNetwork, setSwitchingNetwork] = useState(false);
   const [confirmingMainnet, setConfirmingMainnet] = useState(false);
@@ -1348,7 +1348,12 @@ export default function Approve() {
   }, [applyNetworkSwitch]);
 
   const sendApproved = useCallback(
-    (result: unknown) => {
+    (result: unknown, opts: { keepOpen?: boolean } = {}) => {
+      if (opts.keepOpen) {
+        // The caller renders its own follow-up view in this window.
+        chrome.runtime.sendMessage({ type: "APPROVE_REQUEST", requestId, result, keepOpen: true });
+        return;
+      }
       setSuccess(true);
       // Wait until the service worker has dropped the pending request,
       // then close. Closing first makes onRemoved treat it as a reject.
@@ -1552,9 +1557,31 @@ export default function Approve() {
           if (signedGate.state === "blocked") throw new Error(archGateBlockedMessage(signedGate));
           if (signedGate.state === "fee-unknown") throw new Error(ARCH_FEE_UNKNOWN_MESSAGE);
         }
-        const submitResult = await signAndSubmitRequest(client, selectedAccount, sr.signingRequestId, verified, externalUserId, state.network);
-        const txid = extractTxid(submitResult, sr.signingRequestId);
-        sendApproved({ txid });
+        const outcome = await signAndSubmitRequest(client, selectedAccount, sr.signingRequestId, verified, externalUserId, state.network);
+        // Only a definitive failure is an error. Anything that may have
+        // gone through must not invite a second approval.
+        if (outcome.kind === "failed") throw new Error(outcome.message);
+        const txid = outcome.txid ?? sr.signingRequestId;
+        const confirmed = outcome.kind === "succeeded";
+        if (confirmed) {
+          sendApproved({ txid });
+        } else if (outcome.txid) {
+          // Sent, not confirmed yet. Answer the dApp now with the real
+          // txid (its request times out otherwise) and stay open to
+          // follow it.
+          sendApproved({ txid: outcome.txid, status: "submitted" }, { keepOpen: true });
+          setSubmittedTransfer(outcome);
+        } else {
+          // Wallet Hub didn't answer, so there is no txid to hand over.
+          chrome.runtime.sendMessage({
+            type: "REJECT_REQUEST",
+            requestId,
+            keepOpen: true,
+            reason:
+              "Transfer status unknown: Wallet Hub did not answer, so it may have been sent. Check the wallet before retrying.",
+          });
+          setSubmittedTransfer(outcome);
+        }
 
         // Permission Center: record the spend so the per-origin
         // daily cap is honored on subsequent requests. We do this
@@ -1579,16 +1606,18 @@ export default function Approve() {
         // that the broadcast went through.
         const notifTitle =
           request.type === "SEND_TOKEN_TRANSFER"
-            ? "Token transfer broadcast"
-            : "ARCH transfer broadcast";
+            ? confirmed ? "Token transfer broadcast" : "Token transfer submitted"
+            : confirmed ? "ARCH transfer broadcast" : "ARCH transfer submitted";
         const notifMessage =
           request.type === "SEND_TOKEN_TRANSFER"
             ? `Sent via ${hostnameFromOrigin(request.origin) || "dapp"}`
             : `${formatArch(request.payload.lamports)} ARCH sent via ${hostnameFromOrigin(request.origin) || "dapp"}`;
         void notifyTxBroadcast({
           title: notifTitle,
-          message: notifMessage,
-          explorerUrl: buildExplorerUrl({ kind: "arch", txid, network: state.network }),
+          message: confirmed ? notifMessage : `${notifMessage} — confirming`,
+          ...(outcome.txid || confirmed
+            ? { explorerUrl: buildExplorerUrl({ kind: "arch", txid, network: state.network }) }
+            : {}),
         });
         return;
       }
@@ -1614,7 +1643,9 @@ export default function Approve() {
           payloadToSign: sr.payloadToSign,
           display: sr.display,
         });
-        const submitResult = await signAndSubmitRequest(client, selectedAccount, sr.signingRequestId, verified, externalUserId, state.network);
+        const outcome = await signAndSubmitRequest(client, selectedAccount, sr.signingRequestId, verified, externalUserId, state.network);
+        if (outcome.kind === "failed") throw new Error(outcome.message);
+        const submitResult = outcome.result as { signature64Hex?: string; signature?: string } | null;
         const signature = submitResult?.signature64Hex || submitResult?.signature;
         if (!signature) throw new Error("Hub did not return a signature");
         sendApproved({ signature });
@@ -1726,6 +1757,16 @@ export default function Approve() {
       void closeThisExtensionWindow();
     });
   }, [requestId]);
+
+  if (submittedTransfer) {
+    return (
+      <SubmittedTransfer
+        initial={submittedTransfer}
+        network={state.network}
+        label={request?.type === "SEND_TOKEN_TRANSFER" ? "Token transfer" : "ARCH transfer"}
+      />
+    );
+  }
 
   if (success) {
     return (

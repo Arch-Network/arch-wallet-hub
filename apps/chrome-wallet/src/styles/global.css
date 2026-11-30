@@ -2459,6 +2459,16 @@ html[data-layout="fluid"] .account-switcher-label {
   font-size: 32px;
 }
 
+.send-success-badge--pending {
+  background: radial-gradient(circle at center, var(--accent-glow) 0%, transparent 100%);
+  color: var(--text-secondary);
+}
+
+.send-success-badge--failed {
+  background: radial-gradient(circle at center, rgba(217, 83, 79, 0.3) 0%, rgba(217, 83, 79, 0.08) 60%, transparent 100%);
+  color: var(--danger);
+}
+
 .send-success-title {
   font-size: 18px;
   font-weight: 700;
@@ -5473,6 +5483,38 @@ button.address-chip-link:hover {
   justify-content: space-between;
   gap: 12px;
   font-size: 12px;
+}
+
+/* A sent swap whose outcome isn't known yet. Not an error: it may
+   still land, so it reads as "in progress" rather than red. */
+.swap-pending {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-glow);
+  border: 1px solid var(--border-primary);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.swap-pending__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.45;
+}
+
+.swap-pending__text span {
+  color: var(--text-secondary);
+}
+
+.swap-pending__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .swap-submit {

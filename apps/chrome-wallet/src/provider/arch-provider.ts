@@ -36,12 +36,18 @@ export const archProvider = {
     return channel.request<{ lamports: string; arch: string }>("GET_BALANCE");
   },
 
+  /**
+   * `status: "submitted"`: the transfer was sent but not confirmed when
+   * the wallet answered. It may still fail on chain; follow `txid`, and
+   * don't resend while it is pending. Absent once it has confirmed.
+   */
   async sendTransfer(params: { to: string; lamports: string }) {
-    return channel.request<{ txid: string }>("SEND_TRANSFER", params);
+    return channel.request<{ txid: string; status?: "submitted" }>("SEND_TRANSFER", params);
   },
 
+  /** See `sendTransfer` for `status`. */
   async sendTokenTransfer(params: { mint: string; to: string; amount: string }) {
-    return channel.request<{ txid: string }>("SEND_TOKEN_TRANSFER", params);
+    return channel.request<{ txid: string; status?: "submitted" }>("SEND_TOKEN_TRANSFER", params);
   },
 
   async signMessage(message: Uint8Array) {
