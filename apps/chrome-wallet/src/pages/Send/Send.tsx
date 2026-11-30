@@ -34,6 +34,13 @@ import {
 } from "../../utils/btc-prepare-sequence";
 import { dustThresholdForAddress } from "../../utils/btc-dust";
 import {
+  sameSendFlowTarget,
+  sendFlowSwitch,
+  sendFlowSwitchNotice,
+  sendFlowTarget,
+  type SendFlowTarget,
+} from "../../utils/send-flow-target";
+import {
   buildExplorerUrl,
   notifyTxBroadcast,
   notifyTxFailed,
@@ -176,7 +183,22 @@ interface BtcPrepareResult {
   feeTierId: FeeTierId;
   /** Built by the MAX ("send everything") path: no change, amount = total - fee. */
   sendAll: boolean;
+  /** Address whose UTXOs the PSBT spends. */
+  fromAddress: string;
+  /** Account + network the PSBT was built for. */
+  target: SendFlowTarget;
 }
+
+/** What the review screen was built for; Confirm signs only for this. */
+interface ReviewTarget {
+  target: SendFlowTarget;
+  account: WalletAccount;
+}
+
+const ARCH_EXPLORER_TESTNET = "https://explorer.arch.network/testnet/tx/";
+const ARCH_EXPLORER_MAINNET = "https://explorer.arch.network/tx/";
+const BTC_EXPLORER_TESTNET = "https://mempool.space/testnet4/tx/";
+const BTC_EXPLORER_MAINNET = "https://mempool.space/tx/";
 
 const ASSET_META: Record<AssetType, { label: string; unit: string }> = {
   btc: { label: "Bitcoin", unit: "BTC" },
@@ -249,7 +271,9 @@ export default function Send({ networkStatus }: SendProps) {
   // the spinner reads as "frozen" and users assume it's hung.
   const [signStatus, setSignStatus] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [txResult, setTxResult] = useState<{ txid: string; rawTxid: string } | null>(null);
+  // The network the send went out on: the result's explorer link must
+  // not follow a network switch made while the send was in flight.
+  const [txResult, setTxResult] = useState<{ txid: string; rawTxid: string; network: NetworkId } | null>(null);
   const [otpAccount, setOtpAccount] = useState<WalletAccount | null>(null);
   const [btcAmountMode, setBtcAmountMode] = useState<"btc" | "usd">("btc");
   const [btcUsdAmount, setBtcUsdAmount] = useState("");
@@ -274,6 +298,81 @@ export default function Send({ networkStatus }: SendProps) {
   const [prepareGate] = useState(createLatestOnly);
   const btcPrepareRef = useRef<BtcPrepareResult | null>(null);
   btcPrepareRef.current = btcPrepare;
+  const [review, setReview] = useState<ReviewTarget | null>(null);
+  // Shown on the form after an account / network switch dropped a review.
+  const [switchNotice, setSwitchNotice] = useState<string | null>(null);
+
+  // ── Account / network switch ──────────────────────────────────
+  //
+  // The header switcher is reachable on this page. A review belongs to
+  // the account + network it was built for: a BTC PSBT spends that
+  // account's UTXOs, and an ARCH / APL amount was checked against that
+  // account's balance. When either changes, drop the review and any
+  // in-flight prepare and send the user back to the form. A send that
+  // is already signing / broadcasting is left to finish for the account
+  // it was sent from.
+  const flowTarget = sendFlowTarget(activeAccount?.id, state.network);
+  const flowTargetRef = useRef<SendFlowTarget | null>(flowTarget);
+  const sendInFlightRef = useRef<SendFlowTarget | null>(null);
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  const assetRef = useRef(asset);
+  assetRef.current = asset;
+  // Declared here (used by the parked-form restore below) so the switch
+  // reset can drop a pending APL mint along with the token.
+  const pendingTokenMintRef = useRef<string | null>(null);
+
+  const resetForSwitch = useCallback(
+    (notice: string) => {
+      prepareGate.cancel();
+      setPreparing(false);
+      setBtcPrepare(null);
+      setReview(null);
+      setReviewRecipient(null);
+      setOtpAccount(null);
+      setSignStatus(null);
+      setError("");
+      const current = stepRef.current;
+      // A finished send keeps its result; the asset picker has nothing to drop.
+      if (current === 4 || current === 1) return;
+      if (assetRef.current === "apl") {
+        // Token holdings are per account: the selected token may not
+        // exist (or have that balance) on the new one.
+        pendingTokenMintRef.current = null;
+        setSelectedToken(null);
+        setAsset(null);
+        setAmount("");
+        setStep(1);
+      } else {
+        setStep(2);
+      }
+      setSwitchNotice(notice);
+    },
+    [prepareGate],
+  );
+
+  useEffect(() => {
+    const prev = flowTargetRef.current;
+    flowTargetRef.current = flowTarget;
+    const change = sendFlowSwitch(prev, flowTarget);
+    if (!change) return;
+    // A send already signing / broadcasting finishes for the account it
+    // was sent from; finishSend() resets afterwards if it failed.
+    if (sendInFlightRef.current) return;
+    resetForSwitch(sendFlowSwitchNotice(change));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeAccount?.id, state.network, resetForSwitch]);
+
+  /** Bookkeeping after a send settles; see the switch effect above. */
+  const finishSend = useCallback(
+    (startedFor: SendFlowTarget, sent: boolean) => {
+      sendInFlightRef.current = null;
+      if (sent) return;
+      const change = sendFlowSwitch(startedFor, flowTargetRef.current);
+      if (change) resetForSwitch(sendFlowSwitchNotice(change));
+    },
+    [resetForSwitch],
+  );
 
   useEffect(() => {
     setReviewRecipient(null);
@@ -307,6 +406,16 @@ export default function Send({ networkStatus }: SendProps) {
 
   useEffect(() => {
     if (!activeAccount) return;
+    // Balances on screen belong to the previous account / network (or
+    // address): don't show them, or let MAX use them, until this load
+    // lands. A slow load for the previous one must not land after it.
+    let cancelled = false;
+    setBtcLoaded(false);
+    setBtcConfirmed(0);
+    setBtcPending(0);
+    setBtcProtected(0);
+    setArchBalance(null);
+    setTokensHeld((prev) => (prev.length ? [] : prev));
     const timeout = setTimeout(() => {
       if (!btcLoaded) setBtcLoaded(true);
       setArchBalance((prev) => prev ?? "0");
@@ -325,6 +434,7 @@ export default function Send({ networkStatus }: SendProps) {
           archAccountAddress: archAddr,
           btcAddress: btcAddr,
         });
+        if (cancelled) return;
         const btcSummary = o.btc.summary as any;
         let confirmed = 0;
         let pending = 0;
@@ -358,6 +468,7 @@ export default function Send({ networkStatus }: SendProps) {
         const lamports = o.arch.account?.lamports_balance ?? 0;
         setArchBalance(String(lamports));
       } catch {
+        if (cancelled) return;
         setBtcLoaded(true);
         setArchBalance("0");
       }
@@ -372,6 +483,7 @@ export default function Send({ networkStatus }: SendProps) {
         // and confirmation step consistent with the Tokens/Dashboard
         // pages.
         const enriched = await enrichIndexerTokens(rawTokens, state.network, indexer);
+        if (cancelled) return;
         const held: TokenHolding[] = enriched.map((e) => ({
           mint: e.mint,
           tokenAccount: e.tokenAccount || undefined,
@@ -385,11 +497,14 @@ export default function Send({ networkStatus }: SendProps) {
         }));
         setTokensHeld(held);
       } catch {
-        setTokensHeld([]);
+        if (!cancelled) setTokensHeld([]);
       }
     };
     loadBalances();
-    return () => clearTimeout(timeout);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+    };
   }, [
     activeAccount?.id,
     activeAccount?.btcAddress,
@@ -414,6 +529,7 @@ export default function Send({ networkStatus }: SendProps) {
     // form.
     if (presetAsset) return;
     formRestoredRef.current = true;
+    const restoringFor = sendFlowTarget(activeAccount.id, state.network);
     (async () => {
       const ck = await loadSendForm({
         kind: "btc-arch-apl",
@@ -421,6 +537,9 @@ export default function Send({ networkStatus }: SendProps) {
         network: state.network,
       });
       if (!ck || ck.form.kind !== "btc-arch-apl") return;
+      // The account / network changed while the parked form loaded:
+      // it belongs to the previous one.
+      if (!sameSendFlowTarget(flowTargetRef.current, restoringFor)) return;
       const f = ck.form;
       // Validate the persisted asset before applying -- defensive
       // against schema drift / future asset additions.
@@ -439,9 +558,8 @@ export default function Send({ networkStatus }: SendProps) {
   }, [activeAccount?.id, presetAsset, state.network]);
 
   // Phase 2 of the restore: tokensHeld loads async; once it does,
-  // resolve the persisted APL mint to its TokenHolding so the form
-  // shows the right token chip + balance.
-  const pendingTokenMintRef = useRef<string | null>(null);
+  // resolve the persisted APL mint (pendingTokenMintRef) to its
+  // TokenHolding so the form shows the right token chip + balance.
   useEffect(() => {
     const mint = pendingTokenMintRef.current;
     if (!mint || !tokensHeld.length) return;
@@ -603,6 +721,7 @@ export default function Send({ networkStatus }: SendProps) {
           throw new Error(`Amount too small (minimum ${recipientDust} sats for this address type)`);
         }
 
+        const target = sendFlowTarget(activeAccount.id, state.network)!;
         const fromAddress = identityAddress(activeAccount, state.network);
         if (!fromAddress) {
           throw new Error("This account has no Bitcoin address on this network. Switch networks to send from it.");
@@ -647,7 +766,10 @@ export default function Send({ networkStatus }: SendProps) {
           inputCount: built.inputCount,
           feeTierId: activeTierId,
           sendAll,
+          fromAddress,
+          target,
         });
+        setReview({ target, account: activeAccount });
         if (!opts?.keepStep) setStep(3);
       } catch (err: any) {
         if (!prepareGate.isCurrent(ticket)) return;
@@ -697,6 +819,18 @@ export default function Send({ networkStatus }: SendProps) {
     // Never sign a PSBT that doesn't match the tier on screen, or one
     // that's about to be replaced by an in-flight re-prepare.
     if (!canSignPreparedBtc({ preparing, prepared: btcPrepare, selectedTierId: feeTierId })) return;
+    // Never sign a PSBT built for another account / network: its inputs
+    // would be the other account's UTXOs.
+    const target = sendFlowTarget(activeAccount.id, state.network)!;
+    if (
+      !sameSendFlowTarget(btcPrepare.target, target) ||
+      btcPrepare.fromAddress !== identityAddress(activeAccount, state.network)
+    ) {
+      resetForSwitch(sendFlowSwitchNotice(sendFlowSwitch(btcPrepare.target, target) ?? "account"));
+      return;
+    }
+    sendInFlightRef.current = target;
+    let sent = false;
     setLoading(true);
     setError("");
     try {
@@ -739,7 +873,8 @@ export default function Send({ networkStatus }: SendProps) {
 
       const indexer = await getIndexer();
       const txid = await broadcastOrReconcile(indexer, rawTxHex);
-      setTxResult({ txid, rawTxid: txid });
+      sent = true;
+      setTxResult({ txid, rawTxid: txid, network: state.network });
       void addRecentRecipient({ address: normalizeBtcAddress(recipient), asset: "btc", network: state.network });
 
       // Fire a system notification so users see the outcome even
@@ -763,11 +898,20 @@ export default function Send({ networkStatus }: SendProps) {
     } finally {
       setLoading(false);
       setSignStatus(null);
+      finishSend(target, sent);
     }
-  }, [activeAccount, btcPrepare, preparing, feeTierId, state.network, recipient, addRecentRecipient]);
+  }, [activeAccount, btcPrepare, preparing, feeTierId, state.network, recipient, addRecentRecipient, resetForSwitch, finishSend]);
 
   const handleSubmit = useCallback(async () => {
     if (!activeAccount) return;
+    // Defence in depth for the switch effect: only sign for the account
+    // and network this review was built for.
+    let startedFor = sendFlowTarget(activeAccount.id, state.network)!;
+    if (!review || !sameSendFlowTarget(review.target, startedFor)) {
+      const change = review ? sendFlowSwitch(review.target, startedFor) : null;
+      resetForSwitch(change ? sendFlowSwitchNotice(change) : "This review is out of date — review again.");
+      return;
+    }
     if (isExternalAccount(activeAccount) && (await reopenForExternalSigning("/send"))) return;
 
     if (asset === "btc") {
@@ -778,6 +922,8 @@ export default function Send({ networkStatus }: SendProps) {
       return;
     }
 
+    sendInFlightRef.current = startedFor;
+    let sent = false;
     setLoading(true);
     setError("");
     setSignStatus("Preparing signing request…");
@@ -881,6 +1027,12 @@ export default function Send({ networkStatus }: SendProps) {
             defaultPublicKeyHex: activeAccount.publicKeyHex,
             label: activeAccount.label,
           });
+          // Same account under its new Hub id: not a switch.
+          startedFor = sendFlowTarget(registered.resourceId, state.network)!;
+          flowTargetRef.current = startedFor;
+          sendInFlightRef.current = startedFor;
+          const migrated = startedFor;
+          setReview((r) => (r ? { ...r, target: migrated } : r));
           await walletStore.updateAccount(activeAccount.id, {
             id: registered.resourceId,
             turnkeyResourceId: registered.resourceId,
@@ -895,8 +1047,9 @@ export default function Send({ networkStatus }: SendProps) {
         txid = await submitViaHub();
       }
 
+      sent = true;
       const displayTxid = formatArchId(txid);
-      setTxResult({ txid: displayTxid, rawTxid: txid });
+      setTxResult({ txid: displayTxid, rawTxid: txid, network: state.network });
       if (asset === "apl" || asset === "arch") {
         void addRecentRecipient({
           address: reviewRecipient,
@@ -941,8 +1094,9 @@ export default function Send({ networkStatus }: SendProps) {
     } finally {
       setLoading(false);
       setSignStatus(null);
+      finishSend(startedFor, sent);
     }
-  }, [activeAccount, asset, selectedToken, reviewRecipient, amount, signWithPasskey, signWithExternalWallet, handleBtcSign, addRecentRecipient, state.network, recipientResolution.result]);
+  }, [activeAccount, asset, selectedToken, reviewRecipient, amount, signWithPasskey, signWithExternalWallet, handleBtcSign, addRecentRecipient, state.network, recipientResolution.result, review, resetForSwitch, finishSend]);
 
   const handleOtpReady = useCallback(() => {
     setOtpAccount(null);
@@ -960,6 +1114,8 @@ export default function Send({ networkStatus }: SendProps) {
     setError("");
     setTxResult(null);
     setBtcPrepare(null);
+    setReview(null);
+    setSwitchNotice(null);
     setBtcAmountMode("btc");
     setBtcUsdAmount("");
     setBtcSendAll(false);
@@ -969,13 +1125,6 @@ export default function Send({ networkStatus }: SendProps) {
     void clearSendForm();
   }, []);
 
-  const isTestnet = state.network === "testnet4";
-  const archExplorerBase = isTestnet
-    ? "https://explorer.arch.network/testnet/tx/"
-    : "https://explorer.arch.network/tx/";
-  const btcExplorerBase = isTestnet
-    ? "https://mempool.space/testnet4/tx/"
-    : "https://mempool.space/tx/";
 
   if (otpAccount) {
     return (
@@ -1030,6 +1179,7 @@ export default function Send({ networkStatus }: SendProps) {
           <h2 className="page-title">Send</h2>
           <div className="page-subtitle">Choose which asset you want to send.</div>
         </div>
+        {switchNotice && <div className="warning-banner" role="status">{switchNotice}</div>}
         {error && <ErrorBanner message={error} />}
         <div className="send-asset-list">
           <button
@@ -1122,6 +1272,7 @@ export default function Send({ networkStatus }: SendProps) {
     const meta = asset ? ASSET_META[asset] : ASSET_META.arch;
     const handleReview = () => {
       setError("");
+      setSwitchNotice(null);
       if (asset === "btc") {
         handlePrepareBtc();
         return;
@@ -1135,6 +1286,9 @@ export default function Send({ networkStatus }: SendProps) {
         return;
       }
       setReviewRecipient(recipientResolution.result.address);
+      if (activeAccount) {
+        setReview({ target: sendFlowTarget(activeAccount.id, state.network)!, account: activeAccount });
+      }
       if (asset === "apl" && selectedToken) {
         try {
           const rawAmount = parseTokenDisplayAmountToRaw(amount, selectedToken.decimals);
@@ -1288,7 +1442,7 @@ export default function Send({ networkStatus }: SendProps) {
 
     return (
       <div className="send-form-shell">
-        <BackBar onBack={() => { cancelBtcPrepare(); setStep(1); }} />
+        <BackBar onBack={() => { cancelBtcPrepare(); setSwitchNotice(null); setStep(1); }} />
         <div className="page-header">
           <h2 className="page-title">Send {assetLabel}</h2>
           <div className="page-subtitle">Enter the recipient address and the amount to send.</div>
@@ -1307,6 +1461,7 @@ export default function Send({ networkStatus }: SendProps) {
           </div>
         </div>
 
+        {switchNotice && <div className="warning-banner" role="status">{switchNotice}</div>}
         {error && <ErrorBanner message={error} />}
 
         <div className="form-field">
@@ -1530,6 +1685,10 @@ export default function Send({ networkStatus }: SendProps) {
         ? tryParseTokenDisplayAmountToRaw(amount, selectedToken.decimals)
         : null;
 
+    // While a send is in flight the header may already show another
+    // account; the review keeps showing the one it signs with.
+    const reviewAccount = review?.account ?? activeAccount;
+    const reviewIsTestnet = (review?.target.network ?? state.network) === "testnet4";
     const reviewAssetLabel = asset === "apl" && selectedToken
       ? (selectedToken.symbol || selectedToken.name || "APL")
       : meta.label;
@@ -1558,7 +1717,7 @@ export default function Send({ networkStatus }: SendProps) {
 
     return (
       <div className="send-form-shell">
-        <BackBar onBack={() => { cancelBtcPrepare(); setStep(2); setBtcPrepare(null); }} />
+        <BackBar onBack={() => { cancelBtcPrepare(); setStep(2); setBtcPrepare(null); setReview(null); }} />
         <div className="page-header">
           <h2 className="page-title">Review</h2>
           <div className="page-subtitle">Double-check the details before signing this transaction.</div>
@@ -1586,16 +1745,16 @@ export default function Send({ networkStatus }: SendProps) {
             <div className="review-row-label">Network</div>
             <div className="review-row-value">
               <span className="review-row-primary">
-                {asset === "btc" ? "Bitcoin" : "Arch"} {isTestnet ? (asset === "btc" ? "Testnet4" : "Testnet") : "Mainnet"}
+                {asset === "btc" ? "Bitcoin" : "Arch"} {reviewIsTestnet ? (asset === "btc" ? "Testnet4" : "Testnet") : "Mainnet"}
               </span>
             </div>
           </div>
-          {activeAccount && (
+          {reviewAccount && (
             <div className="review-row">
               <div className="review-row-label">Signed by</div>
               <div className="review-row-value">
-                <span className="review-row-primary">{activeAccount.label}</span>
-                <span className="review-row-sub"><SignerBadge account={activeAccount} /></span>
+                <span className="review-row-primary">{reviewAccount.label}</span>
+                <span className="review-row-sub"><SignerBadge account={reviewAccount} /></span>
               </div>
             </div>
           )}
@@ -1696,9 +1855,10 @@ export default function Send({ networkStatus }: SendProps) {
   }
 
   // Step 4: Complete
+  const sentOnTestnet = (txResult?.network ?? state.network) === "testnet4";
   const explorerUrl = asset === "btc"
-    ? `${btcExplorerBase}${txResult?.rawTxid}`
-    : `${archExplorerBase}${txResult?.rawTxid}`;
+    ? `${sentOnTestnet ? BTC_EXPLORER_TESTNET : BTC_EXPLORER_MAINNET}${txResult?.rawTxid}`
+    : `${sentOnTestnet ? ARCH_EXPLORER_TESTNET : ARCH_EXPLORER_MAINNET}${txResult?.rawTxid}`;
 
   return (
     <div className="send-form-shell">
