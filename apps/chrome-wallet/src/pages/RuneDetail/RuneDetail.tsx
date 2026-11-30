@@ -15,16 +15,25 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useWallet } from "../../hooks/useWallet";
-import {
-  getIndexer,
-  type BtcAddressRuneBalance,
-  type BtcRuneMetadata,
-} from "../../utils/indexer";
+import { getIndexer } from "../../utils/indexer";
+import { resolveAccountAddresses } from "../../state/account-addresses";
+import { signerInfo } from "../../wallets/capabilities";
+import { isEmptyResultError, loadFailureMessage } from "../../utils/load-failure";
+import { useBackOr } from "../../utils/back-navigation";
+import { AddressGapNotice } from "../../components/AddressGapNotice";
+import { runeViewFromResults, type RuneView } from "./rune-view";
 import { formatRuneAmount } from "../../utils/runes-format";
 import { runeRowLabel, formatRuneDelta } from "../../utils/rune-history";
 import { ActivityRow, type ActivityRowTx } from "../../components/ActivityRow";
 import CopyButton from "../../components/CopyButton";
 import ArchIcon from "../../components/ArchIcon";
+
+function settle<T>(p: Promise<T>): Promise<PromiseSettledResult<T>> {
+  return p.then(
+    (value) => ({ status: "fulfilled", value }) as const,
+    (reason: unknown) => ({ status: "rejected", reason }) as const,
+  );
+}
 
 function BackArrow() {
   return (
@@ -62,20 +71,9 @@ function ReceiveIcon() {
   );
 }
 
-interface RuneView {
-  runeId: string;
-  spacedName: string;
-  symbol?: string;
-  /** Held by the active address; null when not held (e.g. arrived from history). */
-  balance: BtcAddressRuneBalance | null;
-  /** Etching/supply metadata; null when the rune-metadata lookup failed. */
-  meta: BtcRuneMetadata | null;
-  /** Best known divisibility (balance preferred, then metadata). */
-  divisibility?: number;
-}
-
 export default function RuneDetail() {
   const navigate = useNavigate();
+  const goBack = useBackOr("/");
   const { runeId: runeIdParam } = useParams<{ runeId: string }>();
   const runeId = decodeURIComponent(runeIdParam ?? "");
   const { activeAccount, state } = useWallet();
@@ -85,58 +83,49 @@ export default function RuneDetail() {
   const [loading, setLoading] = useState(true);
   const [loadingTxs, setLoadingTxs] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [txsError, setTxsError] = useState<string | null>(null);
   const [showDetails, setShowDetails] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [txReloadKey, setTxReloadKey] = useState(0);
 
-  const isTestnet = state.network === "testnet4";
+  const network = state.network;
+  const isTestnet = network === "testnet4";
   const btcExplorer = isTestnet
     ? "https://mempool.space/testnet4/tx/"
     : "https://mempool.space/tx/";
+  // Runes live at the ordinals address, encoded for the network now
+  // selected (same address the Dashboard reads).
+  const ordinalsAddress = activeAccount
+    ? resolveAccountAddresses(activeAccount, network).ordinals
+    : null;
+  const canSign = activeAccount ? signerInfo(activeAccount).canSign : false;
 
   useEffect(() => {
-    if (!activeAccount?.btcAddress || !runeId) return;
-    const btcAddress = activeAccount.btcAddress;
+    if (!activeAccount || !runeId) return;
 
     let cancelled = false;
+    setView(null);
+    setLoading(true);
+    setError(null);
     (async () => {
-      setLoading(true);
-      setError(null);
       try {
         const indexer = await getIndexer();
         // Balance + metadata in parallel; metadata is best-effort so a
         // missing/odd rune-metadata endpoint doesn't blank the page.
-        const [balRes, metaRes] = await Promise.allSettled([
-          indexer.getBtcAddressRunes(btcAddress),
-          indexer.getBtcRune(runeId),
+        const [balRes, metaRes] = await Promise.all([
+          ordinalsAddress ? settle(indexer.getBtcAddressRunes(ordinalsAddress)) : undefined,
+          settle(indexer.getBtcRune(runeId)),
         ]);
         if (cancelled) return;
 
-        const balance =
-          balRes.status === "fulfilled"
-            ? (balRes.value?.balances ?? []).find((b) => b.rune_id === runeId) ?? null
-            : null;
-        const meta = metaRes.status === "fulfilled" ? metaRes.value : null;
-
-        if (!balance && !meta) {
-          setError("Rune not found");
-          setLoading(false);
-          return;
-        }
-
-        const divisibility =
-          balance?.divisibility ?? meta?.divisibility ?? undefined;
-
-        setView({
-          runeId,
-          spacedName: balance?.spaced_name || meta?.spaced_name || runeId,
-          symbol: balance?.symbol || meta?.symbol,
-          balance,
-          meta,
-          divisibility,
-        });
+        const result = runeViewFromResults(runeId, balRes, metaRes);
+        if (result.kind === "ok") setView(result.view);
+        // Not found leaves `view` null with no error: no retry offered.
+        else if (result.kind === "error") setError(loadFailureMessage(result.error, "this rune"));
         setLoading(false);
-      } catch (e: any) {
+      } catch (e: unknown) {
         if (cancelled) return;
-        setError(e?.message || "Failed to load rune");
+        setError(loadFailureMessage(e, "this rune"));
         setLoading(false);
       }
     })();
@@ -144,23 +133,27 @@ export default function RuneDetail() {
     return () => {
       cancelled = true;
     };
-  }, [activeAccount?.btcAddress, runeId]);
+  }, [activeAccount?.id, ordinalsAddress, runeId, network, reloadKey]);
 
+  const hasView = view !== null;
+  const divisibility = view?.divisibility;
   useEffect(() => {
-    if (!activeAccount?.btcAddress || !runeId) {
+    setTxsError(null);
+    // Wait for the rune so amounts are read with its divisibility.
+    if (loading) return;
+    if (!hasView || !ordinalsAddress || !runeId) {
       setTransactions([]);
       setLoadingTxs(false);
       return;
     }
-    const btcAddress = activeAccount.btcAddress;
-    const divisibility = view?.divisibility;
 
     let cancelled = false;
+    setTransactions([]);
+    setLoadingTxs(true);
     (async () => {
-      setLoadingTxs(true);
       try {
         const indexer = await getIndexer();
-        const res = await indexer.getBtcAddressRuneTransactions(btcAddress, {
+        const res = await indexer.getBtcAddressRuneTransactions(ordinalsAddress, {
           rune_id: runeId,
           limit: 50,
         });
@@ -181,9 +174,10 @@ export default function RuneDetail() {
         });
         setTransactions(rows);
         setLoadingTxs(false);
-      } catch {
+      } catch (e: unknown) {
         if (cancelled) return;
         setTransactions([]);
+        if (!isEmptyResultError(e)) setTxsError(loadFailureMessage(e, "activity"));
         setLoadingTxs(false);
       }
     })();
@@ -191,7 +185,7 @@ export default function RuneDetail() {
     return () => {
       cancelled = true;
     };
-  }, [activeAccount?.btcAddress, runeId, view?.divisibility, btcExplorer]);
+  }, [loading, hasView, ordinalsAddress, runeId, divisibility, btcExplorer, txReloadKey]);
 
   const handleSend = useCallback(() => {
     navigate(`/send-rune/${encodeURIComponent(runeId)}`);
@@ -201,17 +195,21 @@ export default function RuneDetail() {
     navigate("/receive");
   }, [navigate]);
 
+  const header = (title: string) => (
+    <div className="token-list-header">
+      <button className="back-link" onClick={goBack}>
+        <BackArrow />
+        <span>Back</span>
+      </button>
+      <div className="section-title" style={{ margin: 0 }}>{title}</div>
+      <div style={{ width: 60 }} />
+    </div>
+  );
+
   if (loading) {
     return (
       <>
-        <div className="token-list-header">
-          <button className="back-link" onClick={() => navigate("/")}>
-            <BackArrow />
-            <span>Back</span>
-          </button>
-          <div className="section-title" style={{ margin: 0 }}>Rune</div>
-          <div style={{ width: 60 }} />
-        </div>
+        {header("Rune")}
         <div className="spinner-center">
           <div className="spinner" />
         </div>
@@ -222,17 +220,15 @@ export default function RuneDetail() {
   if (error || !view) {
     return (
       <>
-        <div className="token-list-header">
-          <button className="back-link" onClick={() => navigate("/")}>
-            <BackArrow />
-            <span>Back</span>
-          </button>
-          <div className="section-title" style={{ margin: 0 }}>Rune</div>
-          <div style={{ width: 60 }} />
-        </div>
+        {header("Rune")}
         <div className="empty-state">
           <div className="empty-state-icon"><ArchIcon size={32} color="#7b68ee" /></div>
           <div>{error || "Rune not found"}</div>
+          {error && (
+            <button className="btn btn-secondary btn-sm" onClick={() => setReloadKey((k) => k + 1)}>
+              Retry
+            </button>
+          )}
         </div>
       </>
     );
@@ -240,18 +236,14 @@ export default function RuneDetail() {
 
   const balanceLabel = view.balance
     ? formatRuneAmount(view.balance.amount, view.divisibility ?? 0)
-    : "0";
+    : view.balanceUnavailable || !ordinalsAddress
+      ? "—"
+      : "0";
 
   return (
     <>
-      <div className="token-list-header">
-        <button className="back-link" onClick={() => navigate("/")}>
-          <BackArrow />
-          <span>Back</span>
-        </button>
-        <div className="section-title" style={{ margin: 0 }}>{view.spacedName}</div>
-        <div style={{ width: 60 }} />
-      </div>
+      {header(view.spacedName)}
+      {activeAccount && !ordinalsAddress && <AddressGapNotice account={activeAccount} network={network} />}
 
       <div className="token-detail-grid">
         <div className="token-detail-summary">
@@ -272,10 +264,23 @@ export default function RuneDetail() {
               {balanceLabel}
               {view.symbol && <span className="token-detail-balance-symbol"> {view.symbol}</span>}
             </div>
+            {view.balanceUnavailable && (
+              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                Balance unavailable.{" "}
+                <button className="link-btn" style={{ display: "inline", minHeight: 0, padding: 0 }} onClick={() => setReloadKey((k) => k + 1)}>
+                  Retry
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="token-detail-actions">
-            <button className="btn btn-primary token-detail-action-btn" onClick={handleSend}>
+            <button
+              className="btn btn-primary token-detail-action-btn"
+              onClick={handleSend}
+              disabled={!canSign}
+              title={canSign ? undefined : "Watch-only accounts can't send"}
+            >
               <SendIcon />
               <span>Send</span>
             </button>
@@ -284,6 +289,11 @@ export default function RuneDetail() {
               <span>Receive</span>
             </button>
           </div>
+          {!canSign && (
+            <div style={{ fontSize: 12, color: "var(--text-muted)", textAlign: "center" }}>
+              Watch-only account: sending isn't available.
+            </div>
+          )}
         </div>
 
         <div className="token-detail-activity">
@@ -293,9 +303,20 @@ export default function RuneDetail() {
               <div className="spinner-center" style={{ padding: 12 }}>
                 <div className="spinner" />
               </div>
+            ) : txsError ? (
+              <div style={{ padding: 12, textAlign: "center", color: "var(--text-muted)", fontSize: 12 }}>
+                <div>{txsError}</div>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  style={{ marginTop: 8 }}
+                  onClick={() => setTxReloadKey((k) => k + 1)}
+                >
+                  Retry
+                </button>
+              </div>
             ) : transactions.length === 0 ? (
               <div style={{ padding: 12, textAlign: "center", color: "var(--text-muted)", fontSize: 12 }}>
-                No rune activity yet
+                {ordinalsAddress ? "No rune activity yet" : "No address on this network"}
               </div>
             ) : (
               transactions.map((tx) => (

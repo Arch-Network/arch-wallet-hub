@@ -2,7 +2,9 @@ import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWallet } from "../../hooks/useWallet";
 import { useBtcUsdPrice } from "../../hooks/useBtcUsdPrice";
-import { getIndexer } from "../../utils/indexer";
+import { getIndexer, type AccountTokensResponse } from "../../utils/indexer";
+import { aplTokenOwnerAddress } from "../../utils/account-arch-address";
+import { isEmptyResultError, loadFailureMessage } from "../../utils/load-failure";
 import { enrichIndexerTokens } from "../../utils/enrich-token";
 import { formatUsd } from "../../utils/format";
 import { tokenUsdValue, usdPerUnitForMint } from "../../utils/token-usd";
@@ -52,26 +54,44 @@ export default function TokenList() {
   const { price: btcUsd } = useBtcUsdPrice();
   const [tokens, setTokens] = useState<TokenHolding[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
+
+  const ownerAddress = activeAccount ? aplTokenOwnerAddress(activeAccount) : "";
 
   useEffect(() => {
     if (!activeAccount) return;
+    let cancelled = false;
+    // Drop the previous account's list so it can't show under this one.
+    setTokens([]);
+    setLoadError(null);
+    setLoading(true);
     (async () => {
-      setLoading(true);
       try {
         const indexer = await getIndexer();
-        const tokenAddr = activeAccount.archAddress || activeAccount.btcAddress;
-        const res = await indexer.getAccountTokens(tokenAddr);
-        const rawTokens = res?.tokens ?? [];
+        let rawTokens: AccountTokensResponse["tokens"] = [];
+        try {
+          const res = await indexer.getAccountTokens(ownerAddress);
+          rawTokens = res?.tokens ?? [];
+        } catch (e) {
+          // The indexer 404s an account it has never seen: no tokens yet.
+          if (!isEmptyResultError(e)) throw e;
+        }
         const enriched = await enrichIndexerTokens(rawTokens, state.network, indexer);
+        if (cancelled) return;
         setTokens(enriched);
-      } catch {
-        setTokens([]);
+      } catch (e) {
+        if (cancelled) return;
+        setLoadError(loadFailureMessage(e, "your tokens"));
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
-  }, [activeAccount?.id, activeAccount?.archAddress, activeAccount?.btcAddress, state.network]);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAccount?.id, ownerAddress, state.network, reloadKey]);
 
   const filtered = useMemo(() => {
     if (!searchQuery.trim()) return tokens;
@@ -97,6 +117,28 @@ export default function TokenList() {
         </div>
         <div className="spinner-center">
           <div className="spinner" />
+        </div>
+      </>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <>
+        <div className="token-list-header">
+          <button className="back-link" onClick={() => navigate("/dashboard")}>
+            <BackArrow />
+            <span>Back</span>
+          </button>
+          <div className="section-title" style={{ margin: 0 }}>APL Tokens</div>
+          <div style={{ width: 60 }} />
+        </div>
+        <div className="empty-state">
+          <div className="empty-state-icon"><ArchIcon size={32} color="var(--color-usd)" /></div>
+          <div>{loadError}</div>
+          <button className="btn btn-secondary btn-sm" onClick={() => setReloadKey((k) => k + 1)}>
+            Retry
+          </button>
         </div>
       </>
     );

@@ -1,7 +1,11 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useWallet } from "../../hooks/useWallet";
-import { getIndexer, isIndexerRateLimitError } from "../../utils/indexer";
+import { getIndexer, isIndexerRateLimitError, type AccountTokensResponse } from "../../utils/indexer";
+import { aplTokenOwnerAddress } from "../../utils/account-arch-address";
+import { isEmptyResultError, loadFailureMessage } from "../../utils/load-failure";
+import { useBackOr } from "../../utils/back-navigation";
+import { signerInfo } from "../../wallets/capabilities";
 import { enrichIndexerToken, isNftToken } from "../../utils/enrich-token";
 import { addressForms } from "../../utils/arch-tx-summary";
 import { normalizeArchStatus } from "../../utils/tx-status";
@@ -324,6 +328,8 @@ function ReceiveIcon() {
 
 export default function TokenDetail() {
   const navigate = useNavigate();
+  // Back to where the user came from (Dashboard or the token list).
+  const goBack = useBackOr("/tokens");
   const { mint } = useParams<{ mint: string }>();
   const { activeAccount, state } = useWallet();
 
@@ -332,7 +338,15 @@ export default function TokenDetail() {
   const [loadingToken, setLoadingToken] = useState(true);
   const [loadingTxs, setLoadingTxs] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** The token read failed (vs. the token not being held): offer Retry. */
+  const [errorRetryable, setErrorRetryable] = useState(false);
+  const [txsError, setTxsError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [txReloadKey, setTxReloadKey] = useState(0);
   const [showDetails, setShowDetails] = useState(false);
+
+  const ownerAddress = activeAccount ? aplTokenOwnerAddress(activeAccount) : "";
+  const canSign = activeAccount ? signerInfo(activeAccount).canSign : false;
 
   const isTestnet = state.network === "testnet4";
   const explorerBase = isTestnet
@@ -343,14 +357,23 @@ export default function TokenDetail() {
     if (!activeAccount || !mint) return;
 
     let cancelled = false;
+    // Drop the previous account's token so its activity isn't fetched
+    // or shown under this one.
+    setToken(null);
+    setLoadingToken(true);
+    setError(null);
+    setErrorRetryable(false);
     (async () => {
-      setLoadingToken(true);
-      setError(null);
       try {
         const indexer = await getIndexer();
-        const tokenAddr = activeAccount.archAddress || activeAccount.btcAddress;
-        const res = await indexer.getAccountTokens(tokenAddr);
-        const rawTokens = res?.tokens ?? [];
+        let rawTokens: AccountTokensResponse["tokens"] = [];
+        try {
+          const res = await indexer.getAccountTokens(ownerAddress);
+          rawTokens = res?.tokens ?? [];
+        } catch (e) {
+          // The indexer 404s an account it has never seen: no tokens.
+          if (!isEmptyResultError(e)) throw e;
+        }
         const raw = rawTokens.find((t) => (t.mint_address as string) === mint);
         if (!raw) {
           if (!cancelled) {
@@ -378,18 +401,20 @@ export default function TokenDetail() {
           });
           setLoadingToken(false);
         }
-      } catch (e: any) {
+      } catch (e: unknown) {
         if (!cancelled) {
-          setError(e?.message || "Failed to load token");
+          setError(loadFailureMessage(e, "this token"));
+          setErrorRetryable(true);
           setLoadingToken(false);
         }
       }
     })();
 
     return () => { cancelled = true; };
-  }, [activeAccount?.id, activeAccount?.archAddress, activeAccount?.btcAddress, mint, state.network]);
+  }, [activeAccount?.id, ownerAddress, mint, state.network, reloadKey]);
 
   useEffect(() => {
+    setTxsError(null);
     if (!token?.tokenAccount) {
       setTransactions([]);
       setLoadingTxs(false);
@@ -397,8 +422,9 @@ export default function TokenDetail() {
     }
 
     let cancelled = false;
+    setTransactions([]);
+    setLoadingTxs(true);
     (async () => {
-      setLoadingTxs(true);
       try {
         const indexer = await getIndexer();
         const archExplorer = `${explorerBase}/tx/`;
@@ -537,16 +563,18 @@ export default function TokenDetail() {
           setTransactions(items);
           setLoadingTxs(false);
         }
-      } catch {
+      } catch (e: unknown) {
         if (!cancelled) {
           setTransactions([]);
+          // A failed read is unknown history, not "No transactions yet".
+          if (!isEmptyResultError(e)) setTxsError(loadFailureMessage(e, "activity"));
           setLoadingTxs(false);
         }
       }
     })();
 
     return () => { cancelled = true; };
-  }, [token?.tokenAccount, token?.decimals, explorerBase]);
+  }, [token?.tokenAccount, token?.decimals, explorerBase, txReloadKey]);
 
   const handleSend = useCallback(() => {
     if (!token) return;
@@ -561,7 +589,7 @@ export default function TokenDetail() {
     return (
       <>
         <div className="token-list-header">
-          <button className="back-link" onClick={() => navigate("/tokens")}>
+          <button className="back-link" onClick={goBack}>
             <BackArrow />
             <span>Back</span>
           </button>
@@ -579,7 +607,7 @@ export default function TokenDetail() {
     return (
       <>
         <div className="token-list-header">
-          <button className="back-link" onClick={() => navigate("/tokens")}>
+          <button className="back-link" onClick={goBack}>
             <BackArrow />
             <span>Back</span>
           </button>
@@ -589,6 +617,11 @@ export default function TokenDetail() {
         <div className="empty-state">
           <div className="empty-state-icon"><ArchIcon size={32} color="var(--color-usd)" /></div>
           <div>{error || "Token not found"}</div>
+          {errorRetryable && (
+            <button className="btn btn-secondary btn-sm" onClick={() => setReloadKey((k) => k + 1)}>
+              Retry
+            </button>
+          )}
         </div>
       </>
     );
@@ -599,7 +632,7 @@ export default function TokenDetail() {
   return (
     <>
       <div className="token-list-header">
-        <button className="back-link" onClick={() => navigate("/tokens")}>
+        <button className="back-link" onClick={goBack}>
           <BackArrow />
           <span>Back</span>
         </button>
@@ -626,7 +659,12 @@ export default function TokenDetail() {
       </div>
 
       <div className="token-detail-actions">
-        <button className="btn btn-primary token-detail-action-btn" onClick={handleSend}>
+        <button
+          className="btn btn-primary token-detail-action-btn"
+          onClick={handleSend}
+          disabled={!canSign}
+          title={canSign ? undefined : "Watch-only accounts can't send"}
+        >
           <SendIcon />
           <span>Send</span>
         </button>
@@ -635,6 +673,11 @@ export default function TokenDetail() {
           <span>Receive</span>
         </button>
       </div>
+      {!canSign && (
+        <div style={{ fontSize: 12, color: "var(--text-muted)", textAlign: "center" }}>
+          Watch-only account: sending isn't available.
+        </div>
+      )}
       </div>
 
       <div className="token-detail-activity">
@@ -643,6 +686,17 @@ export default function TokenDetail() {
         {loadingTxs ? (
           <div className="spinner-center" style={{ padding: 12 }}>
             <div className="spinner" />
+          </div>
+        ) : txsError ? (
+          <div style={{ padding: 12, textAlign: "center", color: "var(--text-muted)", fontSize: 12 }}>
+            <div>{txsError}</div>
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ marginTop: 8 }}
+              onClick={() => setTxReloadKey((k) => k + 1)}
+            >
+              Retry
+            </button>
           </div>
         ) : transactions.length === 0 ? (
           <div style={{ padding: 12, textAlign: "center", color: "var(--text-muted)", fontSize: 12 }}>
