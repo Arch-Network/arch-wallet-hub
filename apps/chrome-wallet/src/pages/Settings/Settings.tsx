@@ -4,7 +4,7 @@ import { useWallet } from "../../hooks/useWallet";
 import { walletStore } from "../../state/wallet-store";
 import { invalidateClientCache } from "../../utils/sdk";
 import { truncateAddress } from "../../utils/format";
-import { resolveAccountAddresses } from "../../state/account-addresses";
+import { identityAddress, resolveAccountAddresses } from "../../state/account-addresses";
 import { signerInfo } from "../../wallets/capabilities";
 import CopyButton from "../../components/CopyButton";
 import RecoverViaEmailCta from "../../components/RecoverViaEmailCta";
@@ -22,6 +22,8 @@ import {
   type ThemePreference,
 } from "../../utils/theme";
 import ErrorBanner from "../../components/ErrorBanner";
+import MainnetSwitchConfirm from "../../components/MainnetSwitchConfirm";
+import { useMainnetSwitchConfirm } from "../../hooks/useMainnetSwitchConfirm";
 
 const NETWORKS: { id: NetworkId; label: string }[] = [
   { id: "testnet4", label: "Testnet4" },
@@ -89,6 +91,7 @@ function accountAuthTone(account: WalletAccount): { background: string; color: s
 export default function Settings() {
   const navigate = useNavigate();
   const { activeAccount, state, setNetwork, lock, refresh, setAutoLockMinutes } = useWallet();
+  const mainnetGate = useMainnetSwitchConfirm(setNetwork);
   const [connectedSites, setConnectedSites] = useState<Record<string, ConnectedSite>>({});
   const [showReset, setShowReset] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -241,13 +244,21 @@ export default function Settings() {
               <button
                 key={n.id}
                 className={`btn btn-sm ${state.network === n.id ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => setNetwork(n.id)}
+                onClick={() => void mainnetGate.request(n.id, state.network)}
                 style={{ flex: 1 }}
               >
                 {n.label}
               </button>
             ))}
           </div>
+          {mainnetGate.confirming && (
+            <MainnetSwitchConfirm
+              variant="inline"
+              style={{ marginTop: 10 }}
+              onConfirm={() => void mainnetGate.confirm()}
+              onCancel={mainnetGate.cancel}
+            />
+          )}
         </div>
       </div>
 
@@ -401,6 +412,9 @@ export default function Settings() {
           {state.accounts.map((acct: WalletAccount) => {
             const isActive = acct.id === state.activeAccountId;
             const badgeTone = accountAuthTone(acct);
+            // The address for the current network, matching the account
+            // switcher; `acct.btcAddress` may be the other network's.
+            const walletAddress = identityAddress(acct, state.network);
             // Only external (Xverse / UniSat) wallets get the disconnect
             // affordance: those are pure links to user-owned wallets we
             // never held keys for, so "disconnect" is a clean operation.
@@ -462,7 +476,7 @@ export default function Settings() {
                       </span>
                     </div>
                     <div className="mono" style={{ fontSize: 10, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {truncateAddress(acct.btcAddress, 10)}
+                      {walletAddress ? truncateAddress(walletAddress, 10) : "No address on this network"}
                     </div>
                   </div>
                   {isActive && (

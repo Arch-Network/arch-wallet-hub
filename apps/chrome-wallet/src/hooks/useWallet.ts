@@ -6,6 +6,7 @@ import type { AppState, WalletAccount, NetworkId, RecipientAsset, Contact } from
 import { DEFAULT_STATE } from "../state/types";
 import { OPEN_AS_KEY } from "../state/open-as-preference";
 import { openSigningSessionAfterUnlock } from "../session/unlock-signing-session";
+import { reportUserActive } from "../utils/user-activity";
 
 export interface WalletStateBundle {
   state: AppState;
@@ -108,6 +109,9 @@ export function useWallet() {
     },
     setAutoLockMinutes: async (minutes: number) => {
       await walletStore.setAutoLockMinutes(minutes);
+      // The background re-reads the setting when it reschedules, so
+      // the new delay applies now instead of at the next navigation.
+      reportUserActive();
       await refresh();
     },
     addRecentRecipient: async (entry: {
