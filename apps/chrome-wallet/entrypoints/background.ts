@@ -14,7 +14,6 @@ import { relinkedAddresses } from "../src/wallets/relink";
 import { DEFAULT_HUB_BASE_URL, DEFAULT_SITE_PERMISSIONS } from "../src/state/types";
 import { identityAddress } from "../src/state/account-addresses";
 import { parseU64DecimalString } from "../src/utils/u64-amount";
-import { signMessageRefusal } from "../src/utils/sign-message";
 import {
   applyDiagnosticsRuntime,
   GET_RECENT_LOGS_MESSAGE,
@@ -887,13 +886,6 @@ export default defineBackground(() => {
                 "SIGN_ARCH_MESSAGE_HASH requires payload.messageHashHex = 64 lowercase hex chars (32-byte hash)",
             };
           }
-        }
-        // SIGN_MESSAGE over a transaction hash would yield a valid Arch
-        // transaction signature behind a plain "Sign message" card.
-        // Refuse it here, before any popup opens.
-        if (msg.type === "SIGN_MESSAGE") {
-          const refusal = signMessageRefusal((msg as any).payload?.message);
-          if (refusal) return { id: msg.id, success: false, error: refusal };
         }
         if (msg.type === "SEND_TRANSFER" && parseU64DecimalString((msg as any).payload?.lamports) === null) {
           return {

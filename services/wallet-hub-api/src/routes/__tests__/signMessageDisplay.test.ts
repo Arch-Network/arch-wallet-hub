@@ -5,10 +5,8 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
- * An Arch transaction signature is BIP-322 over the 64 ASCII hex chars of the
- * transaction hash, by the same key arch.sign_message signs with. A message
- * that looks like a transaction hash must be refused, or a dapp could get a
- * transaction signed through the plain "Sign message" prompt.
+ * arch.sign_message stores a best-effort UTF-8 rendering of the message in
+ * `display`. Text Postgres jsonb can't hold (NUL) must not turn into a 500.
  */
 
 const getOrCreateUserByExternalId = vi.hoisted(() => vi.fn(async () => ({ id: "user-1" })));
@@ -79,29 +77,16 @@ afterEach(() => {
   insertSigningRequest.mockClear();
 });
 
-describe("POST /signing-requests arch.sign_message transaction-hash guard", () => {
-  it.each([
-    ["64 lowercase hex chars as ASCII", hex(TX_HASH)],
-    ["64 uppercase hex chars as ASCII", hex(TX_HASH.toUpperCase())],
-    ["0x-prefixed hex as ASCII", hex(`0x${TX_HASH}`)],
-    ["32 raw bytes", TX_HASH],
-  ])("400s %s before touching the DB", async (_label, messageHex) => {
-    const res = await signMessage(messageHex);
-    expect(res.statusCode).toBe(400);
-    expect(res.json().message).toMatch(/transaction hash/);
-    expect(getOrCreateUserByExternalId).not.toHaveBeenCalled();
-    expect(insertSigningRequest).not.toHaveBeenCalled();
-  });
-
-  it("still signs ordinary text", async () => {
+describe("POST /signing-requests arch.sign_message display text", () => {
+  it("signs ordinary text", async () => {
     const res = await signMessage(hex("Hello, Arch!"));
     expect(res.statusCode).toBe(200);
     expect(res.json().display.message).toEqual({ hex: hex("Hello, Arch!"), utf8: "Hello, Arch!", byteLength: 12 });
   });
 
-  it("still signs 63 and 65 hex chars", async () => {
-    expect((await signMessage(hex(TX_HASH.slice(0, 63)))).statusCode).toBe(200);
-    expect((await signMessage(hex(`${TX_HASH}a`))).statusCode).toBe(200);
+  it("signs messages shaped like a transaction hash", async () => {
+    expect((await signMessage(hex(TX_HASH))).statusCode).toBe(200);
+    expect((await signMessage(TX_HASH)).statusCode).toBe(200);
   });
 
   it("stores messages with control characters as non-text instead of 500ing", async () => {

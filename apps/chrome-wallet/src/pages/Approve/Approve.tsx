@@ -37,7 +37,7 @@ import {
   type TokenAmountDisplay,
 } from "../../utils/amount-display";
 import { lookupKnownToken, type KnownTokenMeta } from "../../utils/known-tokens";
-import { interpretMessage, signMessageRefusal, TRANSACTION_HASH_MESSAGE_ERROR } from "../../utils/sign-message";
+import { interpretMessage } from "../../utils/sign-message";
 import { closeThisExtensionWindow } from "../../utils/wallet-autoclose";
 import {
   parsePsbt,
@@ -202,7 +202,6 @@ function extractTxid(result: any, fallbackId: string): string {
 function MessageSummary({ payload, origin }: { payload: any; origin: string }) {
   const messageHex: string = payload?.message ?? "";
   const summary = useMemo(() => interpretMessage(messageHex, origin), [messageHex, origin]);
-  const refusal = useMemo(() => signMessageRefusal(messageHex), [messageHex]);
   const [showHex, setShowHex] = useState(false);
 
   return (
@@ -211,13 +210,6 @@ function MessageSummary({ payload, origin }: { payload: any; origin: string }) {
         <div className="input-label">Action</div>
         <div style={{ fontWeight: 600 }}>Sign Message</div>
       </div>
-
-      {refusal === TRANSACTION_HASH_MESSAGE_ERROR && (
-        <div className="approve-risk approve-risk-danger" style={{ marginBottom: 8 }}>
-          This message looks like a transaction hash. Signing it could
-          authorize a transaction, so the wallet won&apos;t sign it here.
-        </div>
-      )}
 
       {summary.kind === "binary" && (
         <>
@@ -1553,10 +1545,6 @@ export default function Approve() {
       if (request.type === "SIGN_MESSAGE") {
         const messageHex: string = request.payload?.message;
         if (!messageHex) throw new Error("SIGN_MESSAGE missing payload.message");
-        // Defense in depth: the background already refuses these before
-        // the popup opens.
-        const refusal = signMessageRefusal(messageHex);
-        if (refusal) throw new Error(refusal);
         const sr = await client.createSigningRequest({
           externalUserId,
           signer: isExternalAccount(selectedAccount)
@@ -1748,7 +1736,6 @@ export default function Approve() {
   const psbtSupport =
     selectedAccount && request.type === "SIGN_PSBT" ? supports(selectedAccount, "dapp.signPsbt") : null;
   const signerRefusal = psbtSupport && !psbtSupport.ok ? psbtSupport.reason : null;
-  const messageRefusal = request.type === "SIGN_MESSAGE" ? signMessageRefusal(request.payload?.message) : null;
   const risk =
     watchOnlyRisk ??
     (signerRefusal ? { level: "warn" as const, label: signerRefusal } : undefined) ??
@@ -1995,8 +1982,6 @@ export default function Approve() {
             // banner (rendered above) tells the user why.
             isWatchAccount(selectedAccount) ||
             !!signerRefusal ||
-            // SIGN_MESSAGE over something that looks like a transaction hash.
-            !!messageRefusal ||
             // Phishing: a `danger` verdict (blocklist hit or close
             // lookalike of a trusted host) hard-blocks Approve. The
             // risk banner above explains why; the user must navigate to

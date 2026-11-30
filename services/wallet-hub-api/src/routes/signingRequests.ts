@@ -6,7 +6,7 @@ import { getOrCreateUserByExternalId } from "../db/apps.js";
 import { insertSigningRequest, getSigningRequestForApp, markSigningRequestSubmitted, markSigningRequestSucceeded, markSigningRequestFailed } from "../db/signingRequests.js";
 import { auditEvent } from "../audit/audit.js";
 import { computeDisplayHash } from "../signingRequests/displayHash.js";
-import { decodeDisplayableUtf8, isTransactionHashLikeMessage, TRANSACTION_HASH_MESSAGE_ERROR } from "../signingRequests/messageGuards.js";
+import { decodeDisplayableUtf8 } from "../signingRequests/messageGuards.js";
 import { buildBip322ToSignPsbtBase64, computeBip322ToSignTaprootSighash, extractBip322TaprootSignature64 } from "../bitcoin/bip322.js";
 import { createArchRpcClient, submitArchTransaction, parsePubkey, getFinalizedBlockhash, waitForProcessedTransaction } from "../arch/arch.js";
 import { getTurnkeyResourceByIdForApp, updateTurnkeyResourceDefaultPublicKeyHexForApp } from "../db/queries.js";
@@ -542,14 +542,6 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
           parseU64Decimal(rawAmount, "amount");
         } catch (err: any) {
           return reply.badRequest(err.message);
-        }
-      }
-      // A sign_message over a transaction hash would be a valid Arch transaction
-      // signature, so refuse it before doing any work (see messageGuards.ts).
-      if (body.action.type === "arch.sign_message") {
-        const rawMessageHex = String(body.action.messageHex);
-        if (rawMessageHex.length % 2 === 0 && isTransactionHashLikeMessage(Buffer.from(rawMessageHex, "hex"))) {
-          return reply.badRequest(TRANSACTION_HASH_MESSAGE_ERROR);
         }
       }
       const user = await withDbTransaction(db, (client) =>

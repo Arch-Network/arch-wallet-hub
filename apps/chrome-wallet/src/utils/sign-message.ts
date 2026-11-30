@@ -92,54 +92,6 @@ function hexToBytes(hex: string): Uint8Array | null {
   return out;
 }
 
-const HEX64 = /^[0-9a-fA-F]{64}$/;
-const HEX64_0X = /^0[xX][0-9a-fA-F]{64}$/;
-
-/**
- * True when message bytes could stand in for an Arch transaction hash:
- * exactly 32 raw bytes, or 64 ASCII hex characters (any case, optional
- * `0x` prefix).
- *
- * An Arch transaction signature is BIP-322, by the account's Taproot key,
- * over `SanitizedMessageUtil.hash(message)` -- the 64-char lowercase hex
- * of the digest as ASCII bytes. SIGN_MESSAGE BIP-322-signs dapp bytes with
- * the same key and no domain separation, so signing such a "message"
- * would hand the dapp a valid transaction signature behind a harmless
- * looking text prompt. Transaction hashes must go through
- * SIGN_ARCH_MESSAGE_HASH, which warns the user it is blind-signing.
- *
- * Mirrors `isTransactionHashLikeMessage` in the Wallet Hub API.
- */
-export function isTransactionHashLikeMessage(bytes: Uint8Array): boolean {
-  if (bytes.length === 32) return true;
-  if (bytes.length !== 64 && bytes.length !== 66) return false;
-  let ascii = "";
-  for (const b of bytes) {
-    if (b > 0x7f) return false;
-    ascii += String.fromCharCode(b);
-  }
-  return bytes.length === 64 ? HEX64.test(ascii) : HEX64_0X.test(ascii);
-}
-
-export const TRANSACTION_HASH_MESSAGE_ERROR =
-  "signMessage refuses messages that look like a transaction hash " +
-  "(32 bytes, or 64 hex characters with an optional 0x prefix). " +
-  "Use signArchMessageHash to sign Arch transactions.";
-
-/**
- * Reason a SIGN_MESSAGE payload must be refused, or null when it may be
- * shown to the user. Payloads that aren't hex are left to the normal
- * flow (the Approve card shows them as binary and the Hub rejects them).
- */
-export function signMessageRefusal(messageHex: unknown): string | null {
-  if (typeof messageHex !== "string" || messageHex.length === 0) {
-    return "SIGN_MESSAGE requires payload.message = hex-encoded message bytes";
-  }
-  const bytes = hexToBytes(messageHex);
-  if (bytes && isTransactionHashLikeMessage(bytes)) return TRANSACTION_HASH_MESSAGE_ERROR;
-  return null;
-}
-
 function isPrintable(text: string): boolean {
   // Reject if any control chars except common whitespace; allow most
   // Unicode (so emoji-laden Sign-in-with messages display).
