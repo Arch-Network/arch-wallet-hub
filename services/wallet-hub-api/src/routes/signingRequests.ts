@@ -6,6 +6,7 @@ import { getOrCreateUserByExternalId } from "../db/apps.js";
 import { insertSigningRequest, getSigningRequestForApp, markSigningRequestSubmitted, markSigningRequestSucceeded, markSigningRequestFailed } from "../db/signingRequests.js";
 import { auditEvent } from "../audit/audit.js";
 import { computeDisplayHash } from "../signingRequests/displayHash.js";
+import { decodeDisplayableUtf8 } from "../signingRequests/messageGuards.js";
 import { buildBip322ToSignPsbtBase64, computeBip322ToSignTaprootSighash, extractBip322TaprootSignature64 } from "../bitcoin/bip322.js";
 import { createArchRpcClient, submitArchTransaction, parsePubkey, getFinalizedBlockhash, waitForProcessedTransaction } from "../arch/arch.js";
 import { getTurnkeyResourceByIdForApp, updateTurnkeyResourceDefaultPublicKeyHexForApp } from "../db/queries.js";
@@ -692,15 +693,10 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
           message: messageBytes
         });
 
-        // tryDecodeUtf8: best-effort human-readable message for display. If the payload is
-        // not valid UTF-8 we simply omit it; the hex remains the authoritative form.
-        let messageUtf8: string | null = null;
-        try {
-          const decoded = new TextDecoder("utf-8", { fatal: true }).decode(messageBytes);
-          messageUtf8 = decoded;
-        } catch {
-          messageUtf8 = null;
-        }
+        // Best-effort human-readable message for display. If the payload is not
+        // valid UTF-8, or holds control characters (NUL can't be stored in jsonb),
+        // we omit it; the hex remains the authoritative form.
+        const messageUtf8 = decodeDisplayableUtf8(messageBytes);
 
         const payloadToSign = {
           kind: "taproot_sighash_hex",
