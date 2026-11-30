@@ -476,19 +476,25 @@ export async function getIdempotencyRow(
   return res.rows[0] ?? null;
 }
 
+/**
+ * Insert a `pending` row, or return null when the (app, key, route) row
+ * already exists. A concurrent first use waits on the other transaction's
+ * insert and then gets null instead of a unique violation (23505).
+ */
 export async function insertIdempotencyRow(
   client: PoolClient,
   params: { appId: string; key: string; route: string; requestHash: string }
-): Promise<IdempotencyRow> {
+): Promise<IdempotencyRow | null> {
   const res = await client.query<IdempotencyRow>(
     `
       INSERT INTO idempotency_keys (app_id, idempotency_key, route, request_hash, status)
       VALUES ($1,$2,$3,$4,'pending')
+      ON CONFLICT (app_id, idempotency_key, route) DO NOTHING
       RETURNING id, app_id, idempotency_key, route, request_hash, status, response_json, error_json
     `,
     [params.appId, params.key, params.route, params.requestHash]
   );
-  return res.rows[0]!;
+  return res.rows[0] ?? null;
 }
 
 export async function markIdempotencySucceeded(

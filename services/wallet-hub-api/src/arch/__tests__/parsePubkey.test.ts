@@ -22,4 +22,20 @@ describe("parsePubkey", () => {
     expect(res.body).not.toContain("Non-base58");
     await app.close();
   });
+
+  it.each([1, 31, 33, 64])("rejects an address that decodes to %i bytes as a 400", async (len) => {
+    const address = bs58.encode(Buffer.alloc(len, 7));
+    expect(() => parsePubkey(address)).toThrow(/32 bytes/);
+
+    const app = Fastify();
+    app.get("/addr", async () => {
+      parsePubkey(address);
+      return { ok: true };
+    });
+    await app.ready();
+    const res = await app.inject({ method: "GET", url: "/addr" });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toBe("Invalid Arch address: must decode to 32 bytes");
+    await app.close();
+  });
 });

@@ -4,6 +4,7 @@ import { getEnv } from "./config/env.js";
 import { registerDb } from "./plugins/db.js";
 import { genRequestId, registerObservability } from "./plugins/observability.js";
 import { registerOpenApi } from "./plugins/openapi.js";
+import { hubErrorHandler } from "./plugins/errorHandler.js";
 import { registerTurnkey } from "./plugins/turnkey.js";
 import { registerIndexer } from "./plugins/indexer.js";
 import { registerAppAuth } from "./plugins/appAuth.js";
@@ -115,6 +116,10 @@ export async function createServer() {
   }
 
   await server.register(sensible);
+  // Set on the root before any route plugin registers, so every route
+  // inherits it: 5xx answers carry a fixed message and the request id,
+  // never the internal error text (plugins/errorHandler.ts).
+  server.setErrorHandler(hubErrorHandler);
   // Security headers run before everything so even error responses
   // carry them.
   await server.register(registerSecurityHeaders);
