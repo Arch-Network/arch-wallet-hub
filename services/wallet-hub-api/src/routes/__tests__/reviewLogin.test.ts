@@ -216,6 +216,26 @@ describe("app-store review login", () => {
     await app.close();
   });
 
+  it("leaves review login on the legacy routes and does not open an encrypted OTP", async () => {
+    const app = await buildServer();
+    const { challengeId, candidates } = (await init(app)).json();
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/recovery/email/v2/start",
+      payload: {
+        challengeId,
+        candidateToken: candidates[0].candidateToken,
+        email: REVIEW_EMAIL
+      }
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).not.toHaveProperty("credentialBundle");
+    expect(res.json()).not.toHaveProperty("otpEncryptionTargetBundle");
+    expect(mocks.turnkey.initOtpAuth).not.toHaveBeenCalled();
+    expect(mocks.turnkey.otpAuth).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it("start rejects a mismatched recovery email with 400", async () => {
     const app = await buildServer();
     const { challengeId, candidates } = (await init(app)).json();

@@ -7,12 +7,11 @@
  *     returns null).
  *   - Step 1: auto-send an OTP to the account's recoveryEmail. The
  *     user sees a "we sent a code to you@example.com" banner.
- *   - Step 2: user types the 6-digit code. On submit we generate an
- *     ephemeral P-256 keypair, ask the Hub to verify the OTP, and
- *     hand the resulting credentialBundle + ephemeral private key to
- *     `walletStore.openEmailSession(...)`, which internally runs the
- *     bootstrap-email flow (HPKE-decrypt -> STAMP_LOGIN -> drop
- *     recovery key).
+ *   - Step 2: user types the 6-digit code. The code is encrypted to
+ *     the IndexedDB session key (`encryptOtpCodeToBundle`) and sent
+ *     as `encryptedOtpBundle`. OTP_LOGIN_V2 registers that key;
+ *     `openEmailSession` adopts it. The plaintext code never leaves
+ *     this page, and nothing decrypts a credentialBundle.
  *
  * Why this lives in `src/session/` and not in a top-level page:
  *   - It's a *gate*, not a route. The same bootstrapper has to run
@@ -37,8 +36,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { WalletHubClient } from "@arch-network/wallet-hub-sdk";
 import type { RecoveryEmailCandidate } from "@arch-network/wallet-hub-sdk";
 import { useNavigate } from "react-router-dom";
+import { encryptOtpCodeToBundle } from "@turnkey/crypto";
 import { walletStore } from "../state/wallet-store";
-import { generateRecoveryKeypair } from "../crypto/turnkey-bundle";
+import { sessionManager } from "./SessionManager";
+import {
+  createEmailSessionKey,
+  installEmailSessionKey,
+  signOtpLoginWithKeyPair,
+} from "./bootstrap-email";
 import {
   DEFAULT_HUB_API_KEY,
   DEFAULT_HUB_BASE_URL,
@@ -124,6 +129,7 @@ export default function SessionBootstrapper({
   const [otp, setOtp] = useState("");
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [candidateToken, setCandidateToken] = useState<string | null>(null);
+  const [otpTargetBundle, setOtpTargetBundle] = useState<string | null>(null);
   const [emailMasked, setEmailMasked] = useState<string>("");
   const [confirmingForget, setConfirmingForget] = useState(false);
   const [forgetting, setForgetting] = useState(false);
@@ -235,13 +241,17 @@ export default function SessionBootstrapper({
               "Lock and use Recover via email if you want to restore one of them.",
           );
         }
-        const started = await client.startRecoveryEmailOtp({
+        const started = await client.startRecoveryEmailOtpV2({
           challengeId: res.challengeId,
           candidateToken: candidate.candidateToken,
           email: recoveryEmail,
         });
+        if (!started.otpEncryptionTargetBundle) {
+          throw new Error("The recovery server did not return an encryption target. Update the wallet and try again.");
+        }
         setChallengeId(res.challengeId);
         setCandidateToken(candidate.candidateToken);
+        setOtpTargetBundle(started.otpEncryptionTargetBundle);
         setEmailMasked(started.emailMasked || res.emailMasked);
         setStage("otp");
       } catch (e: any) {
@@ -262,7 +272,7 @@ export default function SessionBootstrapper({
   }, [stage, recoveryEmail, buildClient]);
 
   const verify = useCallback(async () => {
-    if (!challengeId || !candidateToken) return;
+    if (!challengeId || !candidateToken || !otpTargetBundle) return;
     setStage("verifying");
     setError(null);
     try {
@@ -271,20 +281,21 @@ export default function SessionBootstrapper({
         accountId: account.id,
         challengeId,
       });
-      const keypair = await withTimeout(
-        generateRecoveryKeypair(),
+      const code = otp.trim();
+      const { keyPair, publicKeyHex } = await withTimeout(
+        createEmailSessionKey(),
         10_000,
         "keygen-timeout",
       );
+      const encryptedOtpBundle = await encryptOtpCodeToBundle(code, otpTargetBundle, publicKeyHex);
 
-      // Phase 1: spend the OTP at the Hub. A stuck Hub/Turnkey
+      // The Hub sees the encrypted bundle, never the code. A stuck
       // upstream must not trap the user on "Verifying..." forever.
       const verifyRes = await withTimeout(
-        client.verifyRecoveryEmail({
+        client.verifyRecoveryEmailV2({
           challengeId,
           candidateToken,
-          code: otp.trim(),
-          ephemeralPublicKey: keypair.publicKeyUncompressedHex,
+          encryptedOtpBundle,
         }),
         30_000,
         "verify-timeout",
@@ -293,26 +304,35 @@ export default function SessionBootstrapper({
         accountId: account.id,
         organizationMatches: verifyRes.organizationId === account.organizationId,
       });
-      // Guard against the (rare) case where multiple sub-orgs share
-      // the email and the Hub picked one that isn't the wallet we're
-      // unlocking. STAMP_LOGIN would silently fail otherwise.
       if (verifyRes.organizationId !== account.organizationId) {
         throw new Error(
           "Verification returned a different wallet than the one " +
             "currently active. Please lock and use Recover via email.",
         );
       }
-      // Phase 2: decrypt the credential bundle locally and run
-      // Turnkey STAMP_LOGIN to register the IndexedDB session key.
-      // This is where a hung Turnkey browser SDK call would otherwise
-      // leave the button on "Verifying..." with no visible network
-      // request to the Hub.
-      log.info("email-session.bootstrap.start", { accountId: account.id });
+      const clientSignature = await signOtpLoginWithKeyPair({
+        keyPair,
+        verificationToken: verifyRes.verificationToken,
+        sessionPublicKey: publicKeyHex,
+      });
+      const ttl = await walletStore.emailSessionTtlSeconds();
       await withTimeout(
-        walletStore.openEmailSession({
-          credentialBundle: verifyRes.credentialBundle,
-          ephemeralPrivateKeyHex: keypair.privateKeyHex,
+        client.openRecoveryEmailSessionV2({
+          challengeId,
+          candidateToken,
+          verificationToken: verifyRes.verificationToken,
+          publicKey: publicKeyHex,
+          clientSignature,
+          expirationSeconds: ttl,
         }),
+        30_000,
+        "verify-timeout",
+      );
+      log.info("email-session.bootstrap.start", { accountId: account.id });
+      await sessionManager.releaseForKeyRotation();
+      const stamper = await installEmailSessionKey(keyPair);
+      await withTimeout(
+        walletStore.openEmailSession({ stamper }),
         30_000,
         "bootstrap-timeout",
       );
@@ -338,7 +358,7 @@ export default function SessionBootstrapper({
       );
       setStage(isBootstrapTimeout ? "error" : "otp");
     }
-  }, [challengeId, candidateToken, otp, account.organizationId, buildClient, onReady]);
+  }, [challengeId, candidateToken, otp, otpTargetBundle, account.id, account.organizationId, buildClient, onReady]);
 
   // Tick the resend cooldown down to zero.
   useEffect(() => {
@@ -373,7 +393,7 @@ export default function SessionBootstrapper({
     try {
       const client = await buildClient();
       const started = await withTimeout(
-        client.startRecoveryEmailOtp({
+        client.startRecoveryEmailOtpV2({
           challengeId,
           candidateToken,
           email: recoveryEmail,
@@ -381,6 +401,9 @@ export default function SessionBootstrapper({
         20_000,
         "resend-timeout",
       );
+      if (started.otpEncryptionTargetBundle) {
+        setOtpTargetBundle(started.otpEncryptionTargetBundle);
+      }
       setEmailMasked(started.emailMasked || emailMasked);
       setOtp("");
       setResendCooldown(30);

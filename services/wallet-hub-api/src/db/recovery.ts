@@ -22,8 +22,15 @@ export interface RecoveryCandidate {
   /** Sub-org root user id; recovered API key targets this user in
    *  CREATE_AUTHENTICATORS. */
   rootUserId: string | null;
-  /** Turnkey OTP id returned by INIT_OTP_AUTH; populated after wallet selection. */
+  /** Turnkey OTP id; populated after wallet selection. */
   otpId: string | null;
+  /**
+   * Which Turnkey OTP family minted `otpId`. Absent on rows written
+   * before the encrypted flow. `legacy_auth` is INIT_OTP_AUTH and must
+   * be finished with OTP_AUTH. `encrypted_v3` is INIT_OTP_V3 and must
+   * be finished with VERIFY_OTP_V2 + OTP_LOGIN_V2. Never mix them.
+   */
+  otpFlow?: "legacy_auth" | "encrypted_v3";
   /** Number of OTP emails started for this candidate within the challenge. */
   otpStartCount?: number;
   /** ISO timestamp for the latest OTP start; used only for diagnostics. */

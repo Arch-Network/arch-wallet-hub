@@ -288,6 +288,63 @@ export type StartRecoveryEmailOtpResponse = {
   expiresAt: string;
 };
 
+/**
+ * Encrypted replacement for {@link StartRecoveryEmailOtpResponse}.
+ * The client encrypts the code to `otpEncryptionTargetBundle` and
+ * never sends the plaintext code.
+ */
+export type StartRecoveryEmailOtpV2Response = StartRecoveryEmailOtpResponse & {
+  otpEncryptionTargetBundle: string;
+};
+
+export type VerifyRecoveryEmailV2Request = {
+  challengeId: string;
+  candidateToken: string;
+  /** `encryptOtpCodeToBundle` output. Not the email code. */
+  encryptedOtpBundle: string;
+  externalUserId?: string;
+};
+
+export type RecoveryEmailClientSignature = {
+  scheme: "CLIENT_SIGNATURE_SCHEME_API_P256";
+  publicKey: string;
+  message: string;
+  signature: string;
+};
+
+/** Wallet fields shared by the encrypted verify and session responses. */
+export type RecoveryEmailWalletV2 = {
+  organizationId: string;
+  rootUserId: string | null;
+  walletId: string | null;
+  resourceId: string;
+  defaultAddress: string | null;
+  defaultPublicKeyHex: string | null;
+  externalUserId: string | null;
+  authMethod: "passkey" | "email";
+};
+
+export type VerifyRecoveryEmailV2Response = RecoveryEmailWalletV2 & {
+  /** Bound to the public key inside `encryptedOtpBundle`. Sign it for /v2/session. */
+  verificationToken: string;
+};
+
+export type OpenRecoveryEmailSessionV2Request = {
+  challengeId: string;
+  candidateToken: string;
+  verificationToken: string;
+  /** Compressed P-256 public key registered as the session key. */
+  publicKey: string;
+  clientSignature: RecoveryEmailClientSignature;
+  expirationSeconds?: number;
+};
+
+export type OpenRecoveryEmailSessionV2Response = RecoveryEmailWalletV2 & {
+  /** Turnkey session JWT. There is no credentialBundle to decrypt. */
+  session: string;
+  expiresInSeconds: number;
+};
+
 export type VerifyRecoveryEmailRequest = {
   challengeId: string;
   /** Token from the candidate the user picked at init. */

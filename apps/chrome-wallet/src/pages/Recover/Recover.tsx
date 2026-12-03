@@ -22,11 +22,11 @@
  *
  *   email -> otp -> (account-pick if >1 candidate) -> password ->
  *     [authMethod === "passkey":
- *        decrypt bundle -> WebAuthn create -> CREATE_AUTHENTICATORS
- *        stamped with recovered API key -> store the wallet
+ *        WebAuthn create -> CREATE_AUTHENTICATORS_V2 stamped with
+ *        the OTP_LOGIN_V2 session key -> store the wallet
  *      authMethod === "email":
- *        store the wallet -> openEmailSession with the same
- *        bundle (saves a redundant OTP cycle on first unlock)]
+ *        store the wallet -> openEmailSession with the IndexedDB
+ *        key OTP_LOGIN_V2 already registered]
  *     -> done
  *
  * Storing the wallet depends on the keystore on this device:
@@ -42,15 +42,15 @@
  *
  * Security notes:
  *
- *   - The recovered API key never crosses the wire in plaintext; the
- *     Hub returns an HPKE-encrypted credentialBundle that we decrypt
- *     locally using the private half of the ephemeral keypair we
- *     generated at the start of the verify call.
+ *   - The email code never crosses the wire in plaintext. The client
+ *     encrypts it to the INIT_OTP_V3 target, and OTP_LOGIN_V2 returns
+ *     a session bound to a key this page generated. Passkey enrollment
+ *     stamps CREATE_AUTHENTICATORS_V2 with that key.
  *
  *   - Without an unlocked keystore we require a fresh password and
  *     walletStore.completeOnboarding seals a new keystore, replacing
  *     a locked one. The password is never written
- *     to the recovery checkpoint. The verified bundle is, so a window
+ *     to the recovery checkpoint. The session key is, so a window
  *     that still closes while the user copies a password reopens on
  *     this step instead of asking for a code Turnkey already spent.
  *
@@ -70,15 +70,21 @@ import {
   WalletHubError,
   type RecoveryEmailCandidate,
 } from "@arch-network/wallet-hub-sdk";
+import { encryptOtpCodeToBundle } from "@turnkey/crypto";
 import { TurnkeyClient } from "@turnkey/http";
 import { ApiKeyStamper } from "@turnkey/api-key-stamper";
 import { walletStore } from "../../state/wallet-store";
 import { keystore, scorePasswordStrength } from "../../crypto/keystore";
 import { deriveArchAccountAddress } from "../../utils/sdk";
+import { generateRecoveryKeypair } from "../../crypto/turnkey-bundle";
+import { sessionManager } from "../../session/SessionManager";
 import {
-  decryptRecoveryBundle,
-  generateRecoveryKeypair,
-} from "../../crypto/turnkey-bundle";
+  createEmailSessionKey,
+  installEmailSessionKey,
+  loadEmailSessionKey,
+  signOtpLoginWithApiKey,
+  signOtpLoginWithKeyPair,
+} from "../../session/bootstrap-email";
 import {
   clearRecoverySession,
   isSpentRecoveryChallenge,
@@ -263,15 +269,14 @@ export default function Recover({ onRecovered }: RecoverProps) {
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<RecoveryEmailCandidate[]>([]);
   const [pickedToken, setPickedToken] = useState<string | null>(null);
-  // Ephemeral P-256 key the Hub-returned credentialBundle is encrypted
-  // to. After verify it is also in the session checkpoint so this
-  // screen can reopen; cleared when recovery finishes or the user backs out.
-  const [ephemeralPrivateKeyHex, setEphemeralPrivateKeyHex] = useState<
-    string | null
-  >(null);
+  // INIT_OTP_V3 target for the code the user is about to type. A
+  // resend replaces it; the previous target cannot encrypt the new code.
+  const [otpTargetBundle, setOtpTargetBundle] = useState<string | null>(null);
   const [verifyResult, setVerifyResult] = useState<
     | {
-        credentialBundle: string;
+        session: string;
+        sessionPublicKeyHex: string;
+        sessionPrivateKeyHex: string | null;
         organizationId: string;
         rootUserId: string | null;
         walletId: string | null;
@@ -382,11 +387,15 @@ export default function Recover({ onRecovered }: RecoverProps) {
       if (checkpoint.candidates?.length) setCandidates(checkpoint.candidates);
       if (checkpoint.emailMasked) setEmailMasked(checkpoint.emailMasked);
       if (checkpoint.pickedToken) setPickedToken(checkpoint.pickedToken);
+      if (checkpoint.otpEncryptionTargetBundle) {
+        setOtpTargetBundle(checkpoint.otpEncryptionTargetBundle);
+      }
       if (checkpoint.step === "password" && checkpoint.verified) {
         const verified = checkpoint.verified;
-        setEphemeralPrivateKeyHex(verified.ephemeralPrivateKeyHex);
         setVerifyResult({
-          credentialBundle: verified.credentialBundle,
+          session: verified.session,
+          sessionPublicKeyHex: verified.sessionPublicKeyHex,
+          sessionPrivateKeyHex: verified.sessionPrivateKeyHex,
           organizationId: verified.organizationId,
           rootUserId: verified.rootUserId,
           walletId: verified.walletId,
@@ -415,7 +424,7 @@ export default function Recover({ onRecovered }: RecoverProps) {
   // saveRecoverySession so a slow OTP save cannot clobber this.
   useEffect(() => {
     if (step === "password") {
-      if (!verifyResult || !ephemeralPrivateKeyHex) return;
+      if (!verifyResult) return;
       void saveRecoverySession({
         step,
         email,
@@ -425,8 +434,11 @@ export default function Recover({ onRecovered }: RecoverProps) {
         pickedToken,
         pinnedExternalUserId,
         pinnedResourceId,
+        otpEncryptionTargetBundle: otpTargetBundle,
         verified: {
-          credentialBundle: verifyResult.credentialBundle,
+          session: verifyResult.session,
+          sessionPublicKeyHex: verifyResult.sessionPublicKeyHex,
+          sessionPrivateKeyHex: verifyResult.sessionPrivateKeyHex,
           organizationId: verifyResult.organizationId,
           rootUserId: verifyResult.rootUserId,
           walletId: verifyResult.walletId,
@@ -435,7 +447,6 @@ export default function Recover({ onRecovered }: RecoverProps) {
           defaultPublicKeyHex: verifyResult.defaultPublicKeyHex,
           externalUserId: verifyResult.externalUserId,
           authMethod: verifyResult.authMethod,
-          ephemeralPrivateKeyHex,
         },
       });
       return;
@@ -452,8 +463,9 @@ export default function Recover({ onRecovered }: RecoverProps) {
       pickedToken,
       pinnedExternalUserId,
       pinnedResourceId,
+      otpEncryptionTargetBundle: otpTargetBundle,
     });
-  }, [step, email, challengeId, candidates, emailMasked, pickedToken, pinnedExternalUserId, pinnedResourceId, verifyResult, ephemeralPrivateKeyHex]);
+  }, [step, email, challengeId, candidates, emailMasked, pickedToken, pinnedExternalUserId, pinnedResourceId, otpTargetBundle, verifyResult]);
 
   const buildClient = useCallback(async () => {
     const state = await walletStore.getState().catch(() => null);
@@ -476,7 +488,7 @@ export default function Recover({ onRecovered }: RecoverProps) {
     setPickedToken(null);
     setOtp("");
     setVerifyResult(null);
-    setEphemeralPrivateKeyHex(null);
+    setOtpTargetBundle(null);
     setEmailMasked("");
     setStep("email");
     setError(
@@ -492,11 +504,15 @@ export default function Recover({ onRecovered }: RecoverProps) {
     setError(null);
     try {
       const client = await buildClient();
-      const res = await client.startRecoveryEmailOtp({
+      const res = await client.startRecoveryEmailOtpV2({
         challengeId: selectedChallengeId,
         candidateToken,
         email: email.trim(),
       });
+      if (!res.otpEncryptionTargetBundle) {
+        throw new Error("The recovery server did not return an encryption target. Update the wallet and try again.");
+      }
+      setOtpTargetBundle(res.otpEncryptionTargetBundle);
       if (res.emailMasked) setEmailMasked(res.emailMasked);
       setChallengeId(selectedChallengeId);
       setPickedToken(candidateToken);
@@ -531,11 +547,12 @@ export default function Recover({ onRecovered }: RecoverProps) {
     setError(null);
     try {
       const client = await buildClient();
-      const res = await client.startRecoveryEmailOtp({
+      const res = await client.startRecoveryEmailOtpV2({
         challengeId,
         candidateToken: pickedToken,
         email: email.trim(),
       });
+      if (res.otpEncryptionTargetBundle) setOtpTargetBundle(res.otpEncryptionTargetBundle);
       if (res.emailMasked) setEmailMasked(res.emailMasked);
       setOtp("");
       setResendCooldown(30);
@@ -617,41 +634,92 @@ export default function Recover({ onRecovered }: RecoverProps) {
         return;
       }
     }
+    if (!otpTargetBundle) {
+      setError("That code can't be checked anymore. Request a new one.");
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
       const client = await buildClient();
-      const keypair = await generateRecoveryKeypair();
-      // The Hub checks this before spending the code, so a wallet that
-      // can't join the unlocked keystore is refused while the code is
-      // still good.
+      const code = otp.trim();
+      const picked = candidates.find((c) => c.candidateToken === token);
+      const authMethod = picked?.authMethod === "email" ? "email" : "passkey";
+      // The Hub checks externalUserId before spending the code, so a
+      // wallet that can't join the unlocked keystore is refused while
+      // the code is still good.
       const boundExternalUserId =
         pinnedExternalUserId ??
         (await hubUserToKeep(keystoreMode ?? (await readKeystoreMode())));
-      const res = await client.verifyRecoveryEmail({
+      const externalUser = boundExternalUserId ? { externalUserId: boundExternalUserId } : {};
+      let publicKeyHex: string;
+      let sessionPrivateKeyHex: string | null;
+      let encryptedOtpBundle: string;
+      let emailKeyPair: CryptoKeyPair | null = null;
+      let sign: (verificationToken: string) => Promise<Awaited<ReturnType<typeof signOtpLoginWithApiKey>>>;
+      let expirationSeconds: number;
+      if (authMethod === "email") {
+        const minted = await createEmailSessionKey();
+        emailKeyPair = minted.keyPair;
+        publicKeyHex = minted.publicKeyHex;
+        sessionPrivateKeyHex = null;
+        encryptedOtpBundle = await encryptOtpCodeToBundle(code, otpTargetBundle, publicKeyHex);
+        expirationSeconds = 3600;
+        sign = (verificationToken) =>
+          signOtpLoginWithKeyPair({
+            keyPair: minted.keyPair,
+            verificationToken,
+            sessionPublicKey: publicKeyHex,
+          });
+      } else {
+        const keypair = await generateRecoveryKeypair();
+        publicKeyHex = keypair.publicKeyHex;
+        sessionPrivateKeyHex = keypair.privateKeyHex;
+        encryptedOtpBundle = await encryptOtpCodeToBundle(code, otpTargetBundle, publicKeyHex);
+        expirationSeconds = 900;
+        sign = (verificationToken) =>
+          signOtpLoginWithApiKey({
+            privateKeyHex: keypair.privateKeyHex,
+            publicKeyHex,
+            verificationToken,
+          });
+      }
+      const res = await client.verifyRecoveryEmailV2({
         challengeId,
         candidateToken: token,
-        code: otp.trim(),
-        ephemeralPublicKey: keypair.publicKeyUncompressedHex,
-        ...(boundExternalUserId
-          ? { externalUserId: boundExternalUserId }
-          : {}),
+        encryptedOtpBundle,
+        ...externalUser,
       });
+      if (res.authMethod !== authMethod) {
+        throw new Error("This wallet's sign-in method changed. Request a new code.");
+      }
+      const clientSignature = await sign(res.verificationToken);
+      const opened = await client.openRecoveryEmailSessionV2({
+        challengeId,
+        candidateToken: token,
+        verificationToken: res.verificationToken,
+        publicKey: publicKeyHex,
+        clientSignature,
+        expirationSeconds,
+      });
+      if (emailKeyPair) {
+        // Only now replace the device's signing key. A rejected code
+        // left the previous IndexedDB key alone.
+        await sessionManager.releaseForKeyRotation();
+        await installEmailSessionKey(emailKeyPair);
+      }
       const verified = {
-        credentialBundle: res.credentialBundle,
-        organizationId: res.organizationId,
-        rootUserId: res.rootUserId,
-        walletId: res.walletId,
-        resourceId:
-          (res as { resourceId?: string | null }).resourceId ?? null,
-        defaultAddress: res.defaultAddress,
-        defaultPublicKeyHex: res.defaultPublicKeyHex,
-        externalUserId: res.externalUserId,
-        // Default to "passkey" for back-compat with Hubs predating
-        // migration 011 that don't yet emit the field.
-        authMethod: ((res as any).authMethod === "email" ? "email" : "passkey") as
-          | "email"
-          | "passkey",
+        session: opened.session,
+        sessionPublicKeyHex: publicKeyHex,
+        sessionPrivateKeyHex,
+        organizationId: opened.organizationId,
+        rootUserId: opened.rootUserId,
+        walletId: opened.walletId,
+        resourceId: opened.resourceId ?? null,
+        defaultAddress: opened.defaultAddress,
+        defaultPublicKeyHex: opened.defaultPublicKeyHex,
+        externalUserId: opened.externalUserId,
+        authMethod: opened.authMethod,
       };
       // Write the checkpoint before showing the password step. If the
       // window still closes, the OTP effect must not be the last thing stored.
@@ -664,12 +732,9 @@ export default function Recover({ onRecovered }: RecoverProps) {
         pickedToken: token,
         pinnedExternalUserId,
         pinnedResourceId,
-        verified: {
-          ...verified,
-          ephemeralPrivateKeyHex: keypair.privateKeyHex,
-        },
+        otpEncryptionTargetBundle: otpTargetBundle,
+        verified,
       });
-      setEphemeralPrivateKeyHex(keypair.privateKeyHex);
       setVerifyResult(verified);
       setStep("password");
     } catch (e: any) {
@@ -685,10 +750,10 @@ export default function Recover({ onRecovered }: RecoverProps) {
     } finally {
       setLoading(false);
     }
-  }, [challengeId, otp, pickedToken, candidates, pinnedExternalUserId, pinnedResourceId, email, emailMasked, buildClient, abandonSpentChallenge, keystoreMode]);
+  }, [challengeId, otp, otpTargetBundle, pickedToken, candidates, pinnedExternalUserId, pinnedResourceId, email, emailMasked, buildClient, abandonSpentChallenge, keystoreMode]);
 
   const completeRecovery = useCallback(async () => {
-    if (!verifyResult || !ephemeralPrivateKeyHex || unlocking) return;
+    if (!verifyResult || unlocking) return;
     // Re-read: the wallet may have auto-locked (or been unlocked
     // elsewhere) since this screen decided what to show.
     const mode = await readKeystoreMode().catch(() => "locked" as const);
@@ -714,7 +779,9 @@ export default function Recover({ onRecovered }: RecoverProps) {
     }
     setLoading(true);
     setError(null);
-    setStatusMessage("Decrypting recovery key...");
+    setStatusMessage(
+      verifyResult.authMethod === "passkey" ? "Preparing your passkey..." : "Saving wallet on this device...",
+    );
     try {
       const keepHubUser = await hubUserToKeep(mode);
       if (
@@ -756,19 +823,13 @@ export default function Recover({ onRecovered }: RecoverProps) {
 
       if (verifyResult.authMethod === "passkey") {
         // Passkey wallets: mint a fresh WebAuthn credential on this
-        // device and attach it to the sub-org's root user via the
-        // recovered API key. After this the user controls a brand-
-        // new authenticator without losing the old one's history.
-        if (!verifyResult.rootUserId) {
+        // device and attach it to the sub-org's root user. The stamp
+        // is the OTP_LOGIN_V2 session key, not a decrypted bundle.
+        if (!verifyResult.rootUserId || !verifyResult.sessionPrivateKeyHex) {
           throw new Error("Recovery target missing root user id; please retry.");
         }
         const client = await buildClient();
         const config = await client.getTurnkeyConfig();
-
-        const recovered = decryptRecoveryBundle({
-          credentialBundle: verifyResult.credentialBundle,
-          ephemeralPrivateKeyHex,
-        });
 
         setStatusMessage("Follow the passkey prompt.");
         const passkey = await withTimeout(
@@ -784,8 +845,8 @@ export default function Recover({ onRecovered }: RecoverProps) {
 
         setStatusMessage("Registering new passkey with Turnkey...");
         const stamper = new ApiKeyStamper({
-          apiPublicKey: recovered.publicKeyHex,
-          apiPrivateKey: recovered.privateKeyHex,
+          apiPublicKey: verifyResult.sessionPublicKeyHex,
+          apiPrivateKey: verifyResult.sessionPrivateKeyHex,
         });
         const tkHttp = new TurnkeyClient(
           { baseUrl: config.apiBaseUrl },
@@ -824,11 +885,9 @@ export default function Recover({ onRecovered }: RecoverProps) {
 
       // Common tail: store the account (into the unlocked keystore,
       // or a new one), rebind installId. For passkey wallets the next
-      // unlock will open a
-      // session via WebAuthn; for email wallets we *also* immediately
-      // burn the just-verified bundle to open the first IndexedDB
-      // session, sparing the user a redundant OTP prompt seconds
-      // after they typed one.
+      // unlock will open a session via WebAuthn; for email wallets the
+      // IndexedDB key is already registered, so adopt it and spare the
+      // user another code.
       setStatusMessage("Saving wallet on this device...");
       // Last check before writing: the keystore may have been unlocked
       // or locked during the passkey ceremony. Never replace a keystore
@@ -859,10 +918,8 @@ export default function Recover({ onRecovered }: RecoverProps) {
 
       if (verifyResult.authMethod === "email") {
         try {
-          await walletStore.openEmailSession({
-            credentialBundle: verifyResult.credentialBundle,
-            ephemeralPrivateKeyHex,
-          });
+          const stamper = await loadEmailSessionKey(verifyResult.sessionPublicKeyHex);
+          await walletStore.openEmailSession({ stamper });
         } catch (e) {
           // Non-fatal: the session bootstrapper will pick this up
           // on the next route render and re-init OTP.
@@ -885,7 +942,6 @@ export default function Recover({ onRecovered }: RecoverProps) {
     }
   }, [
     verifyResult,
-    ephemeralPrivateKeyHex,
     password,
     confirm,
     email,

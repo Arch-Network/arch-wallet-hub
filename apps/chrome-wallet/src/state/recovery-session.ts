@@ -11,23 +11,24 @@
  *     restore the code form (or the picker) and the same challenge.
  *
  *   - Password. Verify has already consumed the one-time code and
- *     Turnkey will not accept it again. The encrypted credential
- *     bundle and the ephemeral key that decrypts it have to be here,
+ *     Turnkey will not accept it again. The OTP_LOGIN_V2 session and
+ *     the key that stamps the replacement passkey have to be here,
  *     or the next open sends the user back to a dead code and the
  *     Hub answers 410. The password they are copying is never written
  *     here; they paste it again. See the onboarding handoff for the
  *     same rule about the keystore password.
  *
- * The bundle and ephemeral key are a short-lived decrypt pair, not
- * the keystore password. They live only in `chrome.storage.session`
+ * The session private key is a short-lived login key, not the
+ * keystore password. It lives only in `chrome.storage.session`
  * (memory, cleared when the browser quits), only until recovery
  * finishes, the user backs out, or the TTL below. We do not fall
- * back to `chrome.storage.local` — that would put the pair on disk.
+ * back to `chrome.storage.local` — that would put the key on disk.
+ * Email recovery leaves the private key in IndexedDB instead and
+ * stores only its public half here.
  *
  * The Hub challenge expires after 10 minutes (CHALLENGE_TTL_MS in
- * recovery.ts). The recovered API key lives longer, but a password
- * step nobody came back to within 10 minutes starts over cleanly
- * instead of decrypting a bundle the user has walked away from.
+ * recovery.ts). A password step nobody came back to within 10
+ * minutes starts over cleanly.
  *
  * Saves and clears share one queue. A slow OTP write must not land
  * after the password write and resurrect a consumed challenge.
@@ -41,11 +42,18 @@ const TTL_MS = 10 * 60 * 1000;
 export type RecoveryStep = "email" | "otp" | "pick" | "password" | "done";
 
 /**
- * What verify already returned, plus the key that can decrypt it.
- * Present only while `step` is `"password"`.
+ * What encrypted verify + OTP_LOGIN_V2 already returned. Present only
+ * while `step` is `"password"`. There is no credentialBundle.
  */
 export interface RecoveryVerifiedMaterial {
-  credentialBundle: string;
+  session: string;
+  /** Public key OTP_LOGIN_V2 registered. */
+  sessionPublicKeyHex: string;
+  /**
+   * Extractable private half, passkey recovery only. Email recovery
+   * keeps this null and reloads the IndexedDB key by public key.
+   */
+  sessionPrivateKeyHex: string | null;
   organizationId: string;
   rootUserId: string | null;
   walletId: string | null;
@@ -55,7 +63,6 @@ export interface RecoveryVerifiedMaterial {
   defaultPublicKeyHex: string | null;
   externalUserId: string | null;
   authMethod: "passkey" | "email";
-  ephemeralPrivateKeyHex: string;
 }
 
 export interface RecoverySessionCheckpoint {
@@ -67,6 +74,8 @@ export interface RecoverySessionCheckpoint {
   pickedToken: string | null;
   pinnedExternalUserId: string | null;
   pinnedResourceId: string | null;
+  /** INIT_OTP_V3 target. Present on the OTP and pick steps so a reload can encrypt the code. */
+  otpEncryptionTargetBundle?: string | null;
   verified?: RecoveryVerifiedMaterial;
   /** Internal -- set on every save; used for TTL enforcement on load. */
   savedAt: number;
@@ -99,14 +108,16 @@ function nullableString(value: unknown): string | null {
 function readVerified(value: unknown): RecoveryVerifiedMaterial | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Record<string, unknown>;
-  if (typeof v.credentialBundle !== "string" || v.credentialBundle.length === 0) return null;
+  if (typeof v.session !== "string" || v.session.length === 0) return null;
+  if (typeof v.sessionPublicKeyHex !== "string" || v.sessionPublicKeyHex.length === 0) return null;
   if (typeof v.organizationId !== "string" || v.organizationId.length === 0) return null;
-  if (typeof v.ephemeralPrivateKeyHex !== "string" || v.ephemeralPrivateKeyHex.length === 0) {
-    return null;
-  }
   if (v.authMethod !== "passkey" && v.authMethod !== "email") return null;
+  const sessionPrivateKeyHex = nullableString(v.sessionPrivateKeyHex);
+  if (v.authMethod === "passkey" && !sessionPrivateKeyHex) return null;
   return {
-    credentialBundle: v.credentialBundle,
+    session: v.session,
+    sessionPublicKeyHex: v.sessionPublicKeyHex,
+    sessionPrivateKeyHex,
     organizationId: v.organizationId,
     rootUserId: nullableString(v.rootUserId),
     walletId: nullableString(v.walletId),
@@ -115,7 +126,6 @@ function readVerified(value: unknown): RecoveryVerifiedMaterial | null {
     defaultPublicKeyHex: nullableString(v.defaultPublicKeyHex),
     externalUserId: nullableString(v.externalUserId),
     authMethod: v.authMethod,
-    ephemeralPrivateKeyHex: v.ephemeralPrivateKeyHex,
   };
 }
 

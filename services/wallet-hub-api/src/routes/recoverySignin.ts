@@ -141,8 +141,12 @@ export type SigninOptions = {
   otpEmail: () => Record<string, unknown> | undefined;
 };
 
-/** INIT_OTP_V3 takes the app name and sender fields beside, not inside, emailCustomization. */
-function initOtpEmailParams(settings: Record<string, unknown> | undefined) {
+/**
+ * INIT_OTP_V3 takes `appName` and the sender fields beside
+ * `emailCustomization`, not inside it. `appName` defaults to
+ * "Arch Wallet" when the Hub has no TURNKEY_OTP_EMAIL_APP_NAME.
+ */
+export function initOtpEmailParams(settings: Record<string, unknown> | undefined) {
   const { appName, sendFromEmailName, sendFromEmailAddress, replyToEmailAddress, ...emailCustomization } =
     settings ?? {};
   return {
@@ -167,7 +171,7 @@ type OtpVerification = {
  * verify only parses a token Turnkey just returned, and session compares
  * these claims with the challenge before Turnkey checks the signature.
  */
-function readVerification(verificationToken: string): OtpVerification {
+export function readOtpVerification(verificationToken: string): OtpVerification {
   let claims: Record<string, unknown>;
   try {
     const payload = verificationToken.split(".")[1] ?? "";
@@ -505,7 +509,7 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
         return reply.unauthorized("Invalid or expired code");
       }
 
-      const verification = readVerification(verificationToken);
+      const verification = readOtpVerification(verificationToken);
       const email = verification.contact;
       if (hashEmailForRateLimit(email) !== challenge.email_hash) {
         throw new Error("Turnkey verified a different email than this challenge was sent to");
@@ -682,7 +686,7 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
       }
       let presented: OtpVerification;
       try {
-        presented = readVerification(body.verificationToken);
+        presented = readOtpVerification(body.verificationToken);
       } catch {
         return reply.unauthorized("Invalid verification");
       }

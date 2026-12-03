@@ -32,9 +32,12 @@ export function isTerminalActivityStatus(
 }
 
 /**
- * INIT_OTP_AUTH v1 returns `initOtpAuthResult`; v2/v3 return
+ * Legacy INIT_OTP_AUTH v1 returns `initOtpAuthResult`; v2/v3 return
  * `initOtpAuthResultV2`. Accept both so a silent SDK/activity bump
  * does not look like a missing otpId after a successful send.
+ *
+ * INIT_OTP_V3 (the encrypted flow) returns `initOtpResultV2`. That id
+ * is not an OTP_AUTH id, so this parser ignores it on purpose.
  */
 export function extractOtpId(
   activity: TurnkeyActivityLike | null | undefined

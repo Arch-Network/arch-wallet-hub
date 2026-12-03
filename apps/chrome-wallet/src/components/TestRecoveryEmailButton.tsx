@@ -9,7 +9,7 @@
  *
  *   1. The recovery email on file is a valid mailbox.
  *   2. The Hub's `findUsersByRecoveryEmail` knows about this user.
- *   3. Turnkey's `initOtpAuth` can address each candidate sub-org.
+ *   3. Turnkey's `INIT_OTP_V3` can address each candidate sub-org.
  *
  * Any of those can silently rot (mailbox change, db divergence,
  * stale rootUserId, suspended sub-org) and the user will only find
@@ -77,7 +77,7 @@ export default function TestRecoveryEmailButton({ email, resourceId }: Props) {
         });
         return;
       }
-      const started = await client.startRecoveryEmailOtp({
+      const started = await client.startRecoveryEmailOtpV2({
         challengeId: res.challengeId,
         candidateToken: candidate.candidateToken,
         email,
