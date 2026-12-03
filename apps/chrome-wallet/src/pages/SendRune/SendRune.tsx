@@ -86,13 +86,14 @@ export default function SendRune() {
   const [sentTxid, setSentTxid] = useState<string>("");
 
   // ── Load the rune balance for this address ─────────────────────
+  const activeAccountId = activeAccount?.id;
   useEffect(() => {
     let cancelled = false;
     setBalance(null);
     setBalanceError("");
     if (!runeId) return;
     if (!fromAddress) {
-      if (activeAccount) setBalanceError("This account has no Bitcoin address on this network.");
+      if (activeAccountId) setBalanceError("This account has no Bitcoin address on this network.");
       return;
     }
     (async () => {
@@ -114,7 +115,7 @@ export default function SendRune() {
     return () => {
       cancelled = true;
     };
-  }, [activeAccount, fromAddress, runeId]);
+  }, [activeAccountId, fromAddress, runeId]);
 
   // ── Form-state persistence (chrome.storage.session) ───────────
   //

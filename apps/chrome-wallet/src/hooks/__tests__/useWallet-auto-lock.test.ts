@@ -21,6 +21,7 @@ vi.mock("../../state/wallet-store", () => ({
   },
 }));
 vi.mock("../../crypto/keystore", () => ({
+  SESSION_KEY_KEY: "arch_wallet_session_key",
   keystore: { getMigrationStatus: async () => ({ kind: "fresh" }) },
 }));
 vi.mock("../../utils/sdk", () => ({ invalidateClientCache: () => {} }));

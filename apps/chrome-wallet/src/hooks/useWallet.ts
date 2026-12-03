@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { walletStore } from "../state/wallet-store";
 import { invalidateClientCache } from "../utils/sdk";
-import { keystore, type MigrationStatus } from "../crypto/keystore";
+import { keystore, SESSION_KEY_KEY, type MigrationStatus } from "../crypto/keystore";
 import type { AppState, WalletAccount, NetworkId, RecipientAsset, Contact } from "../state/types";
 import { DEFAULT_STATE } from "../state/types";
 import { OPEN_AS_KEY } from "../state/open-as-preference";
@@ -58,7 +58,7 @@ export function useWallet() {
       // snapshots and pending requests also live there, and refreshing on
       // their writes re-renders every page that keys effects on wallet state.
       sessionListener = (changes) => {
-        if ("arch_wallet_session_key" in changes) refresh();
+        if (SESSION_KEY_KEY in changes) refresh();
       };
       chrome.storage.session?.onChanged.addListener(sessionListener);
     } catch {
