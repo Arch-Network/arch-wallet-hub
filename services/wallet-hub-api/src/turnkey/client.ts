@@ -525,6 +525,10 @@ export class TurnkeyService {
   }
 
   /**
+   * @deprecated Legacy INIT_OTP_AUTH. Turnkey shuts this activity down
+   * on 2027-01-16. `/recovery/email/start` still calls it for external
+   * clients. New code uses {@link initOtp} (INIT_OTP_V3).
+   *
    * Phase 1.10 -- begin an email-OTP recovery for the given user.
    * Turnkey hosts the email infrastructure and templates; we just
    * point them at the right (orgId, userId, email) and they send the
@@ -584,6 +588,10 @@ export class TurnkeyService {
   }
 
   /**
+   * @deprecated Legacy OTP_AUTH. Takes a plaintext code and returns a
+   * credential bundle. Turnkey shuts this activity down on 2027-01-16.
+   * New code uses {@link verifyOtp} then {@link otpLogin}.
+   *
    * Phase 1.10 -- exchange an OTP code (from the user's email inbox)
    * for an HPKE-encrypted credential bundle that grants the client a
    * short-lived API key. The browser HPKE-decrypts the bundle using

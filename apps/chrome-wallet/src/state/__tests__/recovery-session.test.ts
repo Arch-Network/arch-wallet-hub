@@ -62,7 +62,9 @@ const candidate: RecoveryEmailCandidate = {
 };
 
 const verified: RecoveryVerifiedMaterial = {
-  credentialBundle: "bundle",
+  session: "session-jwt",
+  sessionPublicKeyHex: "02" + "aa".repeat(32),
+  sessionPrivateKeyHex: "bb".repeat(32),
   organizationId: "org",
   rootUserId: "root",
   walletId: "wallet",
@@ -71,7 +73,6 @@ const verified: RecoveryVerifiedMaterial = {
   defaultPublicKeyHex: "aa",
   externalUserId: "user",
   authMethod: "passkey",
-  ephemeralPrivateKeyHex: "bb".repeat(32),
 };
 
 function envelope(step: "otp" | "pick" | "password" | "email" | "done") {
@@ -116,6 +117,23 @@ describe("recovery-session", () => {
     expect(await hasActiveRecoveryCheckpoint()).toBe(true);
   });
 
+  it("drops a legacy credential-bundle checkpoint that this client can no longer finish", async () => {
+    const session = installChrome();
+    await session.set({
+      arch_wallet_recovery_session: {
+        ...envelope("password"),
+        savedAt: Date.now(),
+        verified: {
+          credentialBundle: "bundle",
+          ephemeralPrivateKeyHex: "cc".repeat(32),
+          organizationId: "org",
+          authMethod: "passkey",
+        },
+      },
+    });
+    expect(await loadRecoverySession()).toBeNull();
+  });
+
   it("drops a password checkpoint that cannot finish recovery", async () => {
     await saveRecoverySession(envelope("password"));
     expect(await loadRecoverySession()).toBeNull();
@@ -143,9 +161,10 @@ describe("recovery-session", () => {
     await otpSave;
     await passwordSave;
     expect((await loadRecoverySession())?.step).toBe("password");
-    expect((await loadRecoverySession())?.verified?.ephemeralPrivateKeyHex).toBe(
-      verified.ephemeralPrivateKeyHex,
+    expect((await loadRecoverySession())?.verified?.sessionPrivateKeyHex).toBe(
+      verified.sessionPrivateKeyHex,
     );
+    expect(JSON.stringify(await loadRecoverySession())).not.toContain("credentialBundle");
   });
 
   it("does not let an in-flight save undo a clear", async () => {

@@ -66,13 +66,14 @@ export function getOtpAgeMs(
 
 export function recordOtpStart(
   candidate: RecoveryCandidate,
-  params: { otpId: string; startedAtIso?: string }
+  params: { otpId: string; startedAtIso?: string; otpFlow?: RecoveryCandidate["otpFlow"] }
 ): RecoveryCandidate {
   return {
     ...candidate,
     otpId: params.otpId,
     otpStartCount: getOtpStartCount(candidate) + 1,
-    otpStartedAt: params.startedAtIso ?? new Date().toISOString()
+    otpStartedAt: params.startedAtIso ?? new Date().toISOString(),
+    ...(params.otpFlow ? { otpFlow: params.otpFlow } : {})
   };
 }
 

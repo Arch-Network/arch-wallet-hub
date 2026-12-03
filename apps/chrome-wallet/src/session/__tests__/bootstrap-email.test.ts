@@ -1,154 +1,63 @@
 /**
- * EmailBootstrap unit tests.
- *
- * The bootstrap's correctness ultimately depends on @turnkey/http and
- * @turnkey/api-key-stamper, both of which are stateful network/crypto
- * libraries we don't want to exercise from a unit test. We mock both
- * so we can:
- *
- *   1. Assert the recovered API key is decrypted from the bundle
- *      exactly once and used to build the stamper.
- *   2. Assert STAMP_LOGIN is called with the correct organizationId,
- *      publicKey, and expiration.
- *   3. Verify the bootstrap is single-use and discards the recovery
- *      key reference after returning (we can't observe memory
- *      directly, but we can prove the local var doesn't leak into
- *      module state).
+ * Email unlock signs OTP_LOGIN_V2. The signed message covers the
+ * verification-token id and the session public key, and the plaintext
+ * code is not part of it. Nothing here decrypts a credential bundle
+ * or stamps STAMP_LOGIN.
  */
+import { describe, expect, it } from "vitest";
+import { generateP256KeyPair } from "@turnkey/crypto";
+import { clientSignatureMessageForLogin, signOtpLoginWithApiKey } from "../bootstrap-email";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { WalletAccount } from "../../state/types";
+const CODE = "000000";
 
-const decryptRecoveryBundleMock = vi.fn();
-const ApiKeyStamperMock = vi.fn();
-const stampLoginMock = vi.fn();
+function verificationToken(publicKey: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      id: "token-1",
+      contact: "ada@example.com",
+      public_key: publicKey,
+      exp: String(Date.now() + 60_000),
+    }),
+  ).toString("base64url");
+  return `eyJhbGciOiJFUzI1NiJ9.${payload}.sig`;
+}
 
-vi.mock("../../crypto/turnkey-bundle", () => ({
-  decryptRecoveryBundle: decryptRecoveryBundleMock,
-}));
-
-vi.mock("@turnkey/api-key-stamper", () => ({
-  ApiKeyStamper: ApiKeyStamperMock,
-}));
-
-vi.mock("@turnkey/http", () => ({
-  TurnkeyClient: vi.fn(() => ({ stampLogin: stampLoginMock })),
-}));
-
-const makeAccount = (): WalletAccount =>
-  ({
-    id: "acct-1",
-    label: "Email wallet",
-    btcAddress: "tb1q-email",
-    publicKeyHex: "pk",
-    kind: "turnkey",
-    turnkeyResourceId: "res-1",
-    organizationId: "sub-org-1",
-    authMethod: "email",
-    createdAt: 0,
-  }) as WalletAccount;
-
-describe("EmailBootstrap.register", () => {
-  beforeEach(() => {
-    decryptRecoveryBundleMock.mockReturnValue({
-      publicKeyHex: "0xrecoverypub",
-      privateKeyHex: "0xrecoverypriv",
+describe("email OTP login signature", () => {
+  it("covers the token id and session public key and not the email code", async () => {
+    const key = generateP256KeyPair();
+    const token = verificationToken(key.publicKey);
+    const built = clientSignatureMessageForLogin(token, key.publicKey);
+    expect(built.message).toContain("token-1");
+    expect(built.message).toContain(key.publicKey);
+    expect(built.message).not.toContain(CODE);
+    expect(JSON.parse(built.message)).toEqual({
+      login: { publicKey: key.publicKey },
+      tokenId: "token-1",
+      type: "USAGE_TYPE_LOGIN",
     });
-    ApiKeyStamperMock.mockReturnValue({ tag: "fake-stamper" });
-    stampLoginMock.mockResolvedValue({ ok: true });
+
+    const signature = await signOtpLoginWithApiKey({
+      privateKeyHex: key.privateKey,
+      publicKeyHex: key.publicKey,
+      verificationToken: token,
+    });
+    expect(signature.scheme).toBe("CLIENT_SIGNATURE_SCHEME_API_P256");
+    expect(signature.publicKey).toBe(key.publicKey);
+    expect(signature.message).toBe(built.message);
+    expect(signature.signature).toMatch(/^[0-9a-f]+$/);
+    expect(signature.signature).not.toContain(CODE);
   });
 
-  afterEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("decrypts the bundle, builds an API-key-stamped TurnkeyClient, and STAMP_LOGINs", async () => {
-    const { EmailBootstrap } = await import("../bootstrap-email");
-    const bootstrap = new EmailBootstrap({
-      credentialBundle: "ENCRYPTED_BUNDLE",
-      ephemeralPrivateKeyHex: "0xephemeral",
-    });
-
-    await bootstrap.register({
-      account: makeAccount(),
-      publicKeyHex: "0xindexeddbpub",
-      expirationSeconds: 600,
-    });
-
-    expect(decryptRecoveryBundleMock).toHaveBeenCalledTimes(1);
-    expect(decryptRecoveryBundleMock).toHaveBeenCalledWith({
-      credentialBundle: "ENCRYPTED_BUNDLE",
-      ephemeralPrivateKeyHex: "0xephemeral",
-    });
-
-    expect(ApiKeyStamperMock).toHaveBeenCalledTimes(1);
-    expect(ApiKeyStamperMock).toHaveBeenCalledWith({
-      apiPublicKey: "0xrecoverypub",
-      apiPrivateKey: "0xrecoverypriv",
-    });
-
-    expect(stampLoginMock).toHaveBeenCalledTimes(1);
-    const [arg] = stampLoginMock.mock.calls[0]!;
-    expect(arg.type).toBe("ACTIVITY_TYPE_STAMP_LOGIN");
-    expect(arg.organizationId).toBe("sub-org-1");
-    expect(arg.parameters.publicKey).toBe("0xindexeddbpub");
-    expect(arg.parameters.expirationSeconds).toBe("600");
-  });
-
-  it("surfaces a bundle-decryption failure as a register() rejection", async () => {
-    decryptRecoveryBundleMock.mockImplementationOnce(() => {
-      throw new Error("bad bundle");
-    });
-    const { EmailBootstrap } = await import("../bootstrap-email");
-    const bootstrap = new EmailBootstrap({
-      credentialBundle: "BAD",
-      ephemeralPrivateKeyHex: "0xephemeral",
-    });
-    await expect(
-      bootstrap.register({
-        account: makeAccount(),
-        publicKeyHex: "0xindexeddbpub",
-        expirationSeconds: 600,
+  it("rejects a verification token that is not bound to the session key", () => {
+    const key = generateP256KeyPair();
+    const other = "02" + "11".repeat(32);
+    expect(() => clientSignatureMessageForLogin(verificationToken(other), key.publicKey)).not.toThrow();
+    return expect(
+      signOtpLoginWithApiKey({
+        privateKeyHex: key.privateKey,
+        publicKeyHex: key.publicKey,
+        verificationToken: verificationToken(other),
       }),
-    ).rejects.toThrow(/bad bundle/);
-    expect(stampLoginMock).not.toHaveBeenCalled();
-  });
-
-  it("surfaces a STAMP_LOGIN failure as a register() rejection", async () => {
-    stampLoginMock.mockRejectedValueOnce(new Error("stamp_failed"));
-    const { EmailBootstrap } = await import("../bootstrap-email");
-    const bootstrap = new EmailBootstrap({
-      credentialBundle: "ENCRYPTED_BUNDLE",
-      ephemeralPrivateKeyHex: "0xephemeral",
-    });
-    await expect(
-      bootstrap.register({
-        account: makeAccount(),
-        publicKeyHex: "0xindexeddbpub",
-        expirationSeconds: 600,
-      }),
-    ).rejects.toThrow(/stamp_failed/);
-  });
-
-  it("does not retain the bundle across register() calls (each call re-decrypts)", async () => {
-    const { EmailBootstrap } = await import("../bootstrap-email");
-    const bootstrap = new EmailBootstrap({
-      credentialBundle: "BUNDLE_A",
-      ephemeralPrivateKeyHex: "0xephemeralA",
-    });
-
-    await bootstrap.register({
-      account: makeAccount(),
-      publicKeyHex: "0xindexeddbpub",
-      expirationSeconds: 600,
-    });
-    await bootstrap.register({
-      account: makeAccount(),
-      publicKeyHex: "0xindexeddbpub2",
-      expirationSeconds: 600,
-    });
-
-    expect(decryptRecoveryBundleMock).toHaveBeenCalledTimes(2);
-    expect(stampLoginMock).toHaveBeenCalledTimes(2);
+    ).rejects.toThrow(/different key/);
   });
 });

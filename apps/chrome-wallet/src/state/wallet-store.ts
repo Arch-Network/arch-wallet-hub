@@ -25,7 +25,7 @@ import { applyDiagnosticsRuntime } from "../utils/log";
 import { keystore, KeystoreLockedError } from "../crypto/keystore";
 import { sessionManager } from "../session/SessionManager";
 import { passkeyBootstrap } from "../session/bootstrap-passkey";
-import { EmailBootstrap, type EmailBootstrapArgs } from "../session/bootstrap-email";
+import type { IndexedDbStamper } from "@turnkey/indexed-db-stamper";
 import { ensureHubSession } from "../utils/hub-session";
 import { clearAllHubTokens } from "../utils/hub-session-store";
 import { readOpenAsPreference, writeOpenAsPreference } from "./open-as-preference";
@@ -857,14 +857,20 @@ export const walletStore = {
   },
 
   /**
-   * Open a Turnkey IndexedDB session for the active account using
-   * an OTP-derived recovery API key. The caller is responsible for
-   * running the `/recovery/email/{init,verify}` flow first and
-   * supplying the resulting credentialBundle + ephemeral private
-   * key. Both inputs are consumed exactly once; the recovery key
-   * never leaves this process.
+   * Session length the next OTP_LOGIN_V2 should request. Matches the
+   * auto-lock window `openEmailSession` adopts the key for.
    */
-  async openEmailSession(args: EmailBootstrapArgs): Promise<void> {
+  async emailSessionTtlSeconds(): Promise<number> {
+    const state = await this.requireUnlockedState();
+    return this.sessionTtlSecondsFromState(state);
+  },
+
+  /**
+   * Open a Turnkey IndexedDB session for the active account. The
+   * stamper's public key was already registered by OTP_LOGIN_V2;
+   * this does not decrypt a credential bundle or stamp STAMP_LOGIN.
+   */
+  async openEmailSession(args: { stamper: IndexedDbStamper }): Promise<void> {
     const state = await this.requireUnlockedState();
     const account = state.activeAccountId
       ? state.accounts.find((a) => a.id === state.activeAccountId)
@@ -878,10 +884,10 @@ export const walletStore = {
         `openEmailSession called for a ${account.authMethod} wallet; use openPasskeySession instead`,
       );
     }
-    await sessionManager.open({
+    await sessionManager.adoptRegisteredStamper({
       account,
       ttlSeconds: this.sessionTtlSecondsFromState(state),
-      bootstrap: new EmailBootstrap(args),
+      stamper: args.stamper,
     });
     // Phase 2a: see openPasskeySessionForAccount.
     void ensureHubSession(account, state.network);

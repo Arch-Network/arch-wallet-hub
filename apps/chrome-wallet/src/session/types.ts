@@ -9,9 +9,9 @@ import type { WalletAccount } from "../state/types";
  *
  * The bootstrap MUST NOT retain any long-lived secret. For passkey
  * wallets, the stamper for registration is a WebAuthn ceremony that
- * yields no reusable credential. For email wallets, the recovery API
- * key derived from the OTP is used to stamp this one activity and is
- * immediately discarded.
+ * yields no reusable credential. Email wallets do not use this
+ * interface: OTP_LOGIN_V2 registers the IndexedDB key, and
+ * SessionManager.adoptRegisteredStamper keeps it.
  */
 export interface SessionBootstrap {
   /**

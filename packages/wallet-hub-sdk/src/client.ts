@@ -31,8 +31,13 @@ import type {
   InitRecoveryEmailResponse,
   StartRecoveryEmailOtpRequest,
   StartRecoveryEmailOtpResponse,
+  StartRecoveryEmailOtpV2Response,
   VerifyRecoveryEmailRequest,
   VerifyRecoveryEmailResponse,
+  VerifyRecoveryEmailV2Request,
+  VerifyRecoveryEmailV2Response,
+  OpenRecoveryEmailSessionV2Request,
+  OpenRecoveryEmailSessionV2Response,
   EstimateBtcFeeRequest,
   EstimateBtcFeeResponse,
   PortfolioResponse,
@@ -628,6 +633,10 @@ export class WalletHubClient {
     });
   }
 
+  /**
+   * @deprecated Legacy INIT_OTP_AUTH. External callers (arch_wallet,
+   * arch-prime) still use this. Arch Wallet uses {@link startRecoveryEmailOtpV2}.
+   */
   async startRecoveryEmailOtp(body: StartRecoveryEmailOtpRequest): Promise<StartRecoveryEmailOtpResponse> {
     return await this.requestJson(`/recovery/email/start`, {
       method: "POST",
@@ -635,8 +644,43 @@ export class WalletHubClient {
     });
   }
 
+  /**
+   * @deprecated Legacy OTP_AUTH. Sends a plaintext code and returns a
+   * credentialBundle. Arch Wallet uses {@link verifyRecoveryEmailV2}
+   * and {@link openRecoveryEmailSessionV2}.
+   */
   async verifyRecoveryEmail(body: VerifyRecoveryEmailRequest): Promise<VerifyRecoveryEmailResponse> {
     return await this.requestJson(`/recovery/email/verify`, {
+      method: "POST",
+      body: JSON.stringify(body)
+    });
+  }
+
+  /** INIT_OTP_V3. Returns the enclave target the client encrypts the code to. */
+  async startRecoveryEmailOtpV2(body: StartRecoveryEmailOtpRequest): Promise<StartRecoveryEmailOtpV2Response> {
+    return await this.requestJson(`/recovery/email/v2/start`, {
+      method: "POST",
+      body: JSON.stringify(body)
+    });
+  }
+
+  /**
+   * VERIFY_OTP_V2. `encryptedOtpBundle` is the code; the plaintext never
+   * leaves the client. Returns a verification token, not a session —
+   * the token id has to be signed before {@link openRecoveryEmailSessionV2}.
+   */
+  async verifyRecoveryEmailV2(body: VerifyRecoveryEmailV2Request): Promise<VerifyRecoveryEmailV2Response> {
+    return await this.requestJson(`/recovery/email/v2/verify`, {
+      method: "POST",
+      body: JSON.stringify(body)
+    });
+  }
+
+  /** OTP_LOGIN_V2. Returns a session JWT and no credentialBundle. */
+  async openRecoveryEmailSessionV2(
+    body: OpenRecoveryEmailSessionV2Request
+  ): Promise<OpenRecoveryEmailSessionV2Response> {
+    return await this.requestJson(`/recovery/email/v2/session`, {
       method: "POST",
       body: JSON.stringify(body)
     });

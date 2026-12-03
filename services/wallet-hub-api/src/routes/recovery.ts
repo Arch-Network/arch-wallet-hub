@@ -33,10 +33,16 @@
  *                  emailMasked, expiresAt }
  *
  *   POST /recovery/email/start  { challengeId, candidateToken, email }
+ *     ├─ @deprecated Legacy INIT_OTP_AUTH. External clients (arch_wallet,
+ *     │  arch-prime) still call this. New clients use /v2/start.
  *     ├─ resolve candidate selected by the user
  *     ├─ call Turnkey INIT_OTP_AUTH for that sub-org only
  *     ├─ persist otpId on that candidate
  *     └─ returns { emailMasked, expiresAt }
+ *
+ *   POST /recovery/email/v2/start | /v2/verify | /v2/session
+ *     Encrypted replacement: INIT_OTP_V3, VERIFY_OTP_V2, OTP_LOGIN_V2.
+ *     See recoveryEmailV2.ts. Do not finish a /start otpId on /v2/verify.
  *
  *   POST /recovery/email/verify
  *     { challengeId, candidateToken, code, ephemeralPublicKey,
@@ -76,6 +82,7 @@ import { getDbPool } from "../db/pool.js";
 import { findUsersByRecoveryEmail, getUserByExternalId } from "../db/apps.js";
 import { setDefaultRateLimitGroup } from "../plugins/rateLimit.js";
 import { registerEmailSigninRoutes } from "./recoverySignin.js";
+import { registerRecoveryEmailV2Routes } from "./recoveryEmailV2.js";
 import { listTurnkeyResourcesForUserForApp, type TurnkeyResourceRow } from "../db/queries.js";
 import { resolveExistingSignInWallet } from "../recovery/signInWallet.js";
 import {
@@ -197,6 +204,8 @@ function buildOtpEmailCustomization(
     Object.assign(customization, parsed);
   }
 
+  // Legacy INIT_OTP_AUTH reads appName from inside emailCustomization.
+  // INIT_OTP_V3 does not: initOtpEmailParams lifts it to the top level.
   const envMappings: Array<[string, string]> = [
     ["TURNKEY_OTP_EMAIL_APP_NAME", "appName"],
     ["TURNKEY_OTP_EMAIL_LOGO_URL", "logoUrl"],
@@ -300,6 +309,14 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
     windowMs: RATE_LIMIT_WINDOW_MS,
     challengeTtlMs: CHALLENGE_TTL_MS,
     maxVerifyAttempts: VERIFY_MAX_ATTEMPTS,
+    otpEmail: () => buildOtpEmailCustomization(server.config)
+  });
+
+  registerRecoveryEmailV2Routes(server, {
+    maxVerifyAttempts: VERIFY_MAX_ATTEMPTS,
+    maxOtpSends: MAX_OTP_SENDS,
+    resendCooldownMs: RESEND_COOLDOWN_MS,
+    otpTtlSeconds: CHALLENGE_TTL_MS / 1000,
     otpEmail: () => buildOtpEmailCustomization(server.config)
   });
 
@@ -671,7 +688,7 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
     {
       schema: {
         summary:
-          "Start email OTP recovery for one selected candidate wallet",
+          "Deprecated: legacy INIT_OTP_AUTH. Prefer POST /recovery/email/v2/start",
         tags: ["recovery"],
         body: StartBody,
         response: { 200: StartResponse }
@@ -938,6 +955,12 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
 
       try {
         const turnkey = getTurnkeyClient();
+        // Structured so we can drop this route once no client still sends it.
+        // No email or other PII: the challenge id is enough to count callers.
+        request.log.info(
+          { appId, challengeId: challenge.id, route: "start" },
+          "recovery.legacy_otp_auth_used"
+        );
         const {
           otpId,
           activityId,
@@ -971,7 +994,7 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
           );
           const baseCandidate =
             lockedIndex >= 0 ? lockedCandidates[lockedIndex]! : candidate;
-          const nextCandidate = recordOtpStart(baseCandidate, { otpId });
+          const nextCandidate = recordOtpStart(baseCandidate, { otpId, otpFlow: "legacy_auth" });
           const candidates = lockedCandidates.map((c, i) =>
             i === lockedIndex ? nextCandidate : c
           );
@@ -1065,7 +1088,7 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
     {
       schema: {
         summary:
-          "Verify an OTP code; returns the HPKE-encrypted credential bundle the client decrypts to attach a new passkey",
+          "Deprecated: legacy OTP_AUTH (plaintext code, credentialBundle). Prefer POST /recovery/email/v2/verify",
         tags: ["recovery"],
         body: VerifyBody,
         response: { 200: VerifyResponse }
@@ -1461,8 +1484,20 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
       const otpIdHashDrift =
         fingerprintOtpId(effectiveOtpId) !== fingerprintOtpId(candidate.otpId);
 
+      if (latestCandidate.otpFlow === "encrypted_v3") {
+        request.log.warn(
+          { appId, challengeId: challenge.id, route: "verify" },
+          "recovery.verify.legacy_flow_mismatch"
+        );
+        return reply.badRequest("This code was sent for encrypted OTP verification");
+      }
+
       try {
         const turnkey = getTurnkeyClient();
+        request.log.info(
+          { appId, challengeId: challenge.id, route: "verify" },
+          "recovery.legacy_otp_auth_used"
+        );
         const apiKeyName = `recovery-${Date.now().toString(36)}`;
         const otpResult = await turnkey.otpAuth({
           organizationId: candidate.organizationId,

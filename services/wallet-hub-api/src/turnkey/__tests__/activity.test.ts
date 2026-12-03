@@ -40,6 +40,11 @@ describe("Turnkey activity settlement", () => {
       )
     ).toBe("otp-v2");
     expect(extractOtpId(activity({ result: {} }))).toBeUndefined();
+    // INIT_OTP_V3's otpId is not an OTP_AUTH id. Leaving it unread keeps
+    // a legacy verify from treating an encrypted attempt as its own.
+    expect(
+      extractOtpId(activity({ result: { initOtpResultV2: { otpId: "otp-v3" } } }))
+    ).toBeUndefined();
   });
 
   it("returns the submit activity without getActivity when already terminal", async () => {

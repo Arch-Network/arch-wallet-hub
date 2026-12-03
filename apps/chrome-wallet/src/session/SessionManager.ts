@@ -387,6 +387,45 @@ export class SessionManager {
    * this reliably revokes the session no matter which context first
    * opened it.
    */
+  /**
+   * Drop the in-memory session and the shared snapshot without
+   * deleting the IndexedDB key. The next `resetKeyPair` overwrites
+   * that key; calling `close()` after the new key is written would
+   * delete the key OTP_LOGIN_V2 just registered.
+   */
+  async releaseForKeyRotation(): Promise<void> {
+    const wasActive = this.stamper !== null || this.currentAccountId !== null;
+    this.stamper = null;
+    this.currentAccountId = null;
+    this.expiresAt = 0;
+    await this.clearSharedSnapshot();
+    if (wasActive) this.notify();
+  }
+
+  /**
+   * The IndexedDB key was already registered by OTP_LOGIN_V2.
+   * Adopting it must not rotate the keypair or stamp STAMP_LOGIN.
+   */
+  async adoptRegisteredStamper(args: {
+    account: WalletAccount;
+    ttlSeconds: number;
+    stamper: IndexedDbStamper;
+  }): Promise<TurnkeyClient> {
+    const pubkey = args.stamper.getPublicKey();
+    if (!pubkey) throw new Error("Email session key is missing");
+    const ttl = clampTtl(args.ttlSeconds);
+    this.stamper = args.stamper;
+    this.currentAccountId = args.account.id;
+    this.expiresAt = Date.now() + ttl * 1000;
+    await this.writeSharedSnapshot({
+      accountId: args.account.id,
+      expiresAt: this.expiresAt,
+      publicKeyHex: pubkey,
+    });
+    this.notify();
+    return this.buildClient(args.stamper);
+  }
+
   async close(): Promise<void> {
     const stamper = this.stamper;
     const wasActive = this.stamper !== null || this.currentAccountId !== null;
