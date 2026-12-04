@@ -80,7 +80,7 @@ async function applyPending(client: PoolClient, migrationsDir: string) {
       await client.query(`INSERT INTO schema_migrations (id) VALUES ($1)`, [file]);
       await client.query("COMMIT");
     } catch (err) {
-      await client.query("ROLLBACK");
+      await client.query("ROLLBACK").catch(() => {});
       throw err;
     }
   }

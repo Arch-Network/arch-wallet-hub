@@ -4,6 +4,7 @@ import sensible from "@fastify/sensible";
 import { Type } from "@sinclair/typebox";
 import { hubErrorHandler, SERVER_ERROR_MESSAGE } from "../errorHandler.js";
 import { genRequestId, registerObservability } from "../observability.js";
+import { RATE_LIMITS, registerRateLimit } from "../rateLimit.js";
 
 /**
  * Without a root error handler Fastify answers a 5xx with the error's own
@@ -99,4 +100,37 @@ describe("hubErrorHandler", () => {
       await after.app.close();
     },
   );
+
+  it("preserves HTTP 429 from registerRateLimit on a route with a 200 response schema", async () => {
+    const app = Fastify();
+    app.decorate("config", {
+      RATE_LIMIT_ENABLED: "enforce",
+      RATE_LIMIT_ENFORCE_GROUPS: [],
+    } as never);
+    await app.register(sensible);
+    app.setErrorHandler(hubErrorHandler);
+    await app.register(registerRateLimit);
+    app.get(
+      "/limited",
+      {
+        config: { rateLimitGroup: "report" },
+        schema: { response: { 200: Type.Object({ ok: Type.Boolean() }) } },
+      },
+      async () => ({ ok: true }),
+    );
+    await app.ready();
+
+    for (let i = 0; i < RATE_LIMITS.report.max; i++) {
+      const ok = await app.inject({ method: "GET", url: "/limited" });
+      expect(ok.statusCode).toBe(200);
+    }
+
+    const limited = await app.inject({ method: "GET", url: "/limited" });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toMatchObject({
+      statusCode: 429,
+      error: "TooManyRequests",
+    });
+    await app.close();
+  });
 });

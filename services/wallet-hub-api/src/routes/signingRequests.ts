@@ -18,7 +18,7 @@ import bs58 from "bs58";
 import { secp256k1, schnorr } from "@noble/curves/secp256k1";
 import { resolveArchAccountAddress, archAccountFromInternalKey, archAccountFromWalletPublicKey } from "../arch/address.js";
 import { address as btcAddress } from "bitcoinjs-lib";
-import { indexerForRequest, optionalIndexerForRequest, archRpcUrlForRequest, requestNetwork } from "../indexer/forRequest.js";
+import { optionalIndexerForRequest, archRpcUrlForRequest, requestNetwork } from "../indexer/forRequest.js";
 import type { IndexerClient } from "../indexer/client.js";
 
 const U64_DECIMAL_PATTERN = "^[0-9]{1,20}$";
@@ -899,7 +899,7 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
         if (!useIdempotentAtaCreate) {
           let indexedDestAta: Uint8Array | null = null;
           try {
-            const indexer = indexerForRequest(request, reply);
+            const indexer = optionalIndexerForRequest(request);
             if (!indexer) throw new Error("Indexer not configured");
             const [senderTokens, recipientTokens] = await Promise.all([
               indexer.getAccountTokens(signerArchAccountAddress),

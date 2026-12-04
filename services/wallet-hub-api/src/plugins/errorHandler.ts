@@ -15,13 +15,15 @@ export const SERVER_ERROR_MESSAGE = "The Hub could not complete the request";
  * error is logged under that id.
  */
 export function hubErrorHandler(error: FastifyError, request: FastifyRequest, reply: FastifyReply) {
-  const declared = error.statusCode ?? (error as { status?: number }).status;
+  const declared = error?.statusCode ?? (error as { status?: number } | undefined)?.status;
   const statusCode =
     reply.statusCode >= 400 ? reply.statusCode : typeof declared === "number" && declared >= 400 ? declared : 500;
 
-  // Sending an error from a custom handler passes it to the next handler
-  // up, here Fastify's default one.
-  if (statusCode < 500) return reply.send(error);
+  // Sending an Error from a custom handler passes it to Fastify's default
+  // error handler. Plain 4xx objects (such as @fastify/rate-limit's 429
+  // payload) bypass that handler and serialize directly under reply.statusCode,
+  // so set the status code explicitly before sending.
+  if (statusCode < 500) return reply.code(statusCode).send(error);
 
   request.log.error({ req: request, res: reply, err: error }, error?.message ?? "request failed");
   return reply.code(statusCode).send({
