@@ -2,8 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { useWallet } from "../../hooks/useWallet";
 import { useWideMode } from "../../hooks/useWideMode";
-import { deriveArchAccountAddress } from "../../utils/sdk";
-import { getIndexer } from "../../utils/indexer";
+import { localArchAddress } from "../../utils/account-arch-address";
 import { resolveAccountAddresses } from "../../state/account-addresses";
 import { signerInfo } from "../../wallets/capabilities";
 import { isAnsEnabledForNetwork, openAnsManager, resolvePrimaryName } from "../../utils/name-service";
@@ -16,8 +15,13 @@ export default function Receive() {
   const { activeAccount, state } = useWallet();
   const wide = useWideMode(720);
   const [tab, setTab] = useState<ReceiveTab>("btc");
-  const [archAddress, setArchAddress] = useState<string>("");
-  const [primaryName, setPrimaryName] = useState<string | null>(null);
+  const [resolvedName, setResolvedName] = useState<{ key: string; name: string | null } | null>(null);
+
+  // Worked out on this device from the active account alone, so it can
+  // never lag behind an account or network switch. No indexer lookup:
+  // a receive address must not come from a response that may belong to
+  // the previously selected account.
+  const archAddress = activeAccount ? localArchAddress(activeAccount) : "";
 
   const destinations = useMemo(
     () =>
@@ -32,40 +36,24 @@ export default function Receive() {
     [activeAccount, state.network, archAddress]
   );
 
+  // Keyed by address + network so a name resolved for the previous
+  // account is never shown beside the new account's address.
+  const nameKey = `${state.network}:${archAddress}`;
+  const primaryName = resolvedName?.key === nameKey ? resolvedName.name : null;
   useEffect(() => {
-    if (!activeAccount) return;
-    // Prefer the locally derived Arch address (always available offline) and
-    // confirm against the indexer's view if possible.
-    const local =
-      activeAccount.archAddress ||
-      (activeAccount.publicKeyHex ? deriveArchAccountAddress(activeAccount.publicKeyHex) : "");
-    if (local) setArchAddress(local);
-
-    (async () => {
-      try {
-        const indexer = await getIndexer();
-        if (!local) return;
-        const summary = await indexer.getAccountSummary(local);
-        const remote = summary?.address ?? local;
-        setArchAddress(remote);
-      } catch {
-        // Indexer may 404 if the account hasn't been seen yet; the local
-        // derivation is fine for receive-side display.
-      }
-    })();
-  }, [activeAccount?.id, activeAccount?.archAddress, activeAccount?.publicKeyHex, state.network]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setPrimaryName(null);
     if (!archAddress) return;
-    void resolvePrimaryName(archAddress, { network: state.network }).then((name) => {
-      if (!cancelled) setPrimaryName(name);
-    });
+    let cancelled = false;
+    resolvePrimaryName(archAddress, { network: state.network })
+      .then((name) => {
+        if (!cancelled) setResolvedName({ key: nameKey, name });
+      })
+      .catch(() => {
+        // No name shown; the address itself is unaffected.
+      });
     return () => {
       cancelled = true;
     };
-  }, [archAddress, state.network]);
+  }, [archAddress, state.network, nameKey]);
 
   if (!activeAccount) return null;
 
@@ -147,7 +135,7 @@ export default function Receive() {
             </div>
           </>
         ) : current.id === "arch" ? (
-          <div className="receive-empty">Resolving Arch address…</div>
+          <div className="receive-empty">This account has no Arch address.</div>
         ) : resolveAccountAddresses(activeAccount, state.network).gap ? (
           <div className="receive-missing">
             <AddressGapNotice account={activeAccount} network={state.network} />
