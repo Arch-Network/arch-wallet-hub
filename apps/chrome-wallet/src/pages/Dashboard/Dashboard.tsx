@@ -379,6 +379,7 @@ export default function Dashboard() {
       // Whatever is still loading belongs to an account that is gone.
       fetchSeqRef.current.begin("");
       inFlightFetchKeyRef.current = null;
+      setBusyRetryAt(null);
       // Not loaded yet is not "no account": zeros here would be kept as
       // the last good balance if the account's first read then fails.
       if (walletLoading) return;
@@ -428,6 +429,7 @@ export default function Dashboard() {
       setRecentTxs(null);
       setArchAddress("");
       setAirdropLoading(false);
+      setBusyRetryAt(null);
       setOverviewLoaded(false);
       setTokensLoaded(false);
       setTxsLoaded(false);
@@ -556,10 +558,15 @@ export default function Dashboard() {
 
       // A transfer between the account's own addresses appears under
       // both; keep the first.
+      let btcTxsFailed = false;
       const btcTxItems: RecentTx[] = [];
       const seenBtcTxids = new Set<string>();
       for (const address of addresses.all) {
-        for (const item of await recentBtcTxsFor(indexer, address, btcExplorerBase, noteRateLimit)) {
+        const items = await recentBtcTxsFor(indexer, address, btcExplorerBase, (e) => {
+          btcTxsFailed = true;
+          noteRateLimit(e);
+        });
+        for (const item of items) {
           if (seenBtcTxids.has(item.txid)) continue;
           seenBtcTxids.add(item.txid);
           btcTxItems.push(item);
@@ -625,9 +632,18 @@ export default function Dashboard() {
         const tb = timestampToMs(b.timestamp) ?? 0;
         return tb - ta;
       });
+      const archTxsFailed = Boolean(
+        overview?.arch?.recentTransactionsTimedOut ||
+        (overview?.arch?.recentTransactionsError &&
+          !isIndexerAuthError(overview.arch.recentTransactionsError)),
+      );
       if (!isCurrent()) return;
-      const keepLastActivity = busyForMs !== null;
-      setRecentTxs((prev) => (keepLastActivity && prev ? prev : merged.slice(0, 5)));
+      if ((archTxsFailed || btcTxsFailed) && merged.length === 0) {
+        setTxsError(true);
+      } else {
+        const keepLastActivity = busyForMs !== null;
+        setRecentTxs((prev) => (keepLastActivity && prev ? prev : merged.slice(0, 5)));
+      }
       setTxsLoaded(true);
     }).catch((e: any) => {
       const rateLimited = noteRateLimit(e);
@@ -672,10 +688,10 @@ export default function Dashboard() {
         markDashboardLoaded();
       }
     } finally {
-      if (inFlightFetchKeyRef.current === fetchKey) {
-        inFlightFetchKeyRef.current = null;
-      }
       if (isCurrent()) {
+        if (inFlightFetchKeyRef.current === fetchKey) {
+          inFlightFetchKeyRef.current = null;
+        }
         lastFetchRef.current = { key: fetchKey, at: Date.now() };
         setBusyRetryAt(busyForMs === null ? null : Date.now() + busyForMs);
       }

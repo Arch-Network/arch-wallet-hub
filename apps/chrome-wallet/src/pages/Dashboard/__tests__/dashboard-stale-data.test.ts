@@ -36,6 +36,7 @@ const h = vi.hoisted(() => {
     /** Accounts whose reads wait until released. */
     gates: {} as Record<string, Promise<void>>,
     tokensFail: false,
+    txsFail: false,
     indexerFails: false,
     btcSats: 0,
   };
@@ -96,8 +97,16 @@ vi.mock("../../../utils/indexer", async (importOriginal) => {
     getAccountSummary: (a: string) => read(a, { address: a, lamports_balance: 0 }),
     getBtcAddressSummary: (a: string) =>
       read(a, { chain_stats: { funded_txo_sum: h.satsFor[accountOf(a)] ?? h.btcSats, spent_txo_sum: 0 } }),
-    getAccountTransactionsV2: (a: string) => read(a, { transactions: [] }),
-    getAccountTransactions: (a: string) => read(a, { transactions: [] }),
+    getAccountTransactionsV2: async (a: string) => {
+      await h.gates[accountOf(a)];
+      if (h.txsFail) throw new Error("Hub indexer error 503");
+      return { transactions: [] };
+    },
+    getAccountTransactions: async (a: string) => {
+      await h.gates[accountOf(a)];
+      if (h.txsFail) throw new Error("Hub indexer error 503");
+      return { transactions: [] };
+    },
     getAccountTokens: async (a: string) => {
       await h.gates[accountOf(a)];
       if (h.tokensFail) throw new Error("Hub indexer error 503");
@@ -105,7 +114,11 @@ vi.mock("../../../utils/indexer", async (importOriginal) => {
     },
     getBtcAddressRunes: (a: string) => read(a, { balances: [] }),
     getBtcAddressInscriptions: (a: string) => read(a, { inscriptions: [] }),
-    getBtcAddressTxs: (a: string) => read(a, []),
+    getBtcAddressTxs: async (a: string) => {
+      await h.gates[accountOf(a)];
+      if (h.txsFail) throw new Error("Hub indexer error 503");
+      return [];
+    },
   };
   return {
     ...(await importOriginal<typeof import("../../../utils/indexer")>()),
@@ -150,6 +163,7 @@ describe("Dashboard stale data and failed sections", () => {
     h.satsFor = {};
     h.gates = {};
     h.tokensFail = false;
+    h.txsFail = false;
     h.indexerFails = false;
     h.btcSats = 0;
     vi.stubGlobal("fetch", async () => {
@@ -219,6 +233,21 @@ describe("Dashboard stale data and failed sections", () => {
     h.indexerFails = false;
     const retries = [...el.querySelectorAll("button")].filter((b) => b.textContent === "Retry");
     retries[retries.length - 1]!.click();
+    await settle();
+    expect(el.textContent).not.toContain("Couldn't load recent activity");
+    expect(el.textContent).toContain("No recent transactions");
+  });
+
+  it("failed activity endpoints offer a retry instead of claiming no recent transactions", async () => {
+    h.account = "g";
+    h.txsFail = true;
+    h.btcSats = 50_000;
+    const el = await renderDashboard();
+    expect(el.textContent).toContain("Couldn't load recent activity");
+    expect(el.textContent).not.toContain("No recent transactions");
+
+    h.txsFail = false;
+    findButton(el, "Retry")!.click();
     await settle();
     expect(el.textContent).not.toContain("Couldn't load recent activity");
     expect(el.textContent).toContain("No recent transactions");
