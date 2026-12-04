@@ -22,7 +22,16 @@ export async function waitForProcessedTransaction(params: {
   const deadline = Date.now() + timeoutMs;
 
   while (Date.now() < deadline) {
-    const processed = await arch.getProcessedTransaction(params.txid).catch(() => undefined);
+    // The SDK's fetch has no timeout: bound each call by what is left of
+    // the budget so a stalled node cannot hold the caller past it.
+    const remainingMs = Math.max(1, deadline - Date.now());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const processed = await Promise.race([
+      arch.getProcessedTransaction(params.txid).catch(() => undefined),
+      new Promise<undefined>((r) => {
+        timer = setTimeout(() => r(undefined), remainingMs);
+      })
+    ]).finally(() => clearTimeout(timer));
     if (processed) return processed;
     await new Promise((r) => setTimeout(r, pollMs));
   }

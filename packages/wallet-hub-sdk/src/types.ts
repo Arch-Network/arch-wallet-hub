@@ -638,9 +638,49 @@ export type SubmitSigningRequest = {
   turnkeyActivityId?: string;
 };
 
+/**
+ * Lifecycle of a signing request on the Hub.
+ *
+ * - `pending`: created, no signature submitted yet.
+ * - `submitted`: signed and handed to the Arch node, outcome not known yet.
+ *   This includes a broadcast whose reply the Hub never got
+ *   (`ArchSubmitResult.broadcastStatus === "unknown"`): the transaction
+ *   may still land, so it is NOT a failure. Poll `getSigningRequest` —
+ *   it reconciles the row against the chain by txid — and do not create a
+ *   new request for the same transfer in the meantime.
+ * - `succeeded` / `failed`: final.
+ */
+export type SigningRequestStatus = "pending" | "submitted" | "succeeded" | "failed";
+
+/**
+ * - `accepted`: the node returned the txid.
+ * - `unknown`: no reply from the node (timeout, dropped connection, 5xx).
+ *   The transaction may or may not have been accepted.
+ */
+export type ArchBroadcastStatus = "accepted" | "unknown";
+
+/**
+ * `result` of an Arch transfer's submit (`status` `submitted` or
+ * `succeeded`). The txid is computed by the Hub before broadcasting, so
+ * it is present even when the broadcast outcome is unknown.
+ */
+export type ArchSubmitResult = {
+  /** Base58 txid (falls back to hex). */
+  txid: string;
+  txidHex: string;
+  txidBase58: string | null;
+  broadcastStatus?: ArchBroadcastStatus;
+  /** Why the broadcast outcome is unknown (`broadcastStatus: "unknown"`). */
+  broadcastError?: string;
+  turnkeyActivityId?: string | null;
+  processedTransaction?: unknown;
+};
+
 export type SubmitSigningResponse = {
   signingRequestId: string;
+  /** One of {@link SigningRequestStatus}; typed `string` for forward compatibility. */
   status: string;
+  /** For Arch transfers, an {@link ArchSubmitResult} (or the failure details when `failed`). */
   result: unknown;
 };
 

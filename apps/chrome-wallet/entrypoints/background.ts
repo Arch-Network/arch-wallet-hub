@@ -802,7 +802,9 @@ export default defineBackground(() => {
             success: true,
             data: message.result,
           });
-          closeOwnedWindow(pending.windowId, APPROVAL_DISMISS_MS);
+          // `keepOpen`: the window is following a submitted transfer and
+          // closes itself (or the user closes it) once that resolves.
+          if (message.keepOpen !== true) closeOwnedWindow(pending.windowId, APPROVAL_DISMISS_MS);
           sendResponse({ ok: true });
         })();
         return true;
@@ -816,6 +818,7 @@ export default defineBackground(() => {
         rejectAndCleanup(
           message.requestId,
           typeof message.reason === "string" ? message.reason : "User rejected the request",
+          { closeWindow: message.keepOpen !== true },
         ).then(() => sendResponse({ ok: true }));
         return true;
       }
