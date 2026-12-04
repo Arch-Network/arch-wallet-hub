@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWallet } from "../../hooks/useWallet";
 import { useBtcUsdPrice } from "../../hooks/useBtcUsdPrice";
@@ -40,6 +40,7 @@ import { BtcAddressBreakdown } from "./BtcAddressBreakdown";
 import { TokenIcon } from "../../components/TokenIcon";
 import { ActivityRow, type ActivityRowTx } from "../../components/ActivityRow";
 import ErrorBanner from "../../components/ErrorBanner";
+import { createFetchSequence } from "../../utils/fetch-sequence";
 
 interface TokenBalance {
   mint: string;
@@ -56,6 +57,40 @@ type RecentTx = ActivityRowTx;
 const DASHBOARD_FETCH_DEDUPE_MS = 30_000;
 /** Retry delay for a rate limit that carries none, e.g. an upstream indexer throttle. */
 const RATE_LIMIT_RETRY_FALLBACK_MS = 30_000;
+
+/**
+ * Props that make a non-button row behave like one: reachable by Tab
+ * and activated by Enter or Space, keeping the row's own layout.
+ */
+function rowButtonProps(onActivate: () => void) {
+  return {
+    role: "button" as const,
+    tabIndex: 0,
+    onClick: onActivate,
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+      if (e.target !== e.currentTarget) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        onActivate();
+      }
+    },
+  };
+}
+
+function SectionError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div
+      className="asset-row"
+      role="alert"
+      style={{ justifyContent: "space-between", color: "var(--text-muted)", fontSize: 12 }}
+    >
+      <span>{message}</span>
+      <button type="button" className="btn btn-sm btn-secondary" onClick={onRetry}>
+        Retry
+      </button>
+    </div>
+  );
+}
 
 function SkeletonBalance() {
   return (
@@ -292,11 +327,17 @@ export default function Dashboard() {
   const [overviewLoaded, setOverviewLoaded] = useState(false);
   const [tokensLoaded, setTokensLoaded] = useState(false);
   const [txsLoaded, setTxsLoaded] = useState(false);
+  // The token list / recent activity couldn't be read and nothing is shown
+  // in its place, so the section offers a retry instead of a skeleton.
+  const [tokensError, setTokensError] = useState(false);
+  const [txsError, setTxsError] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyRetryAt, setBusyRetryAt] = useState<number | null>(null);
   const [airdropLoading, setAirdropLoading] = useState(false);
   const inFlightFetchKeyRef = useRef<string | null>(null);
   const lastFetchRef = useRef<{ key: string; at: number } | null>(null);
+  // Only the newest load may write state; see utils/fetch-sequence.
+  const fetchSeqRef = useRef(createFetchSequence());
 
   const markDashboardLoaded = useCallback(() => {
     setOverviewLoaded(true);
@@ -335,6 +376,10 @@ export default function Dashboard() {
 
   const fetchAll = useCallback(async (opts?: { noCache?: boolean }) => {
     if (!activeAccount) {
+      // Whatever is still loading belongs to an account that is gone.
+      fetchSeqRef.current.begin("");
+      inFlightFetchKeyRef.current = null;
+      setBusyRetryAt(null);
       // Not loaded yet is not "no account": zeros here would be kept as
       // the last good balance if the account's first read then fails.
       if (walletLoading) return;
@@ -346,6 +391,8 @@ export default function Dashboard() {
       setArchLamports(0);
       setTokens([]);
       setRecentTxs([]);
+      setTokensError(false);
+      setTxsError(false);
       markDashboardLoaded();
       return;
     }
@@ -365,9 +412,12 @@ export default function Dashboard() {
       }
     }
 
-    if (lastFetchRef.current && lastFetchRef.current.key !== fetchKey) {
+    const { isCurrent, keyChanged } = fetchSeqRef.current.begin(fetchKey);
+    if (keyChanged) {
       // A failed read keeps the last good data, which here belongs to
-      // the previous account or network.
+      // the previous account or network. Its "recently loaded" mark is
+      // stale too: switching back must reload, not reuse cleared state.
+      lastFetchRef.current = null;
       setBtcBalance(null);
       setBtcPending(0);
       setBtcProtected(0);
@@ -377,12 +427,17 @@ export default function Dashboard() {
       setRunes(null);
       setInscriptions(null);
       setRecentTxs(null);
+      setArchAddress("");
+      setAirdropLoading(false);
+      setBusyRetryAt(null);
       setOverviewLoaded(false);
       setTokensLoaded(false);
       setTxsLoaded(false);
     }
     inFlightFetchKeyRef.current = fetchKey;
     setError(null);
+    setTokensError(false);
+    setTxsError(false);
     let busyForMs = null as number | null;
     const noteRateLimit = (e: unknown): boolean => {
       if (!isIndexerRateLimitError(e)) return false;
@@ -391,6 +446,7 @@ export default function Dashboard() {
     };
     try {
       const indexer = await getIndexer();
+      if (!isCurrent()) return;
       const btcIdentity = addresses.identity ?? addresses.all[0] ?? "";
       // Inscriptions and runes live at the ordinals address.
       const ordinalsAddress = addresses.ordinals;
@@ -434,6 +490,7 @@ export default function Dashboard() {
         addresses.all,
         btcIdentity ? { [btcIdentity]: overview?.btc?.summary ?? null } : {},
       );
+      if (!isCurrent()) return;
       // A failed or timed-out read is an unknown balance, not zero: keep
       // whatever was last shown (null renders as "Unavailable").
       const btcUnknown = addresses.all.length === 0 || holdings.unavailable.length === addresses.all.length;
@@ -466,39 +523,50 @@ export default function Dashboard() {
       // the overview. Failure is silent (keeps the last list, else [])
       // because rune balances are an additive display surface -- if the
       // indexer hiccups, the user still sees BTC/Arch/tokens correctly.
-      // The dashboard refresh interval will retry naturally.
+      // The next refresh retries.
       if (ordinalsAddress) {
         indexer
           .getBtcAddressRunes(ordinalsAddress)
-          .then((r) => setRunes(Array.isArray(r?.balances) ? r.balances : []))
-          .catch(() => setRunes((prev) => prev ?? []));
+          .then((r) => {
+            if (isCurrent()) setRunes(Array.isArray(r?.balances) ? r.balances : []);
+          })
+          .catch(() => {
+            if (isCurrent()) setRunes((prev) => prev ?? []);
+          });
       } else {
         setRunes([]);
       }
 
       // Fetch the first page of inscriptions held at this address.
       // Same best-effort pattern: silent fallback to empty on error,
-      // dashboard refresh retries. We stash the indexer instance
+      // the next refresh retries. We stash the indexer instance
       // alongside the data so InscriptionThumb has a stable
       // reference for its content-fetch effect.
       setThumbIndexer(indexer);
       if (ordinalsAddress) {
         indexer
           .getBtcAddressInscriptions(ordinalsAddress)
-          .then((r) =>
-            setInscriptions(Array.isArray(r?.inscriptions) ? r.inscriptions : [])
-          )
-          .catch(() => setInscriptions((prev) => prev ?? []));
+          .then((r) => {
+            if (isCurrent()) setInscriptions(Array.isArray(r?.inscriptions) ? r.inscriptions : []);
+          })
+          .catch(() => {
+            if (isCurrent()) setInscriptions((prev) => prev ?? []);
+          });
       } else {
         setInscriptions([]);
       }
 
       // A transfer between the account's own addresses appears under
       // both; keep the first.
+      let btcTxsFailed = false;
       const btcTxItems: RecentTx[] = [];
       const seenBtcTxids = new Set<string>();
       for (const address of addresses.all) {
-        for (const item of await recentBtcTxsFor(indexer, address, btcExplorerBase, noteRateLimit)) {
+        const items = await recentBtcTxsFor(indexer, address, btcExplorerBase, (e) => {
+          btcTxsFailed = true;
+          noteRateLimit(e);
+        });
+        for (const item of items) {
           if (seenBtcTxids.has(item.txid)) continue;
           seenBtcTxids.add(item.txid);
           btcTxItems.push(item);
@@ -564,13 +632,26 @@ export default function Dashboard() {
         const tb = timestampToMs(b.timestamp) ?? 0;
         return tb - ta;
       });
-      const keepLastActivity = busyForMs !== null;
-      setRecentTxs((prev) => (keepLastActivity && prev ? prev : merged.slice(0, 5)));
+      const archTxsFailed = Boolean(
+        overview?.arch?.recentTransactionsTimedOut ||
+        (overview?.arch?.recentTransactionsError &&
+          !isIndexerAuthError(overview.arch.recentTransactionsError)),
+      );
+      if (!isCurrent()) return;
+      if ((archTxsFailed || btcTxsFailed) && merged.length === 0) {
+        setTxsError(true);
+      } else {
+        const keepLastActivity = busyForMs !== null;
+        setRecentTxs((prev) => (keepLastActivity && prev ? prev : merged.slice(0, 5)));
+      }
       setTxsLoaded(true);
     }).catch((e: any) => {
+      const rateLimited = noteRateLimit(e);
+      if (!isCurrent()) return;
       const msg = e?.message || "Failed to load balances";
       const isNetworkError = /fetch|network|ECONNREFUSED|abort/i.test(msg);
-      if (!noteRateLimit(e) && !isNetworkError) setError(msg);
+      if (!rateLimited && !isNetworkError) setError(msg);
+      setTxsError(true);
       setOverviewLoaded(true);
       setTxsLoaded(true);
     });
@@ -578,29 +659,42 @@ export default function Dashboard() {
     // Reuses the same enrichment the arch-tx classifier awaits above
     // (enrichedTokensPromise). Avoids a duplicate /accounts/:addr/tokens
     // round-trip on every dashboard render.
+    // A failed read keeps the last good list; with none, the section
+    // shows a retry row rather than claiming there are no tokens.
     const tokensPromise = rawTokensPromise.then(async () => {
       try {
-        if (tokensFailed) return;
-        setTokens(await enrichedTokensPromise);
+        if (tokensFailed) {
+          if (isCurrent()) setTokensError(true);
+          return;
+        }
+        const enriched = await enrichedTokensPromise;
+        if (isCurrent()) setTokens(enriched);
       } catch (e: any) {
         console.warn("[Dashboard] enrichIndexerTokens failed:", e?.message);
-        setTokens([]);
+        if (isCurrent()) setTokensError(true);
       } finally {
-        setTokensLoaded(true);
+        if (isCurrent()) setTokensLoaded(true);
       }
     });
 
       await Promise.allSettled([overviewPromise, tokensPromise]);
     } catch (e: any) {
       console.warn("[Dashboard] load failed:", e?.message);
-      if (!noteRateLimit(e)) setError(e?.message || "Failed to load balances");
-      markDashboardLoaded();
-    } finally {
-      if (inFlightFetchKeyRef.current === fetchKey) {
-        inFlightFetchKeyRef.current = null;
+      const rateLimited = noteRateLimit(e);
+      if (isCurrent()) {
+        if (!rateLimited) setError(e?.message || "Failed to load balances");
+        setTokensError(true);
+        setTxsError(true);
+        markDashboardLoaded();
       }
-      lastFetchRef.current = { key: fetchKey, at: Date.now() };
-      setBusyRetryAt(busyForMs === null ? null : Date.now() + busyForMs);
+    } finally {
+      if (isCurrent()) {
+        if (inFlightFetchKeyRef.current === fetchKey) {
+          inFlightFetchKeyRef.current = null;
+        }
+        lastFetchRef.current = { key: fetchKey, at: Date.now() };
+        setBusyRetryAt(busyForMs === null ? null : Date.now() + busyForMs);
+      }
     }
   }, [
     activeAccount?.id,
@@ -616,6 +710,15 @@ export default function Dashboard() {
   useEffect(() => {
     fetchAll();
   }, [fetchAll]);
+
+  // Leaving the page: whatever is still in flight has nowhere to land.
+  useEffect(() => {
+    const seq = fetchSeqRef.current;
+    return () => {
+      seq.reset();
+      inFlightFetchKeyRef.current = null;
+    };
+  }, []);
 
   const busySeconds = useRetryCountdown(busyRetryAt, () => {
     void fetchAll({ noCache: true });
@@ -633,6 +736,9 @@ export default function Dashboard() {
 
   const handleAirdrop = useCallback(async () => {
     if (!archAddress) return;
+    // The poll runs up to 30 s; stop writing once another account or
+    // network is shown (or the page is gone).
+    const isCurrent = fetchSeqRef.current.watchKey();
     setAirdropLoading(true);
     try {
       const indexer = await getIndexer();
@@ -642,8 +748,10 @@ export default function Dashboard() {
       const POLL_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
       for (const delay of POLL_DELAYS_MS) {
         await new Promise((r) => setTimeout(r, delay));
+        if (!isCurrent()) return;
         try {
           const fresh = await indexer.getAccountSummary(archAddress);
+          if (!isCurrent()) return;
           const newLamports = fresh?.lamports_balance ?? (fresh as any)?.lamports ?? 0;
           if (newLamports !== prevLamports) {
             setArchLamports(newLamports);
@@ -657,11 +765,15 @@ export default function Dashboard() {
         }
       }
     } catch (e: any) {
-      setError(e?.message || "Airdrop failed");
+      if (isCurrent()) setError(e?.message || "Airdrop failed");
     } finally {
-      setAirdropLoading(false);
+      if (isCurrent()) setAirdropLoading(false);
     }
   }, [archAddress, archLamports]);
+
+  const retryLoad = useCallback(() => {
+    void fetchAll({ noCache: true });
+  }, [fetchAll]);
 
   const isTestnet = state.network === "testnet4";
   const ansEnabled = isAnsEnabledForNetwork(state.network);
@@ -671,6 +783,11 @@ export default function Dashboard() {
   const retryPending = busyRetryAt !== null && (btcBalance === null || archLamports === null);
   const balancesReady = overviewLoaded && !retryPending;
   const archUnavailable = archLamports === null;
+  // While a rate-limit retry is pending a missing section is still loading.
+  const showTokensError = tokensLoaded && tokens === null && tokensError && busyRetryAt === null;
+  const showTxsError = txsLoaded && recentTxs === null && txsError && busyRetryAt === null;
+  // Stable between renders so the hero doesn't re-value on every countdown tick.
+  const heroTokens = useMemo(() => tokens ?? [], [tokens]);
   const canSign = activeAccount ? signerInfo(activeAccount).canSign : false;
   const btcAddresses = activeAccount
     ? resolveAccountAddresses(activeAccount, state.network)
@@ -696,9 +813,10 @@ export default function Dashboard() {
             btcSats: btcBalance === null ? null : btcBalance + btcPending,
             btcPartial: Object.values(btcByAddress).some((s) => s === null),
             archLamports,
-            tokenCount: tokens?.length ?? 0,
+            tokenCount: tokens === null ? null : tokens.length,
+            tokensUnavailable: showTokensError,
           }}
-          tokens={tokens ?? []}
+          tokens={heroTokens}
           refreshing={refreshing}
           onRefresh={handleRefresh}
         />
@@ -880,7 +998,7 @@ export default function Dashboard() {
                         <div
                           className="asset-row clickable"
                           key={tk.mint}
-                          onClick={() => navigate(`/tokens/${encodeURIComponent(tk.mint)}`)}
+                          {...rowButtonProps(() => navigate(`/tokens/${encodeURIComponent(tk.mint)}`))}
                         >
                           <TokenIcon
                             image={tk.image}
@@ -893,7 +1011,7 @@ export default function Dashboard() {
                             <div className="asset-sub">{tk.symbol}</div>
                           </div>
                           <div className="asset-balance-group">
-                            <div className="asset-balance">{tk.uiAmount}</div>
+                            <div className="asset-balance" title={`${tk.uiAmount} ${tk.symbol}`}>{tk.uiAmount}</div>
                             {usd != null && (
                               <div className="asset-balance-usd">{formatUsd(usd)}</div>
                             )}
@@ -902,7 +1020,7 @@ export default function Dashboard() {
                       );
                     })}
                     {hiddenCount > 0 && (
-                      <div className="token-more-row" onClick={() => navigate("/tokens")}>
+                      <div className="token-more-row" {...rowButtonProps(() => navigate("/tokens"))}>
                         <div className="asset-icon apl">
                           <ArchIcon size={24} color="var(--color-usd)" />
                         </div>
@@ -917,7 +1035,9 @@ export default function Dashboard() {
                   </>
                 );
               })()
-            : <SkeletonAssetRow />
+            : showTokensError
+              ? <SectionError message="Couldn't load tokens" onRetry={retryLoad} />
+              : <SkeletonAssetRow />
           }
 
           {/* Runes -- Bitcoin-native fungible tokens. Each row
@@ -928,7 +1048,7 @@ export default function Dashboard() {
               <div
                 className="asset-row clickable"
                 key={r.rune_id}
-                onClick={() => navigate(`/rune/${encodeURIComponent(r.rune_id)}`)}
+                {...rowButtonProps(() => navigate(`/rune/${encodeURIComponent(r.rune_id)}`))}
                 title={`View ${r.spaced_name}`}
               >
                 <div className="asset-icon rune">
@@ -950,7 +1070,7 @@ export default function Dashboard() {
           {thumbIndexer && inscriptions && inscriptions.length > 0 && (
             <div
               className="asset-row clickable collectibles-row"
-              onClick={() => navigate("/collectibles")}
+              {...rowButtonProps(() => navigate("/collectibles"))}
               title="View all collectibles"
             >
               <div className="asset-icon collectibles">
@@ -1025,6 +1145,8 @@ export default function Dashboard() {
                 No recent transactions
               </div>
             )
+          ) : showTxsError ? (
+            <SectionError message="Couldn't load recent activity" onRetry={retryLoad} />
           ) : (
             <>
               <SkeletonTxRow />

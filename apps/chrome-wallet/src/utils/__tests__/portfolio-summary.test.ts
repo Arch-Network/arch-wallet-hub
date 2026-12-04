@@ -83,4 +83,23 @@ describe("describePortfolio", () => {
     const h = describePortfolio(snapshot({}), valuation({}));
     expect(h).toEqual({ tone: "value", primary: "$90.00", secondary: "Portfolio value", notes: [] });
   });
+
+  it("doesn't call a wallet empty while its tokens are unknown", () => {
+    const loading = describePortfolio(snapshot({ btcSats: 0, tokenCount: null }), valuation({ totalUsd: 0 }));
+    expect(loading.tone).not.toBe("empty");
+    expect(loading.secondary).not.toBe("No assets yet");
+
+    const testnet = describePortfolio(
+      snapshot({ network: "testnet4", btcSats: 0, tokenCount: null, tokensUnavailable: true }),
+      null,
+    );
+    expect(testnet.secondary).not.toBe("No assets yet");
+    expect(testnet.notes).toContain("Token balances couldn't be loaded");
+  });
+
+  it("marks a total that leaves out unreadable tokens as partial", () => {
+    const h = describePortfolio(snapshot({ tokenCount: null, tokensUnavailable: true }), valuation({}));
+    expect(h.secondary).toBe("Partial value");
+    expect(h.notes).toContain("Token balances couldn't be loaded");
+  });
 });
