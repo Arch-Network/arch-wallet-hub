@@ -263,7 +263,7 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
 
       const body = request.body as any;
       const route = "POST /v1/turnkey/passkey-wallets";
-      const requestHash = computeRequestHash(body);
+      const requestHash = computeRequestHash(body, request.headers["x-network"]);
 
       const db = getDbPool();
       const consumed = await withDbTransaction(db, async (client) => {
@@ -500,7 +500,7 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
 
       const body = request.body as any;
       const route = "POST /v1/turnkey/email-wallets";
-      const requestHash = computeRequestHash(body);
+      const requestHash = computeRequestHash(body, request.headers["x-network"]);
 
       const db = getDbPool();
       const consumed = await withDbTransaction(db, async (client) => {
@@ -781,7 +781,8 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
       schema: {
         summary: "Get stored Turnkey wallet resource metadata",
         tags: ["turnkey"],
-        params: Type.Object({ resourceId: Type.String() }),
+        // turnkey_resources.id is a uuid column.
+        params: Type.Object({ resourceId: Type.String({ format: "uuid" }) }),
         querystring: Type.Object({ externalUserId: Type.String({ minLength: 1 }) }),
         response: { 200: GetWalletResponse }
       }

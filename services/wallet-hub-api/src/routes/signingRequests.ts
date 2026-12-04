@@ -18,7 +18,7 @@ import bs58 from "bs58";
 import { secp256k1, schnorr } from "@noble/curves/secp256k1";
 import { resolveArchAccountAddress, archAccountFromInternalKey, archAccountFromWalletPublicKey } from "../arch/address.js";
 import { address as btcAddress } from "bitcoinjs-lib";
-import { indexerForRequest, archRpcUrlForRequest, requestNetwork } from "../indexer/forRequest.js";
+import { optionalIndexerForRequest, archRpcUrlForRequest, requestNetwork } from "../indexer/forRequest.js";
 import type { IndexerClient } from "../indexer/client.js";
 
 const U64_DECIMAL_PATTERN = "^[0-9]{1,20}$";
@@ -115,8 +115,10 @@ const SigningRequestReadiness = Type.Object({
   requiredConfirmations: Type.Optional(Type.Integer({ minimum: 0 }))
 });
 
-const GetSigningRequestParams = Type.Object({
-  id: Type.String({ minLength: 1 })
+// signing_requests.id is a uuid column: a malformed id is a 400 here, not a
+// Postgres 22P02 turned into a 500.
+const SigningRequestIdParams = Type.Object({
+  id: Type.String({ format: "uuid" })
 });
 
 const GetSigningRequestResponse = Type.Object({
@@ -387,7 +389,7 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
       schema: {
         summary: "Get a signing request (including live readiness status)",
         tags: ["signing-requests"],
-        params: GetSigningRequestParams,
+        params: SigningRequestIdParams,
         response: { 200: GetSigningRequestResponse }
       }
     },
@@ -443,7 +445,9 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
       let readiness: any = { status: "unknown", reason: "NotApplicable" };
       try {
         if (row.action_type === "arch.transfer" || row.action_type === "arch.token_transfer") {
-          const indexer = indexerForRequest(request, reply);
+          // Readiness is best-effort: no Indexer is no answer from it, not a 501
+          // sent ahead of the 200 this handler returns.
+          const indexer = optionalIndexerForRequest(request);
           const archRpc = archRpcUrl ? createArchRpcClient(archRpcUrl) : null;
           const display: any = row.display_json ?? {};
           const fromArch = String(display?.from?.archAccountAddress ?? "");
@@ -847,7 +851,7 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
             archRpc,
             payerPubkey,
             requiredConfirmations: server.config.BTC_MIN_CONFIRMATIONS ?? 20,
-            indexer: indexerForRequest(request, reply),
+            indexer: optionalIndexerForRequest(request),
             requireAnchoredUtxo: Boolean(server.config.ARCH_TRANSFER_REQUIRE_ANCHORED_UTXO)
           });
           
@@ -895,7 +899,7 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
         if (!useIdempotentAtaCreate) {
           let indexedDestAta: Uint8Array | null = null;
           try {
-            const indexer = indexerForRequest(request, reply);
+            const indexer = optionalIndexerForRequest(request);
             if (!indexer) throw new Error("Indexer not configured");
             const [senderTokens, recipientTokens] = await Promise.all([
               indexer.getAccountTokens(signerArchAccountAddress),
@@ -1081,7 +1085,7 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
       schema: {
         summary: "Submit signature for a signing request (external signer)",
         tags: ["signing-requests"],
-        params: Type.Object({ id: Type.String() }),
+        params: SigningRequestIdParams,
         body: SubmitSignatureBody,
         response: { 200: SubmitSignatureResponse }
       }
@@ -1131,7 +1135,7 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
           archRpc,
           payerPubkey,
           requiredConfirmations: server.config.BTC_MIN_CONFIRMATIONS ?? 20,
-          indexer: indexerForRequest(request, reply),
+          indexer: optionalIndexerForRequest(request),
           requireAnchoredUtxo: Boolean(server.config.ARCH_TRANSFER_REQUIRE_ANCHORED_UTXO)
         });
         if (readiness.status === "not_ready") {

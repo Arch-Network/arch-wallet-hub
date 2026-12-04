@@ -3,6 +3,7 @@ import Fastify from "fastify";
 import { registerSessionAuth } from "../../plugins/sessionAuth.js";
 import { registerAuthSessionRoutes } from "../authSessions.js";
 import { registerBtcTransactionRoutes } from "../btcTransactions.js";
+import { registerTurnkeyRoutes } from "../turnkey.js";
 
 /**
  * Regression guard for the raw HTTP 500 on routes that accept a
@@ -23,6 +24,7 @@ async function buildApp() {
   await app.register(registerSessionAuth);
   await app.register(registerAuthSessionRoutes, { prefix: "/v1" });
   await app.register(registerBtcTransactionRoutes, { prefix: "/v1" });
+  await app.register(registerTurnkeyRoutes, { prefix: "/v1" });
   await app.ready();
   return app;
 }
@@ -69,6 +71,18 @@ describe("turnkeyResourceId UUID validation (22P02 500 regression)", () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.body).toContain("challengeId");
+    expect(res.body).not.toContain("22P02");
+    await app.close();
+  });
+
+  it("400s a non-UUID resourceId on GET /turnkey/wallets/:resourceId", async () => {
+    const app = await buildApp();
+    const res = await app.inject({
+      method: "GET",
+      url: "/v1/turnkey/wallets/not-a-uuid-resource?externalUserId=user-1",
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("resourceId");
     expect(res.body).not.toContain("22P02");
     await app.close();
   });

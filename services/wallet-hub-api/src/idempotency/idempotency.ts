@@ -19,8 +19,15 @@ export function sha256Hex(input: string) {
   return crypto.createHash("sha256").update(input).digest("hex");
 }
 
-export function computeRequestHash(body: unknown) {
-  return sha256Hex(stableStringify(body));
+/**
+ * The hash a reused Idempotency-Key must match. The network the request is
+ * for (`x-network`, read the way the routes read it: `mainnet` or else
+ * testnet) is part of it, since the same body makes a different wallet on
+ * each network.
+ */
+export function computeRequestHash(body: unknown, networkHeader?: string | string[]) {
+  const network = typeof networkHeader === "string" && networkHeader.toLowerCase() === "mainnet" ? "mainnet" : "testnet";
+  return sha256Hex(stableStringify({ body, network }));
 }
 
 export type ConsumeIdempotencyKeyResult =
@@ -37,20 +44,18 @@ export async function consumeIdempotencyKey(params: {
   route: string;
   requestHash: string;
 }): Promise<ConsumeIdempotencyKeyResult> {
-  const existing = await getIdempotencyRow(params.client, {
-    appId: params.appId,
-    key: params.key,
-    route: params.route
-  });
+  const lookup = { appId: params.appId, key: params.key, route: params.route };
+  let existing = await getIdempotencyRow(params.client, lookup);
 
   if (!existing) {
-    const row = await insertIdempotencyRow(params.client, {
-      appId: params.appId,
-      key: params.key,
-      route: params.route,
-      requestHash: params.requestHash
-    });
-    return { kind: "created", row };
+    const row = await insertIdempotencyRow(params.client, { ...lookup, requestHash: params.requestHash });
+    if (row) return { kind: "created", row };
+    // A concurrent first use inserted it between our read and our insert;
+    // answer as a sequential duplicate would be answered.
+    existing = await getIdempotencyRow(params.client, lookup);
+    if (!existing) {
+      return { kind: "in_progress", reason: "Request with this Idempotency-Key is still pending" };
+    }
   }
 
   if (existing.request_hash !== params.requestHash) {

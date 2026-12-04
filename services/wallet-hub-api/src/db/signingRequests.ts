@@ -126,30 +126,41 @@ export async function markSigningRequestSubmitted(client: PoolClient, params: {
   return (res.rowCount ?? 0) > 0;
 }
 
+/**
+ * `submitted` -> `succeeded`. The `AND status = 'submitted'` precondition
+ * keeps a late writer (a GET reconcile racing the submit handler) from
+ * overwriting a row that already reached a terminal state. Returns whether
+ * this caller moved the row.
+ */
 export async function markSigningRequestSucceeded(client: PoolClient, params: {
   id: string;
   resultJson: unknown;
-}) {
-  await client.query(
+}): Promise<boolean> {
+  const res = await client.query(
     `
       UPDATE signing_requests
       SET status = 'succeeded', result_json = $2::jsonb, updated_at = NOW()
       WHERE id = $1
+        AND status = 'submitted'
     `,
     [params.id, JSON.stringify(params.resultJson)]
   );
+  return (res.rowCount ?? 0) > 0;
 }
 
+/** `submitted` -> `failed`, on the same terms as `markSigningRequestSucceeded`. */
 export async function markSigningRequestFailed(client: PoolClient, params: {
   id: string;
   errorJson: unknown;
-}) {
-  await client.query(
+}): Promise<boolean> {
+  const res = await client.query(
     `
       UPDATE signing_requests
       SET status = 'failed', error_json = $2::jsonb, updated_at = NOW()
       WHERE id = $1
+        AND status = 'submitted'
     `,
     [params.id, JSON.stringify(params.errorJson)]
   );
+  return (res.rowCount ?? 0) > 0;
 }

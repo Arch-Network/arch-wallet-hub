@@ -18,15 +18,17 @@ export function requestNetwork(request: FastifyRequest): ArchNetwork {
  * routes can `if (!indexer) return;` and skip the rest.
  */
 export function indexerForRequest(request: FastifyRequest, reply: FastifyReply): IndexerClient | null {
-  const network = requestNetwork(request);
-  const client = getNetworkIndexerClient(network);
-  if (client) return client;
-  const fallback = getIndexerClient();
-  if (!fallback) {
-    reply.notImplemented("Indexer not configured (INDEXER_BASE_URL missing)");
-    return null;
-  }
-  return fallback;
+  const client = optionalIndexerForRequest(request);
+  if (!client) reply.notImplemented("Indexer not configured (INDEXER_BASE_URL missing)");
+  return client;
+}
+
+/**
+ * The same client, or null without touching the reply: for a route that
+ * carries on without an Indexer and sends its own answer.
+ */
+export function optionalIndexerForRequest(request: FastifyRequest): IndexerClient | null {
+  return getNetworkIndexerClient(requestNetwork(request)) ?? getIndexerClient();
 }
 
 /**
