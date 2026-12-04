@@ -29,6 +29,7 @@ import type { IndexedDbStamper } from "@turnkey/indexed-db-stamper";
 import { ensureHubSession } from "../utils/hub-session";
 import { clearAllHubTokens } from "../utils/hub-session-store";
 import { readOpenAsPreference, writeOpenAsPreference } from "./open-as-preference";
+import { permissionsForConnect, spendingCapsOf } from "./site-permissions";
 
 const LEGACY_EC2_HUB_BASE_URL = "http://44.222.123.237:3005";
 /**
@@ -912,12 +913,20 @@ export const walletStore = {
     await keystore.changePassword(oldPassword, newPassword);
   },
 
+  /**
+   * Record an approved connect. Without explicit `site.permissions`,
+   * keeps what's stored for the origin (or the caps it had before it
+   * disconnected itself) so re-connecting can't reset a spending cap.
+   */
   async connectSite(origin: string, site: ConnectedSite): Promise<void> {
     const state = await this.requireUnlockedState();
-    state.connectedSites[origin] = {
-      ...site,
-      permissions: site.permissions ?? { ...DEFAULT_SITE_PERMISSIONS },
-    };
+    const permissions = permissionsForConnect({
+      supplied: site.permissions,
+      existing: state.connectedSites[origin],
+      retainedCaps: state.disconnectedSiteCaps?.[origin],
+    });
+    state.connectedSites[origin] = { ...site, permissions };
+    if (state.disconnectedSiteCaps) delete state.disconnectedSiteCaps[origin];
     await savePlaintextState(state);
   },
 
@@ -929,9 +938,25 @@ export const walletStore = {
     await savePlaintextState(state);
   },
 
-  async disconnectSite(origin: string): Promise<void> {
+  /**
+   * Remove a connected site. `retainSpendingCaps` (the dapp's own
+   * DISCONNECT) keeps its daily caps for the next connect; the user
+   * removing the site in Settings forgets them.
+   */
+  async disconnectSite(
+    origin: string,
+    opts: { retainSpendingCaps?: boolean } = {},
+  ): Promise<void> {
     const state = await this.requireUnlockedState();
+    const caps = opts.retainSpendingCaps
+      ? spendingCapsOf(state.connectedSites[origin])
+      : undefined;
     delete state.connectedSites[origin];
+    if (caps) {
+      state.disconnectedSiteCaps = { ...state.disconnectedSiteCaps, [origin]: caps };
+    } else if (!opts.retainSpendingCaps && state.disconnectedSiteCaps) {
+      delete state.disconnectedSiteCaps[origin];
+    }
     await savePlaintextState(state);
   },
 

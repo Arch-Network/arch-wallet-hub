@@ -10,10 +10,8 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { IframeStamper } from "@turnkey/iframe-stamper";
 import { useWallet } from "../../hooks/useWallet";
 import { sessionManager } from "../../session/SessionManager";
-import {
-  EmailSessionNeededError,
-  ensureSigningSessionForAccount,
-} from "../../session/ensure-signing-session";
+import { EmailSessionNeededError } from "../../session/ensure-signing-session";
+import { verifyFreshlyForExport } from "../../session/export-verification";
 import SessionBootstrapper from "../../session/SessionBootstrapper";
 import BackBar from "../../components/BackBar";
 import { isTurnkeyAccount, type WalletAccount } from "../../state/types";
@@ -40,9 +38,10 @@ export default function ExportKey() {
   const [phase, setPhase] = useState<"intro" | "working" | "revealed">("intro");
   const [error, setError] = useState<string | null>(null);
   const [otpAccount, setOtpAccount] = useState<WalletAccount | null>(null);
+  const [pendingPostOtpRevealAccountId, setPendingPostOtpRevealAccountId] = useState<string | null>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const stamperRef = useRef<IframeStamper | null>(null);
-  const revealAgain = useRef<(() => Promise<void>) | null>(null);
+  const revealRef = useRef<(opts?: { emailCodeJustVerified?: boolean }) => Promise<void>>(async () => {});
 
   useEffect(() => {
     return () => {
@@ -57,14 +56,15 @@ export default function ExportKey() {
     setPhase("intro");
   };
 
-  const reveal = async () => {
+  const reveal = async (opts: { emailCodeJustVerified?: boolean } = {}) => {
     if (!activeAccount || !isTurnkeyAccount(activeAccount) || !material) return;
     setError(null);
     setPhase("working");
     const account = activeAccount;
     try {
-      const existing = await sessionManager.ensureClient(account.id);
-      if (!existing && account.authMethod === "passkey" && isInSidePanel()) {
+      // Export always re-verifies (passkey tap / email code), so a
+      // passkey wallet always needs the prompt the side panel can't show.
+      if (account.authMethod === "passkey" && isInSidePanel()) {
         await openWalletPopup({
           path: "/export",
           query: { material },
@@ -73,7 +73,9 @@ export default function ExportKey() {
         setError("Continue in the popup window. The side panel can't show the passkey prompt.");
         return;
       }
-      await ensureSigningSessionForAccount(account);
+      // Fresh verification even if a signing session is live: a session
+      // opened up to an hour ago must not be enough to reveal the secret.
+      await verifyFreshlyForExport(account, opts);
       const client = await sessionManager.ensureClient(account.id);
       if (!client) throw new Error("Signing session didn't open. Unlock the wallet and try again.");
       const container = frameRef.current;
@@ -100,7 +102,6 @@ export default function ExportKey() {
       stamperRef.current?.clear();
       stamperRef.current = null;
       if (err instanceof EmailSessionNeededError) {
-        revealAgain.current = reveal;
         setOtpAccount(account);
         setPhase("intro");
         return;
@@ -109,18 +110,41 @@ export default function ExportKey() {
       setError(err instanceof Error ? err.message : "Could not export this wallet.");
     }
   };
+  revealRef.current = reveal;
+
+  // Resume reveal only after `otpAccount` has been cleared and React has
+  // committed the main export DOM (mounting `frameRef.current`).
+  useEffect(() => {
+    if (otpAccount || !pendingPostOtpRevealAccountId) return;
+    if (activeAccount?.id !== pendingPostOtpRevealAccountId) {
+      setPendingPostOtpRevealAccountId(null);
+      return;
+    }
+    setPendingPostOtpRevealAccountId(null);
+    void revealRef.current({ emailCodeJustVerified: true });
+  }, [otpAccount, pendingPostOtpRevealAccountId, activeAccount?.id]);
 
   if (otpAccount) {
     return (
       <>
-        <BackBar onBack={() => setOtpAccount(null)} title="Verify email" />
+        <BackBar
+          onBack={() => {
+            setPendingPostOtpRevealAccountId(null);
+            setOtpAccount(null);
+          }}
+          title="Verify email"
+        />
         <SessionBootstrapper
           account={otpAccount}
           onReady={() => {
+            const verifiedAccountId = otpAccount.id;
             setOtpAccount(null);
-            void revealAgain.current?.();
+            setPendingPostOtpRevealAccountId(verifiedAccountId);
           }}
-          onCancel={() => setOtpAccount(null)}
+          onCancel={() => {
+            setPendingPostOtpRevealAccountId(null);
+            setOtpAccount(null);
+          }}
         />
       </>
     );

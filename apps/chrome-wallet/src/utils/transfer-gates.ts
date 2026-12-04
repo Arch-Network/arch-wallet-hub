@@ -135,7 +135,21 @@ export type ArchSpendCapGate =
   | { state: "loading" }
   | { state: "ok" }
   | { state: "invalid-amount" }
+  | { state: "error" }
   | { state: "cap-blocked"; capLamports: bigint; recentLamports: bigint };
+
+/**
+ * Whether a daily spend-cap gate (ARCH or BTC) must keep Approve
+ * disabled. Fails closed: approve only once the check has finished
+ * and passed (or doesn't apply), never while it's loading or after it
+ * couldn't read the cap or the spend log.
+ */
+export function spendCapGateBlocksApprove(gate: { state: string }): boolean {
+  return gate.state !== "ok" && gate.state !== "n/a";
+}
+
+export const SPEND_CAP_UNAVAILABLE_MESSAGE =
+  "Couldn't check this site's daily spend cap. Close this window and try again.";
 
 /**
  * Per-origin daily spend cap for SEND_TRANSFER. The cap lives in the
