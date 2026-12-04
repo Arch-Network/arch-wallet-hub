@@ -44,4 +44,14 @@ describe("createStandaloneHubClient", () => {
     getState.mockResolvedValue({ ...DEFAULT_STATE, hubApiKey: "" });
     await expect(createStandaloneHubClient("missing key")).rejects.toThrow("missing key");
   });
+
+  it("refuses a plaintext HTTP Hub URL on mainnet", async () => {
+    getState.mockResolvedValue({
+      ...DEFAULT_STATE,
+      network: "mainnet",
+      hubBaseUrl: "http://hub.arch.network",
+      hubApiKey: "k",
+    });
+    await expect(createStandaloneHubClient("missing key")).rejects.toThrow(/non-HTTPS Hub on mainnet/);
+  });
 });

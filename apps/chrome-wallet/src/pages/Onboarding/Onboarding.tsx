@@ -20,6 +20,7 @@ import {
   openWalletPopup,
 } from "../../utils/runtime-context";
 import {
+  isWatchAccount,
   type AppState,
   type ExternalWalletProvider,
   type WalletAccount,
@@ -199,21 +200,25 @@ async function sessionTokenForExistingUser(state: AppState): Promise<string> {
     if (token) return token;
   }
   const active = state.accounts.find((a) => a.id === state.activeAccountId);
-  if (!active) throw new Error("No active wallet to sign in to the server with.");
+  const signer =
+    (active && !isWatchAccount(active)
+      ? active
+      : state.accounts.find((a) => !isWatchAccount(a))) ?? null;
+  if (!signer) throw new Error("No signing wallet available to sign in to the server with.");
   try {
-    await mintHubSessionWithRecovery(active, state.network);
+    await mintHubSessionWithRecovery(signer, state.network);
   } catch (e) {
     if (e instanceof EmailSessionNeededError) {
       throw new Error(
-        `"${active.label}" uses email sign-in. Verify it by email from the dashboard, then add the new wallet.`,
+        `"${signer.label}" uses email sign-in. Sign in to it by email first (lock and unlock, or start a send), then add the new wallet.`,
       );
     }
     throw e;
   }
-  const token = await readHubToken(externalUserId, active.id);
+  const token = await readHubToken(externalUserId, signer.id);
   if (!token) {
     throw new Error(
-      `Couldn't sign in to the server with "${active.label}". Lock and unlock the wallet, then try again.`,
+      `Couldn't sign in to the server with "${signer.label}". Lock and unlock the wallet, then try again.`,
     );
   }
   return token;
@@ -259,9 +264,6 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   // been sent. Cancelling after that point would leave a server-side
   // wallet this device never stores.
   const [cancellable, setCancellable] = useState(true);
-  // Why the session for the wallets already here couldn't be minted
-  // (addMode), shown if the Hub then refuses the request with a 401.
-  const sessionFailureRef = useRef<string | null>(null);
 
   // `lastWizardStep` collapses the password screen out of the
   // flow when we're adding a wallet to an already-unlocked
@@ -323,23 +325,23 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     // one unless the request carries that user's session. Not every user
     // needs one (watch-only wallets have no Hub credentials), so a failed
     // mint isn't fatal here; hubErrorMessage reports it if the Hub 401s.
-    sessionFailureRef.current = null;
+    let sessionFailure: string | null = null;
     if (addMode && state) {
       try {
         client.setSessionToken(await sessionTokenForExistingUser(state));
       } catch (e: any) {
-        sessionFailureRef.current = e?.message || "Couldn't sign in to the server.";
+        sessionFailure = e?.message || "Couldn't sign in to the server.";
       }
     }
-    return client;
+    return { client, sessionFailure };
   }, [addMode]);
 
   /** User-facing text for a failed create/link request. */
   const hubErrorMessage = useCallback(
-    (e: any, fallback: string): string => {
+    (e: any, fallback: string, sessionFailure: string | null): string => {
       if (isExistingHubUserWithoutSessionError(e)) {
         if (!addMode) return EXISTING_HUB_USER_MESSAGE;
-        if (sessionFailureRef.current) return sessionFailureRef.current;
+        if (sessionFailure) return sessionFailure;
       }
       return fallback;
     },
@@ -426,8 +428,12 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     setStep("creating");
     setError(null);
     setStatusMessage("Fetching server configuration...");
+    let sessionFailure: string | null = null;
     try {
-      const client = await buildClient();
+      const built = await buildClient();
+      if (!isCurrentAttempt(attempt)) return;
+      const client = built.client;
+      sessionFailure = built.sessionFailure;
       const externalUserId = await getExternalUserId();
 
       const config = await withTimeout(
@@ -505,7 +511,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       finishOnboarding();
     } catch (e: any) {
       if (!isCurrentAttempt(attempt)) return;
-      setError(hubErrorMessage(e, e?.message || "Failed to create passkey wallet"));
+      setError(hubErrorMessage(e, e?.message || "Failed to create passkey wallet", sessionFailure));
       setStep("welcome");
     }
   }, [finishOnboarding, buildClient, addMode, walletName, email, password, validatePassword, beginAttempt, isCurrentAttempt, hubErrorMessage]);
@@ -533,7 +539,8 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     setError(null);
     setStatusMessage("Sending a code to your email...");
     try {
-      const client = await buildClient();
+      const { client } = await buildClient();
+      if (!isCurrentAttempt(attempt)) return;
       const started = await withTimeout(
         client.startEmailSignIn({ email: trimmedEmail }),
         45_000,
@@ -575,7 +582,8 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     let verifySent = false;
     let verifyAnswered = false;
     try {
-      const client = await buildClient();
+      const { client } = await buildClient();
+      if (!isCurrentAttempt(attempt)) return;
       const keypair = await generateRecoveryKeypair();
       const encryptedOtpBundle = await encryptOtpCodeToBundle(
         code,
@@ -737,10 +745,14 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     setInstallLink(null);
     setStatusMessage("Connecting to your wallet...");
     let phase: string = "init";
+    let sessionFailure: string | null = null;
     try {
       phase = "buildClient";
       console.log("[ArchWallet] external onboarding:", phase);
-      const client = await buildClient();
+      const built = await buildClient();
+      if (!isCurrentAttempt(attempt)) return;
+      const client = built.client;
+      sessionFailure = built.sessionFailure;
       const state = await walletStore.getState().catch(() => null);
       const externalUserId = await getExternalUserId();
       const adapter = getExternalWalletAdapter(externalProvider);
@@ -855,17 +867,23 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       setError(
         e instanceof BridgeError
           ? e.message
-          : hubErrorMessage(e, `[${phase}] ${e?.message || "Failed to connect external wallet"}`),
+          : hubErrorMessage(
+              e,
+              `[${phase}] ${e?.message || "Failed to connect external wallet"}`,
+              sessionFailure,
+            ),
       );
       setStep("welcome");
     } finally {
-      // Tear down the background-managed connector popup regardless of
-      // success/failure. Background also auto-closes on idle as a
-      // belt-and-braces safety net.
-      try {
-        await chrome.runtime.sendMessage({ type: "CLOSE_EXTERNAL_CONNECTOR" });
-      } catch {
-        /* SW gone / no connector ever opened */
+      // Tear down the background-managed connector popup only if this
+      // attempt is still current; Cancel already closed it and a newer
+      // attempt may have opened a fresh one.
+      if (isCurrentAttempt(attempt)) {
+        try {
+          await chrome.runtime.sendMessage({ type: "CLOSE_EXTERNAL_CONNECTOR" });
+        } catch {
+          /* SW gone / no connector ever opened */
+        }
       }
     }
   }, [

@@ -188,6 +188,7 @@ export default function SessionBootstrapper({
   const restartWithFreshChallenge = useCallback((notice: string) => {
     setChallengeId(null);
     setCandidateToken(null);
+    setOtpTargetBundle(null);
     setOtp("");
     setResendCooldown(0);
     setError(notice);

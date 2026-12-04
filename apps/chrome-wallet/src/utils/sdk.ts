@@ -77,9 +77,12 @@ export async function createStandaloneHubClient(
   const state = await walletStore.getState().catch(() => null);
   const apiKey = state?.hubApiKey || DEFAULT_HUB_API_KEY || "";
   if (!apiKey) throw new Error(missingKeyMessage);
+  const baseUrl = state?.hubBaseUrl || DEFAULT_HUB_BASE_URL;
+  const network = networkIdToArch(state?.network ?? DEFAULT_STATE.network);
+  assertSecureUrl(baseUrl, network);
   const client = new WalletHubClient({
-    baseUrl: state?.hubBaseUrl || DEFAULT_HUB_BASE_URL,
-    network: networkIdToArch(state?.network ?? DEFAULT_STATE.network),
+    baseUrl,
+    network,
     apiKey,
   });
   return { client, state };
