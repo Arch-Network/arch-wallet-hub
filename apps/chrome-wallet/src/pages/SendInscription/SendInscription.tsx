@@ -50,7 +50,7 @@ import { signerInfo } from "../../wallets/capabilities";
 import { reopenForExternalSigning } from "../../utils/runtime-context";
 import { broadcastOrReconcile } from "../../utils/btc-broadcast";
 import { buildExplorerUrl, notifyTxBroadcast } from "../../utils/notifications";
-import { formatBtc } from "../../utils/format";
+import { formatBtcAmount } from "../../utils/format";
 import BackBar from "../../components/BackBar";
 import { InscriptionThumb } from "../../components/InscriptionThumb";
 import {
@@ -59,6 +59,13 @@ import {
   saveSendForm,
 } from "../../state/send-form-session";
 import ErrorBanner from "../../components/ErrorBanner";
+import WatchOnlyNotice from "../SendRune/WatchOnlyNotice";
+import {
+  describeBroadcastError,
+  describeLoadError,
+  describePrepareError,
+  describeSignError,
+} from "../SendRune/send-errors";
 
 type Step = "form" | "confirm" | "sent";
 
@@ -73,10 +80,16 @@ export default function SendInscription() {
   const { state, activeAccount } = useWallet();
 
   const inscriptionId = decodeURIComponent(idParam ?? "");
+  // Watch-only accounts can see the form but never sign; the notice
+  // says why and the Review / Sign buttons stay disabled.
+  const canSign = activeAccount ? signerInfo(activeAccount).canSign : false;
 
   const [indexer, setIndexer] = useState<IndexerClient | null>(null);
   const [summary, setSummary] = useState<BtcInscriptionSummary | null>(null);
   const [loadError, setLoadError] = useState<string>("");
+  // Only a failed read is worth retrying; "not found" is an answer.
+  const [loadRetryable, setLoadRetryable] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const [step, setStep] = useState<Step>("form");
   const [recipient, setRecipient] = useState<string>("");
@@ -86,12 +99,36 @@ export default function SendInscription() {
   const [signStatus, setSignStatus] = useState<string>("");
   const [error, setError] = useState<string>("");
   const [sentTxid, setSentTxid] = useState<string>("");
+  // Set synchronously on click so a double-click can't start a second
+  // prepare or sign before React re-renders the disabled button.
+  const busyRef = useRef(false);
+
+  // A prepared PSBT belongs to the account + network it was built for.
+  // Switching either drops back to the form so the review screen never
+  // shows (or signs) the previous account's transaction.
+  const flowKey = `${activeAccount?.id ?? ""}|${state.network}`;
+  const flowKeyRef = useRef(flowKey);
+  const flowSeqRef = useRef(0);
+  useEffect(() => {
+    if (flowKeyRef.current === flowKey) return;
+    flowKeyRef.current = flowKey;
+    flowSeqRef.current += 1;
+    busyRef.current = false;
+    setPreparing(false);
+    setSigning(false);
+    setSignStatus("");
+    setStep("form");
+    setPrepared(null);
+    setError("");
+    setSentTxid("");
+  }, [flowKey]);
 
   // ── Load the inscription metadata ──────────────────────────────
   useEffect(() => {
     let cancelled = false;
     setSummary(null);
     setLoadError("");
+    setLoadRetryable(false);
     if (!inscriptionId) return;
     (async () => {
       try {
@@ -101,19 +138,23 @@ export default function SendInscription() {
         const s = await ix.getBtcInscription(inscriptionId);
         if (cancelled) return;
         setSummary(s);
-      } catch (e: any) {
+      } catch (e: unknown) {
         if (cancelled) return;
+        const notFound = isIndexerNotFoundError(e);
         setLoadError(
-          isIndexerNotFoundError(e)
+          notFound
             ? "This inscription could not be found."
-            : e?.message ?? "Failed to load inscription"
+            : describeLoadError(e, "this inscription")
         );
+        setLoadRetryable(!notFound);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [inscriptionId]);
+    // Keyed on inscriptionId and network because getIndexer() is network-scoped;
+    // the account-switch reset above handles the form and review.
+  }, [inscriptionId, state.network, reloadKey]);
 
   // ── Form-state persistence (chrome.storage.session) ───────────
   const formRestoredRef = useRef(false);
@@ -152,11 +193,12 @@ export default function SendInscription() {
 
   // ── Form validation ────────────────────────────────────────────
   const recipientCheck = checkBtcAddress(recipient, state.network);
-  const canContinue = !!summary && recipientCheck.ok;
+  const canContinue = canSign && !!summary && recipientCheck.ok;
 
   // ── Step transitions ───────────────────────────────────────────
   const handleContinue = useCallback(async () => {
-    if (!activeAccount || !summary) return;
+    if (!activeAccount || !summary || !canSign) return;
+    if (busyRef.current) return;
     // Inscription sends spend from the Taproot identity address on this network.
     const fromAddress = identityAddress(activeAccount, state.network);
     if (!fromAddress) {
@@ -171,6 +213,8 @@ export default function SendInscription() {
       );
       return;
     }
+    busyRef.current = true;
+    const startedSeq = flowSeqRef.current;
     setPreparing(true);
     setError("");
     try {
@@ -182,33 +226,42 @@ export default function SendInscription() {
         inscriptionId,
         satpoint: summary.satpoint,
       });
+      if (flowSeqRef.current !== startedSeq) return;
       setPrepared(result);
       setStep("confirm");
     } catch (err: any) {
+      if (flowSeqRef.current !== startedSeq) return;
       const msg =
         err?.code === "INSCRIPTION_NOT_FOUND"
           ? "This inscription isn't on a UTXO held by this wallet anymore. Refresh your collectibles."
           : err?.code === "INSUFFICIENT_BTC_FOR_INSCRIPTION_SEND"
           ? "Not enough plain BTC to cover the network fee. Send some BTC to this address first."
-          : err?.message ?? "Failed to prepare transaction";
+          : describePrepareError(err);
       setError(msg);
     } finally {
-      setPreparing(false);
+      if (flowSeqRef.current === startedSeq) {
+        busyRef.current = false;
+        setPreparing(false);
+      }
     }
-  }, [activeAccount, state.network, summary, recipientCheck, inscriptionId]);
+  }, [activeAccount, state.network, summary, recipientCheck, inscriptionId, canSign]);
 
   const handleSign = useCallback(async () => {
-    if (!activeAccount || !prepared) return;
-    if (
-      isExternalAccount(activeAccount) &&
-      (await reopenForExternalSigning(`/send-inscription/${encodeURIComponent(inscriptionId)}`))
-    ) {
-      return;
-    }
-    setSigning(true);
-    setError("");
-    setSignStatus("Signing transaction\u2026");
+    if (!activeAccount || !prepared || !canSign) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
+    const startedSeq = flowSeqRef.current;
+    let stage: "sign" | "broadcast" = "sign";
     try {
+      if (
+        isExternalAccount(activeAccount) &&
+        (await reopenForExternalSigning(`/send-inscription/${encodeURIComponent(inscriptionId)}`))
+      ) {
+        return;
+      }
+      setSigning(true);
+      setError("");
+      setSignStatus("Signing transaction\u2026");
       let signedPsbtBase64: string;
       if (isExternalAccount(activeAccount)) {
         const adapter = getExternalWalletAdapter(activeAccount.externalProvider);
@@ -232,23 +285,28 @@ export default function SendInscription() {
 
       setSignStatus("Broadcasting transaction\u2026");
       const rawTxHex = finalizeSignedPsbt(signedPsbtBase64, prepared.network);
+      stage = "broadcast";
       const ix = await getIndexer();
       const txid = await broadcastOrReconcile(ix, rawTxHex);
-      setSentTxid(txid);
-      setStep("sent");
-
       void notifyTxBroadcast({
         title: "Inscription sent",
         message: `${summary ? inscriptionTitle(summary) : "Inscription"} broadcast`,
         explorerUrl: buildExplorerUrl({ kind: "btc", txid, network: state.network }),
       });
-    } catch (err: any) {
-      setError(err?.message ?? "Signing or broadcast failed");
+      if (flowSeqRef.current !== startedSeq) return;
+      setSentTxid(txid);
+      setStep("sent");
+    } catch (err: unknown) {
+      if (flowSeqRef.current !== startedSeq) return;
+      setError(stage === "broadcast" ? describeBroadcastError(err) : describeSignError(err));
     } finally {
-      setSigning(false);
-      setSignStatus("");
+      if (flowSeqRef.current === startedSeq) {
+        busyRef.current = false;
+        setSigning(false);
+        setSignStatus("");
+      }
     }
-  }, [activeAccount, prepared, summary, state.network, inscriptionId]);
+  }, [activeAccount, prepared, summary, state.network, inscriptionId, canSign]);
 
   // ── Derived UI values ──────────────────────────────────────────
   const networkPlaceholder = state.network === "mainnet" ? "bc1p\u2026" : "tb1p\u2026";
@@ -283,6 +341,15 @@ export default function SendInscription() {
           <h2 className="page-title">Send Inscription</h2>
         </div>
         <ErrorBanner message={loadError} />
+        {loadRetryable && (
+          <button
+            className="btn btn-primary btn-full"
+            style={{ marginBottom: 8 }}
+            onClick={() => setReloadKey((k) => k + 1)}
+          >
+            Try again
+          </button>
+        )}
         <button className="btn btn-secondary btn-full" onClick={() => navigate("/collectibles")}>
           Back to collectibles
         </button>
@@ -294,7 +361,7 @@ export default function SendInscription() {
     return (
       <div className="send-form-shell">
         <div className="page-header">
-          <h2 className="page-title">Loading\u2026</h2>
+          <h2 className="page-title">{"Loading\u2026"}</h2>
         </div>
       </div>
     );
@@ -345,6 +412,7 @@ export default function SendInscription() {
           <div className="page-subtitle">Double-check the details before signing this transaction.</div>
         </div>
 
+        {!canSign && activeAccount && <WatchOnlyNotice label={activeAccount.label} />}
         {error && <ErrorBanner message={error} />}
 
         <div className="review-card">
@@ -371,7 +439,7 @@ export default function SendInscription() {
             <div className="review-section-row">
               <span className="label">Fee</span>
               <span className="value">
-                {prepared.feeSats.toLocaleString()} sats ({formatBtc(prepared.feeSats)} BTC)
+                {prepared.feeSats.toLocaleString()} sats ({formatBtcAmount(prepared.feeSats)} BTC)
               </span>
             </div>
             <div className="review-section-row">
@@ -400,7 +468,7 @@ export default function SendInscription() {
         <button
           className="btn btn-primary btn-full"
           onClick={handleSign}
-          disabled={signing}
+          disabled={signing || !canSign}
         >
           {signing
             ? (signStatus || "Signing\u2026")
@@ -424,6 +492,8 @@ export default function SendInscription() {
         <h2 className="page-title">Send {title}</h2>
         <div className="page-subtitle">Enter the recipient address.</div>
       </div>
+
+      {!canSign && activeAccount && <WatchOnlyNotice label={activeAccount.label} />}
 
       <div className="asset-summary-chip">
         {indexer && (

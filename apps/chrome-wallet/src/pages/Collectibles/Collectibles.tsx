@@ -39,6 +39,9 @@ import {
 } from "../../utils/enrich-token";
 import { AplCollectibleDetail } from "./AplCollectibleDetail";
 import ErrorBanner from "../../components/ErrorBanner";
+import { rememberShownError } from "../../utils/hub-error";
+import { signerInfo } from "../../wallets/capabilities";
+import { WATCH_ONLY_SEND_HINT } from "./watch-only";
 
 function formatBytes(n?: number): string {
   if (n == null || !Number.isFinite(n)) return "\u2014";
@@ -71,6 +74,8 @@ interface DetailProps {
   btcExplorerBase: string;
   /** Navigate to the send-inscription flow for this inscription. */
   onSend: () => void;
+  /** False for a watch-only account: Send is shown disabled with a hint. */
+  canSend: boolean;
 }
 
 type CollectibleSelection =
@@ -79,7 +84,7 @@ type CollectibleSelection =
 
 const NFT_BATCH_SIZE = 60;
 
-function InscriptionDetail({ indexer, summary, btcExplorerBase, onSend }: DetailProps) {
+function InscriptionDetail({ indexer, summary, btcExplorerBase, onSend, canSend }: DetailProps) {
   const txid = txidFromSatpoint(summary.satpoint);
   return (
     <div className="collectible-detail">
@@ -121,9 +126,15 @@ function InscriptionDetail({ indexer, summary, btcExplorerBase, onSend }: Detail
         </div>
       </div>
 
-      <button className="btn btn-primary btn-full" onClick={onSend}>
+      <button
+        className="btn btn-primary btn-full"
+        onClick={onSend}
+        disabled={!canSend}
+        title={canSend ? undefined : WATCH_ONLY_SEND_HINT}
+      >
         Send
       </button>
+      {!canSend && <div className="form-field-hint">{WATCH_ONLY_SEND_HINT}</div>}
       {txid && (
         <a
           className="btn btn-secondary btn-full"
@@ -147,6 +158,10 @@ export default function Collectibles() {
   const [items, setItems] = useState<BtcInscriptionSummary[] | null>(null);
   const [aplNfts, setAplNfts] = useState<EnrichedToken[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A read failed: an empty gallery then means "unknown", not "none".
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const canSend = activeAccount ? signerInfo(activeAccount).canSign : false;
   const [selection, setSelection] = useState<CollectibleSelection | null>(null);
   const [visibleNftCount, setVisibleNftCount] = useState(NFT_BATCH_SIZE);
   // Inscriptions are held at the ordinals address.
@@ -163,6 +178,7 @@ export default function Collectibles() {
         return;
       }
       setError(null);
+      setLoadFailed(false);
       setItems(null);
       setAplNfts(null);
       setSelection(null);
@@ -205,15 +221,18 @@ export default function Collectibles() {
           failures.push(tokensResult.reason);
         }
 
+        if (failures.length > 0) setLoadFailed(true);
         if (failures.length === 2) {
           const authFailure = failures.some(isIndexerAuthError);
-          setError(
-            authFailure
-              ? "Unlock the wallet to load your collectibles."
-              : "Failed to load collectibles.",
-          );
+          const shown = authFailure
+            ? "Unlock the wallet to load your collectibles."
+            : "Failed to load collectibles.";
+          rememberShownError(shown, ...failures);
+          setError(shown);
         } else if (failures.length === 1) {
-          setError("Some collectibles could not be loaded.");
+          const shown = "Some collectibles could not be loaded.";
+          rememberShownError(shown, ...failures);
+          setError(shown);
         }
       } catch (e: any) {
         if (cancelled) return;
@@ -222,11 +241,12 @@ export default function Collectibles() {
           setAplNfts([]);
           return;
         }
-        setError(
-          isIndexerAuthError(e)
-            ? "Unlock the wallet to load your collectibles."
-            : e?.message || "Failed to load collectibles.",
-        );
+        const shown = isIndexerAuthError(e)
+          ? "Unlock the wallet to load your collectibles."
+          : "Failed to load collectibles.";
+        rememberShownError(shown, e);
+        setError(shown);
+        setLoadFailed(true);
         setItems([]);
         setAplNfts([]);
       }
@@ -234,7 +254,7 @@ export default function Collectibles() {
     return () => {
       cancelled = true;
     };
-  }, [activeAccount?.id, ordinalsAddress, state.network]);
+  }, [activeAccount?.id, ordinalsAddress, state.network, reloadKey]);
 
   const btcExplorerBase =
     state.network === "testnet4"
@@ -295,6 +315,16 @@ export default function Collectibles() {
       )}
 
       {error && <ErrorBanner message={error} />}
+      {loadFailed && !showingCompactDetail && (
+        <button
+          type="button"
+          className="btn btn-secondary btn-full"
+          style={{ marginBottom: 12 }}
+          onClick={() => setReloadKey((k) => k + 1)}
+        >
+          Try again
+        </button>
+      )}
 
       {renderBody()}
     </div>
@@ -312,6 +342,11 @@ export default function Collectibles() {
         </div>
       );
     }
+
+    // Nothing loaded because a read failed: the banner and "Try again"
+    // above say so. "No collectibles yet" would tell the user their
+    // inscriptions are gone.
+    if (totalItems === 0 && loadFailed) return null;
 
     if (totalItems === 0) {
       return (
@@ -402,6 +437,7 @@ export default function Collectibles() {
         <AplCollectibleDetail
           token={selectedAplNft}
           onSend={() => navigate(`/send?asset=apl&mint=${encodeURIComponent(selectedAplNft.mint)}`)}
+          canSend={canSend}
         />
       );
     }
@@ -412,6 +448,7 @@ export default function Collectibles() {
           indexer={indexer}
           summary={selectedInscription}
           btcExplorerBase={btcExplorerBase}
+          canSend={canSend}
           onSend={() =>
             navigate(`/send-inscription/${encodeURIComponent(selectedInscription.id)}`)
           }
