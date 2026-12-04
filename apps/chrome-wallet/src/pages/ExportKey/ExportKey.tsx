@@ -38,9 +38,10 @@ export default function ExportKey() {
   const [phase, setPhase] = useState<"intro" | "working" | "revealed">("intro");
   const [error, setError] = useState<string | null>(null);
   const [otpAccount, setOtpAccount] = useState<WalletAccount | null>(null);
+  const [pendingPostOtpRevealAccountId, setPendingPostOtpRevealAccountId] = useState<string | null>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const stamperRef = useRef<IframeStamper | null>(null);
-  const revealAgain = useRef<(() => Promise<void>) | null>(null);
+  const revealRef = useRef<(opts?: { emailCodeJustVerified?: boolean }) => Promise<void>>(async () => {});
 
   useEffect(() => {
     return () => {
@@ -101,7 +102,6 @@ export default function ExportKey() {
       stamperRef.current?.clear();
       stamperRef.current = null;
       if (err instanceof EmailSessionNeededError) {
-        revealAgain.current = () => reveal({ emailCodeJustVerified: true });
         setOtpAccount(account);
         setPhase("intro");
         return;
@@ -110,18 +110,41 @@ export default function ExportKey() {
       setError(err instanceof Error ? err.message : "Could not export this wallet.");
     }
   };
+  revealRef.current = reveal;
+
+  // Resume reveal only after `otpAccount` has been cleared and React has
+  // committed the main export DOM (mounting `frameRef.current`).
+  useEffect(() => {
+    if (otpAccount || !pendingPostOtpRevealAccountId) return;
+    if (activeAccount?.id !== pendingPostOtpRevealAccountId) {
+      setPendingPostOtpRevealAccountId(null);
+      return;
+    }
+    setPendingPostOtpRevealAccountId(null);
+    void revealRef.current({ emailCodeJustVerified: true });
+  }, [otpAccount, pendingPostOtpRevealAccountId, activeAccount?.id]);
 
   if (otpAccount) {
     return (
       <>
-        <BackBar onBack={() => setOtpAccount(null)} title="Verify email" />
+        <BackBar
+          onBack={() => {
+            setPendingPostOtpRevealAccountId(null);
+            setOtpAccount(null);
+          }}
+          title="Verify email"
+        />
         <SessionBootstrapper
           account={otpAccount}
           onReady={() => {
+            const verifiedAccountId = otpAccount.id;
             setOtpAccount(null);
-            void revealAgain.current?.();
+            setPendingPostOtpRevealAccountId(verifiedAccountId);
           }}
-          onCancel={() => setOtpAccount(null)}
+          onCancel={() => {
+            setPendingPostOtpRevealAccountId(null);
+            setOtpAccount(null);
+          }}
         />
       </>
     );

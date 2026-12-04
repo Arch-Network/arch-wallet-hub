@@ -1208,6 +1208,10 @@ export default function Approve() {
     };
   }, [request, requestedArchLamports, state.network]);
 
+  const archSpendCapApplies = request?.type === "SEND_TRANSFER" && Boolean(request.origin);
+  const effectiveArchSpendCapGate: ArchSpendCapGate =
+    archSpendCapApplies && archSpendCapGate.state === "n/a" ? { state: "loading" } : archSpendCapGate;
+
   // BTC is only quota-gated for PSBTs whose exact wallet outflow can be
   // established. Collaborative or partially-described PSBTs remain subject
   // to their normal confirmation safeguards, but cannot be safely charged to
@@ -1262,6 +1266,11 @@ export default function Approve() {
       cancelled = true;
     };
   }, [request, deterministicPsbtSpend, state.network]);
+
+  const btcSpendCapApplies =
+    request?.type === "SIGN_PSBT" && Boolean(request.origin) && deterministicPsbtSpend !== null;
+  const effectiveBtcSpendCapGate =
+    btcSpendCapApplies && btcSpendCapGate.state === "n/a" ? ({ state: "loading" } as const) : btcSpendCapGate;
 
   useEffect(() => {
     if (!requestId) return;
@@ -1372,18 +1381,22 @@ export default function Approve() {
       setError(INVALID_AMOUNT_MESSAGE);
       return;
     }
-    if (request.type === "SIGN_PSBT" && btcSpendCapGate.state === "cap-blocked") {
+    if (request.type === "SIGN_PSBT" && effectiveBtcSpendCapGate.state === "cap-blocked") {
       setError("Daily Bitcoin spend cap exceeded for this site. Refusing to sign.");
       return;
     }
     if (
-      (request.type === "SEND_TRANSFER" && spendCapGateBlocksApprove(archSpendCapGate)) ||
-      (request.type === "SIGN_PSBT" && spendCapGateBlocksApprove(btcSpendCapGate))
+      (request.type === "SEND_TRANSFER" && spendCapGateBlocksApprove(effectiveArchSpendCapGate)) ||
+      (request.type === "SIGN_PSBT" && spendCapGateBlocksApprove(effectiveBtcSpendCapGate))
     ) {
+      const gateState =
+        request.type === "SEND_TRANSFER" ? effectiveArchSpendCapGate.state : effectiveBtcSpendCapGate.state;
       setError(
-        archSpendCapGate.state === "cap-blocked"
+        gateState === "cap-blocked"
           ? "Daily spend cap exceeded for this site. Refusing to send."
-          : SPEND_CAP_UNAVAILABLE_MESSAGE,
+          : gateState === "loading"
+            ? "Still checking this site's daily spend cap. Please wait a moment."
+            : SPEND_CAP_UNAVAILABLE_MESSAGE,
       );
       return;
     }
@@ -1664,7 +1677,7 @@ export default function Approve() {
     } finally {
       setLoading(false);
     }
-  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, deterministicPsbtSpend, tokenTransferGate, archTransferGate, archBalance, archFee, btcSpendCapGate.state, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state]);
+  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, deterministicPsbtSpend, tokenTransferGate, archTransferGate, archBalance, archFee, effectiveArchSpendCapGate, effectiveBtcSpendCapGate, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state]);
 
   const handleOtpReady = useCallback(() => {
     // Session is now open. Drop the bootstrapper and re-attempt the
@@ -2036,10 +2049,10 @@ export default function Approve() {
             // Per-origin daily spend cap (Permission Center). Fails
             // closed: disabled while the check loads, when it's over
             // the cap, and when the cap or spend log couldn't be read.
-            (request.type === "SEND_TRANSFER" && spendCapGateBlocksApprove(archSpendCapGate)) ||
+            (request.type === "SEND_TRANSFER" && spendCapGateBlocksApprove(effectiveArchSpendCapGate)) ||
             // BTC is capped only when the PSBT has a deterministic,
             // user-understandable wallet outflow.
-            (request.type === "SIGN_PSBT" && spendCapGateBlocksApprove(btcSpendCapGate))
+            (request.type === "SIGN_PSBT" && spendCapGateBlocksApprove(effectiveBtcSpendCapGate))
           }
         >
           {loading
