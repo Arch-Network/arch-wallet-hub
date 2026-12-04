@@ -565,6 +565,7 @@ export const walletStore = {
     };
     await keystore.seal(password, initial);
     void writeRecoverableAccountHint(initial);
+    await clearConnectedOriginsIndex();
     return initial;
   },
 
@@ -672,6 +673,7 @@ export const walletStore = {
       // remain, and it routes the next app boot to Onboarding.
       await keystore.wipe();
       void writeRecoverableAccountHint(null);
+      await clearConnectedOriginsIndex();
       // The old install id still names a Hub user with credentials;
       // keeping it would make the next onboarding fail with a 401.
       await rotateInstallId();

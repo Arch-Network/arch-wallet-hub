@@ -86,6 +86,14 @@ describe("pendingRequestsStore", () => {
     expect(await pendingRequestsStore.get("a")).toBeNull();
   });
 
+  it("take respects an optional predicate without removing non-matching requests", async () => {
+    await pendingRequestsStore.set(req("a", { type: "SIGN_MESSAGE" }));
+    expect(await pendingRequestsStore.take("a", (r) => r.type === "CONNECT")).toBeNull();
+    expect(await pendingRequestsStore.get("a")).not.toBeNull();
+    expect((await pendingRequestsStore.take("a", (r) => r.type === "SIGN_MESSAGE"))?.id).toBe("a");
+    expect(await pendingRequestsStore.get("a")).toBeNull();
+  });
+
   it("stores each request under its own key", async () => {
     await pendingRequestsStore.set(req("a"));
     expect(Object.keys(storage.data)).toEqual([`${PENDING_REQUEST_KEY_PREFIX}a`]);
@@ -107,16 +115,16 @@ describe("pendingRequestsStore", () => {
     expect(Object.keys(storage.data)).toEqual([`${PENDING_REQUEST_KEY_PREFIX}a`]);
   });
 
-  it("keeps working after a storage call fails", async () => {
+  it("keeps working after a storage call fails and reports failure to callers", async () => {
     storage.session.set.mockRejectedValueOnce(new Error("quota"));
-    await pendingRequestsStore.set(req("a"));
-    await pendingRequestsStore.set(req("b"));
+    expect(await pendingRequestsStore.set(req("a"))).toBe(false);
+    expect(await pendingRequestsStore.set(req("b"))).toBe(true);
     expect((await pendingRequestsStore.list()).map((r) => r.id)).toEqual(["b"]);
   });
 
   it("returns empty results without chrome.storage.session", async () => {
     vi.stubGlobal("chrome", {});
-    await pendingRequestsStore.set(req("a"));
+    expect(await pendingRequestsStore.set(req("a"))).toBe(false);
     expect(await pendingRequestsStore.get("a")).toBeNull();
     expect(await pendingRequestsStore.list()).toEqual([]);
   });

@@ -729,44 +729,57 @@ export default defineBackground(() => {
           // we derived from the dapp's tab URL at request time), never
           // from the approval message. Otherwise a stray/forged
           // APPROVE_CONNECT could connect an attacker-chosen origin.
-          const pending = await pendingRequestsStore.get(message.requestId);
-          if (!pending || pending.type !== "CONNECT") {
+          // Claim atomically via `take()` so concurrent approve/reject/GC
+          // cannot connect or answer the same request twice.
+          const pending = await pendingRequestsStore.take(
+            message.requestId,
+            (req) => req.type === "CONNECT",
+          );
+          if (!pending) {
             sendResponse({ ok: false, error: "No matching pending connect request" });
             return;
           }
           const origin = pending.origin;
-          // Prefer the explicit internal WalletAccount id sent by the
-          // approval popup. Older popup builds (pre-fix) only sent the
-          // btcAddress under `account.address`, which would silently
-          // mis-store as the site's accountId and break GET_ACCOUNT on
-          // every subsequent page load -- so we accept the legacy field
-          // as a fallback and self-heal it below.
-          const explicitId: string | undefined = message.accountId;
-          const legacyAddress: string | undefined = message.account?.address;
-          let accountId = explicitId || "";
-          if (!accountId && legacyAddress) {
-            const state = await walletStore.getState();
-            const match = state.accounts.find((a) => a.btcAddress === legacyAddress);
-            accountId = match?.id ?? "";
+          try {
+            // Prefer the explicit internal WalletAccount id sent by the
+            // approval popup. Older popup builds (pre-fix) only sent the
+            // btcAddress under `account.address`, which would silently
+            // mis-store as the site's accountId and break GET_ACCOUNT on
+            // every subsequent page load -- so we accept the legacy field
+            // as a fallback and self-heal it below.
+            const explicitId: string | undefined = message.accountId;
+            const legacyAddress: string | undefined = message.account?.address;
+            let accountId = explicitId || "";
+            if (!accountId && legacyAddress) {
+              const state = await walletStore.getState();
+              const match = state.accounts.find((a) => a.btcAddress === legacyAddress);
+              accountId = match?.id ?? "";
+            }
+            await walletStore.connectSite(origin, {
+              origin,
+              name: message.dappName,
+              iconUrl: message.iconUrl,
+              connectedAt: Date.now(),
+              accountId,
+              // Undefined unless the approval explicitly set permissions:
+              // connectSite then keeps the origin's stored permissions
+              // (incl. daily spending caps) instead of resetting them.
+              permissions: message.permissions,
+            });
+            deliverResponseToTab(pending.sourceTabId, message.requestId, {
+              success: true,
+              data: message.account,
+            });
+            closeOwnedWindow(pending.windowId, APPROVAL_DISMISS_MS);
+            sendResponse({ ok: true });
+          } catch (err) {
+            const reason = err instanceof Error ? err.message : "Failed to connect site";
+            deliverResponseToTab(pending.sourceTabId, message.requestId, {
+              success: false,
+              error: reason,
+            });
+            sendResponse({ ok: false, error: reason });
           }
-          await walletStore.connectSite(origin, {
-            origin,
-            name: message.dappName,
-            iconUrl: message.iconUrl,
-            connectedAt: Date.now(),
-            accountId,
-            // Undefined unless the approval explicitly set permissions:
-            // connectSite then keeps the origin's stored permissions
-            // (incl. daily spending caps) instead of resetting them.
-            permissions: message.permissions,
-          });
-          await pendingRequestsStore.remove(message.requestId);
-          deliverResponseToTab(pending.sourceTabId, message.requestId, {
-            success: true,
-            data: message.account,
-          });
-          closeOwnedWindow(pending.windowId, APPROVAL_DISMISS_MS);
-          sendResponse({ ok: true });
         })();
         return true;
       }
@@ -778,15 +791,13 @@ export default defineBackground(() => {
         }
         (async () => {
           // SECURITY: only deliver a result for a request that is
-          // actually pending. Without this an APPROVE_REQUEST for an
-          // unknown/already-handled id would silently no-op (or, with a
-          // known id, relay an unvetted result to the dapp tab).
-          const pending = await pendingRequestsStore.get(message.requestId);
+          // actually pending. Claim atomically via `take()` so concurrent
+          // approve/reject/window-close/GC can only answer the dapp once.
+          const pending = await pendingRequestsStore.take(message.requestId);
           if (!pending) {
             sendResponse({ ok: false, error: "No matching pending request" });
             return;
           }
-          await pendingRequestsStore.remove(message.requestId);
           deliverResponseToTab(pending.sourceTabId, message.requestId, {
             success: true,
             data: message.result,
@@ -851,7 +862,10 @@ export default defineBackground(() => {
    * the page never asks for a request that isn't there yet.
    */
   async function storeAndOpenApproval(req: PendingRequest): Promise<void> {
-    await pendingRequestsStore.set(req);
+    const saved = await pendingRequestsStore.set(req);
+    if (!saved) {
+      throw new Error("Could not store pending request");
+    }
     let windowId: number | undefined;
     try {
       windowId = await openApprovalPopup(req);
@@ -960,6 +974,9 @@ export default defineBackground(() => {
       case "SIGN_MESSAGE":
       case "SIGN_ARCH_MESSAGE_HASH":
       case "SIGN_PSBT": {
+        if (!(await keystore.isSealed())) {
+          return { id: msg.id, success: false, error: "Wallet not initialized" };
+        }
         // Locked is OK — open Approve; Unlock renders first, then the
         // sign/send card (same pending-request flow as CONNECT).
         // connectedSites is encrypted, so while locked this asks the

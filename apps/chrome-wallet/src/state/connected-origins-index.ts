@@ -23,6 +23,7 @@
  */
 
 export const CONNECTED_ORIGINS_INDEX_KEY = "arch_wallet_connected_origins_index";
+const CONNECTED_ORIGINS_INDEX_LOCK = "arch_wallet_connected_origins_index";
 
 interface IndexBlob {
   v: 1;
@@ -73,36 +74,61 @@ async function readIndex(): Promise<IndexBlob | null> {
 let writes: Promise<unknown> = Promise.resolve();
 
 /**
+ * Coordinate index access across extension contexts (popup, side panel,
+ * service worker). Each JS realm has its own `writes` chain, so without
+ * a Web Lock an older realm finishing SHA-256 late could overwrite a
+ * newer sync or resurrect an index that another realm just cleared.
+ */
+async function withCrossContextLock<T>(mode: "exclusive" | "shared", fn: () => Promise<T>): Promise<T> {
+  const locks = (globalThis as { navigator?: { locks?: LockManager } }).navigator?.locks;
+  if (typeof locks?.request !== "function") return fn();
+  let entered = false;
+  try {
+    return await locks.request(CONNECTED_ORIGINS_INDEX_LOCK, { mode }, () => {
+      entered = true;
+      return fn();
+    });
+  } catch (err) {
+    if (entered) throw err;
+    return fn();
+  }
+}
+
+/**
  * Replace the index with `origins`. Called after every keystore write
  * and on unlock, so it follows connect / disconnect from any page.
  * Best-effort: a failed write never fails the caller.
  */
 export function syncConnectedOriginsIndex(origins: Iterable<string>): Promise<void> {
   const list = [...new Set(origins)];
-  const run = writes.then(async () => {
-    const area = localArea();
-    if (!area) return;
-    const current = await readIndex();
-    const salt = current?.salt ?? randomSalt();
-    const digests = (await Promise.all(list.map((o) => digestOrigin(salt, o)))).sort();
-    if (
-      current &&
-      current.digests.length === digests.length &&
-      [...current.digests].sort().every((d, i) => d === digests[i])
-    ) {
-      return; // unchanged; skip the storage write
-    }
-    const blob: IndexBlob = { v: 1, salt, digests };
-    await area.set({ [CONNECTED_ORIGINS_INDEX_KEY]: blob });
-  });
+  const run = writes.then(() =>
+    withCrossContextLock("exclusive", async () => {
+      const area = localArea();
+      if (!area) return;
+      const current = await readIndex();
+      const salt = current?.salt ?? randomSalt();
+      const digests = (await Promise.all(list.map((o) => digestOrigin(salt, o)))).sort();
+      if (
+        current &&
+        current.digests.length === digests.length &&
+        [...current.digests].sort().every((d, i) => d === digests[i])
+      ) {
+        return; // unchanged; skip the storage write
+      }
+      const blob: IndexBlob = { v: 1, salt, digests };
+      await area.set({ [CONNECTED_ORIGINS_INDEX_KEY]: blob });
+    }),
+  );
   writes = run.catch(() => undefined);
   return run.catch(() => undefined);
 }
 
 export function clearConnectedOriginsIndex(): Promise<void> {
-  const run = writes.then(async () => {
-    await localArea()?.remove(CONNECTED_ORIGINS_INDEX_KEY);
-  });
+  const run = writes.then(() =>
+    withCrossContextLock("exclusive", async () => {
+      await localArea()?.remove(CONNECTED_ORIGINS_INDEX_KEY);
+    }),
+  );
   writes = run.catch(() => undefined);
   return run.catch(() => undefined);
 }
@@ -113,11 +139,13 @@ export function clearConnectedOriginsIndex(): Promise<void> {
  */
 export async function isOriginInConnectedIndex(origin: string): Promise<boolean | null> {
   await writes;
-  const index = await readIndex();
-  if (!index) return null;
-  try {
-    return index.digests.includes(await digestOrigin(index.salt, origin));
-  } catch {
-    return null;
-  }
+  return withCrossContextLock("shared", async () => {
+    const index = await readIndex();
+    if (!index) return null;
+    try {
+      return index.digests.includes(await digestOrigin(index.salt, origin));
+    } catch {
+      return null;
+    }
+  });
 }

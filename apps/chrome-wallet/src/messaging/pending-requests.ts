@@ -77,14 +77,20 @@ export const pendingRequestsStore = {
     return serialized(() => readOne(id));
   },
 
-  set(req: PendingRequest): Promise<void> {
+  /**
+   * Persist a pending request. Returns false if storage is unavailable
+   * or rejects the write (e.g., quota exceeded) so callers fail closed
+   * instead of opening an approval window for an unstored request.
+   */
+  set(req: PendingRequest): Promise<boolean> {
     return serialized(async () => {
       const area = sessionArea();
-      if (!area) return;
+      if (!area) return false;
       try {
         await area.set({ [keyFor(req.id)]: req });
+        return true;
       } catch {
-        /* ignore */
+        return false;
       }
     });
   },
@@ -120,12 +126,14 @@ export const pendingRequestsStore = {
 
   /**
    * Remove a request and return it. Only one of several concurrent
-   * callers gets the request back, so it is answered once.
+   * callers gets the request back, so it is answered once. If `predicate`
+   * returns false, the request is left untouched and null is returned.
    */
-  take(id: string): Promise<PendingRequest | null> {
+  take(id: string, predicate?: (req: PendingRequest) => boolean): Promise<PendingRequest | null> {
     return serialized(async () => {
       const current = await readOne(id);
       if (!current) return null;
+      if (predicate && !predicate(current)) return null;
       try {
         await sessionArea()?.remove(keyFor(id));
       } catch {
