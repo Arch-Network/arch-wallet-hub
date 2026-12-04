@@ -867,8 +867,12 @@ export default function Approve() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   // A dApp transfer that was sent but isn't confirmed yet: the window
-  // stays open on it instead of showing an error.
-  const [submittedTransfer, setSubmittedTransfer] = useState<HubSubmitOutcome | null>(null);
+  // stays open on it instead of showing an error. Pin the network at
+  // submit time so the explorer link cannot drift on a concurrent switch.
+  const [submittedTransfer, setSubmittedTransfer] = useState<{
+    outcome: HubSubmitOutcome;
+    network: NetworkId;
+  } | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState<string>("");
   const [switchingNetwork, setSwitchingNetwork] = useState(false);
   const [confirmingMainnet, setConfirmingMainnet] = useState(false);
@@ -1557,7 +1561,8 @@ export default function Approve() {
           if (signedGate.state === "blocked") throw new Error(archGateBlockedMessage(signedGate));
           if (signedGate.state === "fee-unknown") throw new Error(ARCH_FEE_UNKNOWN_MESSAGE);
         }
-        const outcome = await signAndSubmitRequest(client, selectedAccount, sr.signingRequestId, verified, externalUserId, state.network);
+        const submitNetwork = state.network;
+        const outcome = await signAndSubmitRequest(client, selectedAccount, sr.signingRequestId, verified, externalUserId, submitNetwork);
         // Only a definitive failure is an error. Anything that may have
         // gone through must not invite a second approval.
         if (outcome.kind === "failed") throw new Error(outcome.message);
@@ -1570,7 +1575,7 @@ export default function Approve() {
           // txid (its request times out otherwise) and stay open to
           // follow it.
           sendApproved({ txid: outcome.txid, status: "submitted" }, { keepOpen: true });
-          setSubmittedTransfer(outcome);
+          setSubmittedTransfer({ outcome, network: submitNetwork });
         } else {
           // Wallet Hub didn't answer, so there is no txid to hand over.
           chrome.runtime.sendMessage({
@@ -1580,7 +1585,7 @@ export default function Approve() {
             reason:
               "Transfer status unknown: Wallet Hub did not answer, so it may have been sent. Check the wallet before retrying.",
           });
-          setSubmittedTransfer(outcome);
+          setSubmittedTransfer({ outcome, network: submitNetwork });
         }
 
         // Permission Center: record the spend so the per-origin
@@ -1595,7 +1600,7 @@ export default function Approve() {
           void recordSpend({
             origin: request.origin,
             asset: "arch",
-            network: state.network,
+            network: submitNetwork,
             amount: String(request.payload.lamports),
           });
         }
@@ -1616,7 +1621,7 @@ export default function Approve() {
           title: notifTitle,
           message: confirmed ? notifMessage : `${notifMessage} — confirming`,
           ...(outcome.txid || confirmed
-            ? { explorerUrl: buildExplorerUrl({ kind: "arch", txid, network: state.network }) }
+            ? { explorerUrl: buildExplorerUrl({ kind: "arch", txid, network: submitNetwork }) }
             : {}),
         });
         return;
@@ -1761,8 +1766,8 @@ export default function Approve() {
   if (submittedTransfer) {
     return (
       <SubmittedTransfer
-        initial={submittedTransfer}
-        network={state.network}
+        initial={submittedTransfer.outcome}
+        network={submittedTransfer.network}
         label={request?.type === "SEND_TOKEN_TRANSFER" ? "Token transfer" : "ARCH transfer"}
       />
     );

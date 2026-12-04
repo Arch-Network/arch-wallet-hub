@@ -1529,7 +1529,8 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
             `UPDATE signing_requests
                 SET result_json = $2::jsonb,
                     updated_at = NOW()
-              WHERE id = $1`,
+              WHERE id = $1
+                AND status = 'submitted'`,
             [row.id, JSON.stringify(archTxidFields(txidHex))]
           );
         });

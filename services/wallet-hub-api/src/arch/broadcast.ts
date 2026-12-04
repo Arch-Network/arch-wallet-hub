@@ -22,6 +22,23 @@ export type ArchBroadcastOutcome =
 
 /** JSON-RPC "Internal error": the node failed somewhere, possibly after accepting. */
 const JSON_RPC_INTERNAL_ERROR = -32603;
+/** arch-indexer / bootnode transport error forwarding `send_transaction` to the upstream node. */
+const INDEXER_UPSTREAM_ERROR = -32001;
+/** Arch validator `RpcTransactionError::GossipError` forwarding from a non-leader to the leader. */
+const VALIDATOR_GOSSIP_ERROR = 1007;
+
+function isAmbiguousRpcError(code: number | undefined, message: string): boolean {
+  if (
+    code === JSON_RPC_INTERNAL_ERROR ||
+    code === INDEXER_UPSTREAM_ERROR ||
+    code === VALIDATOR_GOSSIP_ERROR
+  ) {
+    return true;
+  }
+  // Validator `TransactionPoolError::TxExists` returns -32600 "transaction already exists in pool":
+  // the transaction is already in flight and must be reconciled rather than rejected.
+  return /already exists/i.test(message);
+}
 
 function toJsonable(value: unknown): unknown {
   if (value instanceof Uint8Array) return Array.from(value);
@@ -95,7 +112,7 @@ export async function broadcastArchTransaction(params: {
   if (body && typeof body === "object" && body.error) {
     const code = typeof body.error.code === "number" ? body.error.code : undefined;
     const message = String(body.error.message ?? "Arch node rejected the transaction");
-    if (code === JSON_RPC_INTERNAL_ERROR) return { kind: "unknown", message };
+    if (isAmbiguousRpcError(code, message)) return { kind: "unknown", message };
     return { kind: "rejected", message, ...(code !== undefined ? { code } : {}) };
   }
 

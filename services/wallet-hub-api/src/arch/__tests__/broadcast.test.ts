@@ -82,6 +82,9 @@ describe("broadcastArchTransaction", () => {
     ["a gateway 502", reply(502, "bad gateway")],
     ["a 408", reply(408, "")],
     ["an internal JSON-RPC error", reply(200, JSON.stringify({ error: { code: -32603, message: "internal" } }))],
+    ["an arch-indexer upstream transport error (-32001)", reply(200, JSON.stringify({ error: { code: -32001, message: "upstream call to send_transaction failed: timed out" } }))],
+    ["a validator gossip forwarding error (1007)", reply(200, JSON.stringify({ error: { code: 1007, message: "Gossip publish error" } }))],
+    ["a duplicate-in-pool error (TxExists)", reply(200, JSON.stringify({ error: { code: -32600, message: "transaction already exists in pool" } }))],
     ["an unreadable reply", reply(200, "<html>")],
     ["a reply without a txid", reply(200, JSON.stringify({ result: null }))]
   ])("treats %s as unknown, not failed", async (_label, fetchImpl) => {

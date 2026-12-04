@@ -91,6 +91,20 @@ describe("waitForConfirmation", () => {
     controller.abort(new Error("stop"));
     await expect(waitForConfirmation("abc", { ...fast, signal: controller.signal })).rejects.toThrow("stop");
   });
+
+  it("stops immediately when aborted while a status fetch is in flight", async () => {
+    const controller = new AbortController();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        controller.abort(new Error("switched network"));
+        return rpcReply({ jsonrpc: "2.0", id: 1, result: { status: { type: "Processed" } } });
+      }),
+    );
+    await expect(
+      waitForConfirmation("abc", { ...fast, signal: controller.signal }),
+    ).rejects.toThrow("switched network");
+  });
 });
 
 describe("submitAndConfirm", () => {
@@ -104,6 +118,30 @@ describe("submitAndConfirm", () => {
   it("reports a network error on send as pending too", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
     const err = await submitAndConfirm(FIXTURE_TX).catch((e) => e);
+    expect(err).toMatchObject({ txid: FIXTURE_TXID, reason: "submit-unanswered" });
+  });
+
+  it.each([
+    ["an arch-indexer upstream transport error (-32001)", { code: -32001, message: "upstream call to send_transaction failed" }],
+    ["a validator gossip forwarding error (1007)", { code: 1007, message: "Gossip publish error" }],
+    ["a duplicate-in-pool error (TxExists)", { code: -32600, message: "transaction already exists in pool" }],
+  ])("reports %s as pending with the local txid", async (_label, rpcErr) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => rpcReply({ jsonrpc: "2.0", id: 1, error: rpcErr })),
+    );
+    const err = await submitAndConfirm(FIXTURE_TX).catch((e) => e);
+    expect(err).toBeInstanceOf(TransactionPendingError);
+    expect(err).toMatchObject({ txid: FIXTURE_TXID, reason: "submit-unanswered" });
+  });
+
+  it("reports an empty or null send_transaction result as pending with the local txid", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => rpcReply({ jsonrpc: "2.0", id: 1, result: null })),
+    );
+    const err = await submitAndConfirm(FIXTURE_TX).catch((e) => e);
+    expect(err).toBeInstanceOf(TransactionPendingError);
     expect(err).toMatchObject({ txid: FIXTURE_TXID, reason: "submit-unanswered" });
   });
 

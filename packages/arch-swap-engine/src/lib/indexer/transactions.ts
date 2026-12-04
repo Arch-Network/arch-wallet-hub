@@ -69,6 +69,23 @@ const CONFIRM_MAX_ATTEMPTS = 30; // ≈ 60s budget at 2s intervals
 
 /** JSON-RPC "Internal error": the server failed somewhere, possibly after accepting. */
 const JSON_RPC_INTERNAL_ERROR = -32603;
+/** arch-indexer / bootnode transport error forwarding `send_transaction` to the upstream node. */
+const INDEXER_UPSTREAM_ERROR = -32001;
+/** Arch validator `RpcTransactionError::GossipError` forwarding from a non-leader to the leader. */
+const VALIDATOR_GOSSIP_ERROR = 1007;
+
+function isAmbiguousRpcSubmitError(code: number | undefined, message: string): boolean {
+  if (
+    code === JSON_RPC_INTERNAL_ERROR ||
+    code === INDEXER_UPSTREAM_ERROR ||
+    code === VALIDATOR_GOSSIP_ERROR
+  ) {
+    return true;
+  }
+  // Validator `TransactionPoolError::TxExists` returns -32600 "transaction already exists in pool":
+  // the transaction is already in flight, so it must be followed rather than retried.
+  return /already exists/i.test(message);
+}
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise<void>((resolve, reject) => {
@@ -118,8 +135,10 @@ export async function waitForConfirmation(
     let result: ProcessedTransaction | null;
     try {
       result = await fetchTransactionStatus(txid);
+      if (options.signal?.aborted) throw options.signal.reason;
       lastTransportError = null;
     } catch (err) {
+      if (options.signal?.aborted) throw options.signal.reason;
       lastTransportError = err;
       // -32602 here is a known indexer-side hybrid-forward bug during
       // the pending window; the next poll usually succeeds. Suppress
@@ -186,7 +205,7 @@ export async function waitForConfirmation(
  */
 export function isDefinitiveSubmitRejection(err: unknown): boolean {
   if (!(err instanceof IndexerRpcError)) return false;
-  if (err.code !== undefined) return err.code !== JSON_RPC_INTERNAL_ERROR;
+  if (err.code !== undefined) return !isAmbiguousRpcSubmitError(err.code, err.message);
   const status = err.httpStatus;
   return status !== undefined && status >= 400 && status < 500 && status !== 408;
 }
@@ -204,7 +223,11 @@ export async function submitAndConfirm(tx: RuntimeTransaction): Promise<string> 
   const localTxid = await computeRuntimeTxid(tx);
   let txid: string;
   try {
-    txid = await submitTransaction(tx);
+    const rawTxid = await submitTransaction(tx);
+    if (typeof rawTxid !== "string" || rawTxid.length === 0) {
+      throw new Error("send_transaction reply had no txid");
+    }
+    txid = rawTxid;
   } catch (err) {
     if (isDefinitiveSubmitRejection(err)) throw err;
     console.warn("[indexer] send_transaction reply lost; following the local txid", {

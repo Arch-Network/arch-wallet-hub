@@ -35,7 +35,7 @@ import {
 
 import { useWallet } from "../../hooks/useWallet";
 import { useArchOnboarding } from "../../hooks/useArchOnboarding";
-import { isExternalAccount, isWatchAccount, type WalletAccount } from "../../state/types";
+import { isExternalAccount, isWatchAccount, type NetworkId, type WalletAccount } from "../../state/types";
 import { signerInfo } from "../../wallets/capabilities";
 import { getIndexer } from "../../utils/indexer";
 import { formatMaxAmount, formatSwapAmount, swapPrecision } from "../../utils/format";
@@ -181,9 +181,18 @@ export default function Swap() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successTxid, setSuccessTxid] = useState<string | null>(null);
-  // A submitted swap whose outcome isn't known yet. While set, "Confirm
-  // swap" stays disabled so the same swap can't be sent twice.
-  const [pendingSwap, setPendingSwap] = useState<PendingSwap | null>(null);
+  // A submitted swap whose outcome isn't known yet, scoped to the account
+  // and network it was submitted on so switching away neither blocks other
+  // accounts/networks nor points the explorer link at the wrong network.
+  const [pendingSwap, setPendingSwap] = useState<
+    (PendingSwap & { accountId: string; network: NetworkId }) | null
+  >(null);
+  const activePendingSwap =
+    pendingSwap &&
+    activeAccount?.id === pendingSwap.accountId &&
+    state.network === pendingSwap.network
+      ? pendingSwap
+      : null;
   // Bumping this triggers a balance re-load. Driven by both the manual
   // refresh button and the post-faucet auto-retry ladder.
   const [balanceRefreshKey, setBalanceRefreshKey] = useState(0);
@@ -409,7 +418,7 @@ export default function Swap() {
   const validation: SwapValidation = useMemo(() => {
     if (!activeAccount) return { kind: "no-account" };
     if (isWatchAccount(activeAccount)) return { kind: "watch-only" };
-    if (pendingSwap) return { kind: "swap-pending" };
+    if (activePendingSwap) return { kind: "swap-pending" };
     // Block swap submission until the on-chain account + ATAs exist.
     // The OnboardingPanel above gives the user the path to fix this; the
     // submit button label points them at it so the page is self-documenting.
@@ -430,7 +439,7 @@ export default function Swap() {
     return { kind: "valid" };
   }, [
     activeAccount,
-    pendingSwap,
+    activePendingSwap,
     onboarding.status,
     sellAmount,
     sellBalance,
@@ -518,7 +527,7 @@ export default function Swap() {
       return;
     }
     if (validation.kind !== "valid") return;
-    if (!activeAccount || !quote || pendingSwap) return;
+    if (!activeAccount || !quote || activePendingSwap) return;
 
     // Side panel → defer signing to a fresh popup window where
     // WebAuthn actually works. We hand off the current intent via URL
@@ -553,10 +562,12 @@ export default function Swap() {
     setError(null);
     setStatusMsg(null);
     setSuccessTxid(null);
+    const submittedAccountId = activeAccount.id;
+    const submittedNetwork = state.network;
 
     try {
       await ensureSwapSigningSession(activeAccount);
-      const signer = swapTransactionSignerForAccount(activeAccount, state.network);
+      const signer = swapTransactionSignerForAccount(activeAccount, submittedNetwork);
       const txHash = await executeSwapQuote(config, quote, signer, {
         label: SWAP_LABEL,
         onStatus: (s) => setStatusMsg(s),
@@ -570,7 +581,11 @@ export default function Swap() {
       if (outcome.kind === "pending") {
         // Sent, outcome unknown: not an error. Clear the form so the
         // refreshed quote can't be confirmed into a second swap.
-        setPendingSwap(outcome.pending);
+        setPendingSwap({
+          ...outcome.pending,
+          accountId: submittedAccountId,
+          network: submittedNetwork,
+        });
         setRawInput("");
         refreshBalances();
       } else {
@@ -583,7 +598,8 @@ export default function Swap() {
   }, [
     validation,
     activeAccount,
-    pendingSwap,
+    activePendingSwap,
+    state.network,
     config,
     quote,
     refreshQuote,
@@ -596,13 +612,16 @@ export default function Swap() {
   ]);
 
   // Keep following a pending swap after the engine's own budget ran out.
-  const pendingTxid = pendingSwap?.txid ?? null;
-  const pendingPhase = pendingSwap?.phase ?? null;
+  // Keyed on `activePendingSwap` so switching away to another network
+  // immediately aborts polling against the wrong indexer.
+  const pendingTxid = activePendingSwap?.txid ?? null;
+  const pendingPhase = activePendingSwap?.phase ?? null;
   useEffect(() => {
     if (pendingPhase !== "confirming" || !pendingTxid) return;
     const controller = new AbortController();
     followPendingSwap(pendingTxid, { signal: controller.signal }).then(
       (result) => {
+        if (controller.signal.aborted) return;
         if (result.kind === "confirmed") {
           setPendingSwap(null);
           setSuccessTxid(pendingTxid);
@@ -610,7 +629,9 @@ export default function Swap() {
           setPendingSwap(null);
           setError(`Swap failed on chain: ${result.message}`);
         } else {
-          setPendingSwap({ txid: pendingTxid, phase: "unconfirmed" });
+          setPendingSwap((prev) =>
+            prev && prev.txid === pendingTxid ? { ...prev, phase: "unconfirmed" } : prev,
+          );
         }
         refreshBalances();
       },
@@ -788,16 +809,20 @@ export default function Swap() {
           </div>
         )}
 
-        {pendingSwap && (
+        {activePendingSwap && (
           <div className="swap-pending" role="status">
             <div className="swap-pending__text">
-              <strong>{pendingSwapCopy(pendingSwap).title}</strong>
-              <span>{pendingSwapCopy(pendingSwap).detail}</span>
+              <strong>{pendingSwapCopy(activePendingSwap).title}</strong>
+              <span>{pendingSwapCopy(activePendingSwap).detail}</span>
             </div>
             <div className="swap-pending__actions">
-              {pendingSwap.txid && (
+              {activePendingSwap.txid && (
                 <a
-                  href={`${explorerBase}${pendingSwap.txid}`}
+                  href={`${
+                    activePendingSwap.network === "mainnet"
+                      ? "https://explorer.arch.network/tx/"
+                      : "https://explorer.arch.network/testnet/tx/"
+                  }${activePendingSwap.txid}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn btn-sm btn-secondary"
@@ -805,7 +830,7 @@ export default function Swap() {
                   View on Explorer →
                 </a>
               )}
-              {pendingSwap.phase === "unconfirmed" && (
+              {activePendingSwap.phase === "unconfirmed" && (
                 <button
                   type="button"
                   className="btn btn-sm btn-secondary"
