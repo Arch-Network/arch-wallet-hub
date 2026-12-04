@@ -4,8 +4,14 @@
 import "../src/utils/buffer-polyfill";
 import { walletStore } from "../src/state/wallet-store";
 import { OPEN_AS_KEY, readOpenAsPreference } from "../src/state/open-as-preference";
-import { pendingRequestsStore } from "../src/messaging/pending-requests";
+import { PENDING_REQUEST_TTL_MS, pendingRequestsStore } from "../src/messaging/pending-requests";
 import { keystore } from "../src/crypto/keystore";
+import { isOriginInConnectedIndex } from "../src/state/connected-origins-index";
+import {
+  recheckDeferredSiteAccess,
+  resolveSiteAccess,
+  type SiteAccessDeps,
+} from "../src/messaging/site-access";
 import type { PendingRequest } from "../src/messaging/types";
 import type { OpenAsMode } from "../src/state/types";
 import type { BridgeConnectResult, BridgeResponse } from "../src/wallets/bridge/protocol";
@@ -36,7 +42,6 @@ import {
 
 const AUTO_LOCK_ALARM = "arch-wallet-auto-lock";
 const PENDING_GC_ALARM = "arch-wallet-pending-gc";
-const PENDING_TTL_MS = 5 * 60 * 1000;
 
 /**
  * Cryptographically random request id (122 bits of entropy).
@@ -160,9 +165,23 @@ async function rescheduleAutoLock(): Promise<void> {
   }
 }
 
+const siteAccessDeps: SiteAccessDeps = {
+  isUnlocked: () => keystore.isUnlocked(),
+  isSiteConnected: (origin) => walletStore.isSiteConnected(origin),
+  isOriginInIndex: isOriginInConnectedIndex,
+};
+
 async function lockNow(): Promise<void> {
+  const wasUnlocked = await keystore.isUnlocked();
   await walletStore.lock();
-  await pendingRequestsStore.clearAll();
+  // Requests the user was looking at when the wallet locked are
+  // answered and their windows closed, rather than dropped (which left
+  // the dapp waiting forever). Requests that arrived while already
+  // locked are waiting on Unlock and stay.
+  if (!wasUnlocked) return;
+  for (const req of await pendingRequestsStore.list()) {
+    await rejectAndCleanup(req.id, "Wallet locked");
+  }
 }
 
 /**
@@ -424,13 +443,45 @@ function closeOwnedWindow(windowId: number | undefined, delayMs = 0): void {
   else run();
 }
 
-async function rejectAndCleanup(requestId: string, reason: string): Promise<void> {
-  const pending = await pendingRequestsStore.get(requestId);
-  await pendingRequestsStore.remove(requestId);
-  deliverResponseToTab(pending?.sourceTabId, requestId, { success: false, error: reason });
+async function rejectAndCleanup(
+  requestId: string,
+  reason: string,
+  opts: { closeWindow?: boolean } = {},
+): Promise<void> {
+  // take(): when the window X, the GC sweep and a Reject click race,
+  // only the first one answers the dapp.
+  const pending = await pendingRequestsStore.take(requestId);
+  if (!pending) return;
+  deliverResponseToTab(pending.sourceTabId, requestId, { success: false, error: reason });
   // Pending is gone before the window closes, so onRemoved does not
   // deliver a second rejection.
-  closeOwnedWindow(pending?.windowId);
+  if (opts.closeWindow !== false) closeOwnedWindow(pending.windowId);
+}
+
+async function windowExists(windowId: number): Promise<boolean> {
+  try {
+    await chrome.windows.get(windowId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Requests survive a service-worker restart (they're in
+ * chrome.storage.session). On boot, answer the ones whose Approve
+ * window closed while the worker was down, and the expired ones.
+ */
+async function sweepPendingRequestsOnBoot(): Promise<void> {
+  await pendingRequestsStore.dropLegacyMap();
+  const now = Date.now();
+  for (const req of await pendingRequestsStore.list()) {
+    if (now - req.createdAt > PENDING_REQUEST_TTL_MS) {
+      await rejectAndCleanup(req.id, "Request expired");
+    } else if (typeof req.windowId === "number" && !(await windowExists(req.windowId))) {
+      await rejectAndCleanup(req.id, "User rejected the request");
+    }
+  }
 }
 
 export default defineBackground(() => {
@@ -452,7 +503,9 @@ export default defineBackground(() => {
       console.warn("[arch-wallet] could not open wallet window", err);
     });
   });
-  pendingRequestsStore.clearAll(); // SW boot: drop any stale entries.
+  // Not clearAll(): a worker restarted by the user's click on Approve,
+  // or by the Approve window closing, must still find its request.
+  void sweepPendingRequestsOnBoot().catch(() => undefined);
 
   // Install diagnostics in the SW realm. This realm is a different
   // JS context from the popup, so it needs its own boot-time apply +
@@ -492,7 +545,7 @@ export default defineBackground(() => {
       const now = Date.now();
       const all = await pendingRequestsStore.list();
       for (const req of all) {
-        if (now - req.createdAt > PENDING_TTL_MS) {
+        if (now - req.createdAt > PENDING_REQUEST_TTL_MS) {
           await rejectAndCleanup(req.id, "Request expired");
         }
       }
@@ -553,7 +606,22 @@ export default defineBackground(() => {
           sendResponse(null);
           return false;
         }
-        pendingRequestsStore.get(message.requestId).then((req) => sendResponse(req ?? null));
+        (async () => {
+          const req = await pendingRequestsStore.get(message.requestId);
+          if (!req) return null;
+          // A request opened while locked was let through on the
+          // connected-origins index; now that the page is past Unlock,
+          // confirm against the decrypted connectedSites.
+          if (!(await recheckDeferredSiteAccess(req, siteAccessDeps))) {
+            // Keep the window: the page shows "no longer available".
+            await rejectAndCleanup(req.id, "Site not connected", { closeWindow: false });
+            return null;
+          }
+          return req;
+        })().then(
+          (req) => sendResponse(req),
+          () => sendResponse(null),
+        );
         return true;
       }
 
@@ -661,44 +729,57 @@ export default defineBackground(() => {
           // we derived from the dapp's tab URL at request time), never
           // from the approval message. Otherwise a stray/forged
           // APPROVE_CONNECT could connect an attacker-chosen origin.
-          const pending = await pendingRequestsStore.get(message.requestId);
-          if (!pending || pending.type !== "CONNECT") {
+          // Claim atomically via `take()` so concurrent approve/reject/GC
+          // cannot connect or answer the same request twice.
+          const pending = await pendingRequestsStore.take(
+            message.requestId,
+            (req) => req.type === "CONNECT",
+          );
+          if (!pending) {
             sendResponse({ ok: false, error: "No matching pending connect request" });
             return;
           }
           const origin = pending.origin;
-          // Prefer the explicit internal WalletAccount id sent by the
-          // approval popup. Older popup builds (pre-fix) only sent the
-          // btcAddress under `account.address`, which would silently
-          // mis-store as the site's accountId and break GET_ACCOUNT on
-          // every subsequent page load -- so we accept the legacy field
-          // as a fallback and self-heal it below.
-          const explicitId: string | undefined = message.accountId;
-          const legacyAddress: string | undefined = message.account?.address;
-          let accountId = explicitId || "";
-          if (!accountId && legacyAddress) {
-            const state = await walletStore.getState();
-            const match = state.accounts.find((a) => a.btcAddress === legacyAddress);
-            accountId = match?.id ?? "";
+          try {
+            // Prefer the explicit internal WalletAccount id sent by the
+            // approval popup. Older popup builds (pre-fix) only sent the
+            // btcAddress under `account.address`, which would silently
+            // mis-store as the site's accountId and break GET_ACCOUNT on
+            // every subsequent page load -- so we accept the legacy field
+            // as a fallback and self-heal it below.
+            const explicitId: string | undefined = message.accountId;
+            const legacyAddress: string | undefined = message.account?.address;
+            let accountId = explicitId || "";
+            if (!accountId && legacyAddress) {
+              const state = await walletStore.getState();
+              const match = state.accounts.find((a) => a.btcAddress === legacyAddress);
+              accountId = match?.id ?? "";
+            }
+            await walletStore.connectSite(origin, {
+              origin,
+              name: message.dappName,
+              iconUrl: message.iconUrl,
+              connectedAt: Date.now(),
+              accountId,
+              // Undefined unless the approval explicitly set permissions:
+              // connectSite then keeps the origin's stored permissions
+              // (incl. daily spending caps) instead of resetting them.
+              permissions: message.permissions,
+            });
+            deliverResponseToTab(pending.sourceTabId, message.requestId, {
+              success: true,
+              data: message.account,
+            });
+            closeOwnedWindow(pending.windowId, APPROVAL_DISMISS_MS);
+            sendResponse({ ok: true });
+          } catch (err) {
+            const reason = err instanceof Error ? err.message : "Failed to connect site";
+            deliverResponseToTab(pending.sourceTabId, message.requestId, {
+              success: false,
+              error: reason,
+            });
+            sendResponse({ ok: false, error: reason });
           }
-          await walletStore.connectSite(origin, {
-            origin,
-            name: message.dappName,
-            iconUrl: message.iconUrl,
-            connectedAt: Date.now(),
-            accountId,
-            // Undefined unless the approval explicitly set permissions:
-            // connectSite then keeps the origin's stored permissions
-            // (incl. daily spending caps) instead of resetting them.
-            permissions: message.permissions,
-          });
-          await pendingRequestsStore.remove(message.requestId);
-          deliverResponseToTab(pending.sourceTabId, message.requestId, {
-            success: true,
-            data: message.account,
-          });
-          closeOwnedWindow(pending.windowId, APPROVAL_DISMISS_MS);
-          sendResponse({ ok: true });
         })();
         return true;
       }
@@ -710,15 +791,13 @@ export default defineBackground(() => {
         }
         (async () => {
           // SECURITY: only deliver a result for a request that is
-          // actually pending. Without this an APPROVE_REQUEST for an
-          // unknown/already-handled id would silently no-op (or, with a
-          // known id, relay an unvetted result to the dapp tab).
-          const pending = await pendingRequestsStore.get(message.requestId);
+          // actually pending. Claim atomically via `take()` so concurrent
+          // approve/reject/window-close/GC can only answer the dapp once.
+          const pending = await pendingRequestsStore.take(message.requestId);
           if (!pending) {
             sendResponse({ ok: false, error: "No matching pending request" });
             return;
           }
-          await pendingRequestsStore.remove(message.requestId);
           deliverResponseToTab(pending.sourceTabId, message.requestId, {
             success: true,
             data: message.result,
@@ -776,6 +855,33 @@ export default defineBackground(() => {
       focused: true,
     });
     return win?.id;
+  }
+
+  /**
+   * Store the request, then open its Approve window. Stored first so
+   * the page never asks for a request that isn't there yet.
+   */
+  async function storeAndOpenApproval(req: PendingRequest): Promise<void> {
+    const saved = await pendingRequestsStore.set(req);
+    if (!saved) {
+      throw new Error("Could not store pending request");
+    }
+    let windowId: number | undefined;
+    try {
+      windowId = await openApprovalPopup(req);
+    } catch (err) {
+      await pendingRequestsStore.remove(req.id);
+      throw err;
+    }
+    if (typeof windowId !== "number") return;
+    const stored = await pendingRequestsStore.update(req.id, { windowId });
+    if (!stored) {
+      // Answered while the window was opening (lock, GC).
+      closeOwnedWindow(windowId);
+    } else if (!(await windowExists(windowId))) {
+      // Closed before onRemoved could match it to this request.
+      await rejectAndCleanup(req.id, "User rejected the request");
+    }
   }
 
   async function handleProviderRequest(msg: any, sender: chrome.runtime.MessageSender) {
@@ -851,8 +957,7 @@ export default defineBackground(() => {
           createdAt: Date.now(),
           sourceTabId,
         };
-        const windowId = await openApprovalPopup(req);
-        await pendingRequestsStore.set({ ...req, windowId });
+        await storeAndOpenApproval(req);
 
         return { id: msg.id, success: false, error: "__PENDING__", requestId: reqId };
       }
@@ -869,10 +974,17 @@ export default defineBackground(() => {
       case "SIGN_MESSAGE":
       case "SIGN_ARCH_MESSAGE_HASH":
       case "SIGN_PSBT": {
+        if (!(await keystore.isSealed())) {
+          return { id: msg.id, success: false, error: "Wallet not initialized" };
+        }
         // Locked is OK — open Approve; Unlock renders first, then the
         // sign/send card (same pending-request flow as CONNECT).
-        const connected = await walletStore.isSiteConnected(origin);
-        if (!connected) return { id: msg.id, success: false, error: "Site not connected" };
+        // connectedSites is encrypted, so while locked this asks the
+        // connected-origins index and re-checks after unlock
+        // (GET_PENDING_REQUEST). A site not in the index is refused
+        // exactly as when unlocked.
+        const access = await resolveSiteAccess(origin, siteAccessDeps);
+        if (access === "not-connected") return { id: msg.id, success: false, error: "Site not connected" };
 
         // Sanity-check the SIGN_ARCH_MESSAGE_HASH payload BEFORE opening
         // the popup so a malformed dapp request fails fast and the user
@@ -944,9 +1056,9 @@ export default defineBackground(() => {
           // UI-only hint; the background NEVER acts on this flag
           // (popup is always opened above via `openApprovalPopup`).
           autoApproveAllowed: !!allowsAuto,
+          siteCheckDeferred: access === "connected-locked",
         };
-        const windowId = await openApprovalPopup(req);
-        await pendingRequestsStore.set({ ...req, windowId });
+        await storeAndOpenApproval(req);
 
         return { id: msg.id, success: false, error: "__PENDING__", requestId: reqId };
       }
