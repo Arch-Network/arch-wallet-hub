@@ -183,6 +183,9 @@ describe("SendRune", () => {
   beforeEach(() => {
     h.account = "a";
     h.kind = "turnkey";
+    h.runes = async () => ({
+      balances: [{ rune_id: RUNE_ID, spaced_name: "DOG•GO•TO•THE•MOON", amount: "100000", divisibility: 5, symbol: "D" }],
+    });
     h.signPsbt.mockReset();
     h.signPsbt.mockImplementation(async () => ({ signedPsbtHex: "00" }));
     h.broadcast.mockReset();

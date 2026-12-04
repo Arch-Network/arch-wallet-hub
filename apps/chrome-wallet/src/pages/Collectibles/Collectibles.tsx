@@ -224,13 +224,15 @@ export default function Collectibles() {
         if (failures.length > 0) setLoadFailed(true);
         if (failures.length === 2) {
           const authFailure = failures.some(isIndexerAuthError);
-          setError(
-            authFailure
-              ? "Unlock the wallet to load your collectibles."
-              : "Failed to load collectibles.",
-          );
+          const shown = authFailure
+            ? "Unlock the wallet to load your collectibles."
+            : "Failed to load collectibles.";
+          rememberShownError(shown, ...failures);
+          setError(shown);
         } else if (failures.length === 1) {
-          setError("Some collectibles could not be loaded.");
+          const shown = "Some collectibles could not be loaded.";
+          rememberShownError(shown, ...failures);
+          setError(shown);
         }
       } catch (e: any) {
         if (cancelled) return;

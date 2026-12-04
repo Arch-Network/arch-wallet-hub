@@ -108,9 +108,15 @@ export default function SendInscription() {
   // shows (or signs) the previous account's transaction.
   const flowKey = `${activeAccount?.id ?? ""}|${state.network}`;
   const flowKeyRef = useRef(flowKey);
+  const flowSeqRef = useRef(0);
   useEffect(() => {
     if (flowKeyRef.current === flowKey) return;
     flowKeyRef.current = flowKey;
+    flowSeqRef.current += 1;
+    busyRef.current = false;
+    setPreparing(false);
+    setSigning(false);
+    setSignStatus("");
     setStep("form");
     setPrepared(null);
     setError("");
@@ -146,9 +152,9 @@ export default function SendInscription() {
     return () => {
       cancelled = true;
     };
-    // The inscription's details don't depend on the account or network;
+    // Keyed on inscriptionId and network because getIndexer() is network-scoped;
     // the account-switch reset above handles the form and review.
-  }, [inscriptionId, reloadKey]);
+  }, [inscriptionId, state.network, reloadKey]);
 
   // ── Form-state persistence (chrome.storage.session) ───────────
   const formRestoredRef = useRef(false);
@@ -208,7 +214,7 @@ export default function SendInscription() {
       return;
     }
     busyRef.current = true;
-    const startedFor = flowKeyRef.current;
+    const startedSeq = flowSeqRef.current;
     setPreparing(true);
     setError("");
     try {
@@ -220,11 +226,11 @@ export default function SendInscription() {
         inscriptionId,
         satpoint: summary.satpoint,
       });
-      if (flowKeyRef.current !== startedFor) return;
+      if (flowSeqRef.current !== startedSeq) return;
       setPrepared(result);
       setStep("confirm");
     } catch (err: any) {
-      if (flowKeyRef.current !== startedFor) return;
+      if (flowSeqRef.current !== startedSeq) return;
       const msg =
         err?.code === "INSCRIPTION_NOT_FOUND"
           ? "This inscription isn't on a UTXO held by this wallet anymore. Refresh your collectibles."
@@ -233,8 +239,10 @@ export default function SendInscription() {
           : describePrepareError(err);
       setError(msg);
     } finally {
-      busyRef.current = false;
-      setPreparing(false);
+      if (flowSeqRef.current === startedSeq) {
+        busyRef.current = false;
+        setPreparing(false);
+      }
     }
   }, [activeAccount, state.network, summary, recipientCheck, inscriptionId, canSign]);
 
@@ -242,6 +250,7 @@ export default function SendInscription() {
     if (!activeAccount || !prepared || !canSign) return;
     if (busyRef.current) return;
     busyRef.current = true;
+    const startedSeq = flowSeqRef.current;
     let stage: "sign" | "broadcast" = "sign";
     try {
       if (
@@ -279,20 +288,23 @@ export default function SendInscription() {
       stage = "broadcast";
       const ix = await getIndexer();
       const txid = await broadcastOrReconcile(ix, rawTxHex);
-      setSentTxid(txid);
-      setStep("sent");
-
       void notifyTxBroadcast({
         title: "Inscription sent",
         message: `${summary ? inscriptionTitle(summary) : "Inscription"} broadcast`,
         explorerUrl: buildExplorerUrl({ kind: "btc", txid, network: state.network }),
       });
+      if (flowSeqRef.current !== startedSeq) return;
+      setSentTxid(txid);
+      setStep("sent");
     } catch (err: unknown) {
+      if (flowSeqRef.current !== startedSeq) return;
       setError(stage === "broadcast" ? describeBroadcastError(err) : describeSignError(err));
     } finally {
-      busyRef.current = false;
-      setSigning(false);
-      setSignStatus("");
+      if (flowSeqRef.current === startedSeq) {
+        busyRef.current = false;
+        setSigning(false);
+        setSignStatus("");
+      }
     }
   }, [activeAccount, prepared, summary, state.network, inscriptionId, canSign]);
 

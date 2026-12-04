@@ -106,9 +106,15 @@ export default function SendRune() {
   // shows (or signs) the previous account's transaction.
   const flowKey = `${activeAccount?.id ?? ""}|${state.network}`;
   const flowKeyRef = useRef(flowKey);
+  const flowSeqRef = useRef(0);
   useEffect(() => {
     if (flowKeyRef.current === flowKey) return;
     flowKeyRef.current = flowKey;
+    flowSeqRef.current += 1;
+    busyRef.current = false;
+    setPreparing(false);
+    setSigning(false);
+    setSignStatus("");
     setStep("form");
     setPrepared(null);
     setError("");
@@ -241,7 +247,7 @@ export default function SendRune() {
       return;
     }
     busyRef.current = true;
-    const startedFor = flowKeyRef.current;
+    const startedSeq = flowSeqRef.current;
     setPreparing(true);
     setError("");
     try {
@@ -253,11 +259,11 @@ export default function SendRune() {
         runeId,
         amount: amountMinor,
       });
-      if (flowKeyRef.current !== startedFor) return;
+      if (flowSeqRef.current !== startedSeq) return;
       setPrepared(result);
       setStep("confirm");
     } catch (err: any) {
-      if (flowKeyRef.current !== startedFor) return;
+      if (flowSeqRef.current !== startedSeq) return;
       const msg =
         err?.code === "INSUFFICIENT_RUNE_BALANCE"
           ? `Not enough ${balance.spaced_name}: have ${formatRuneAmount(balance.amount, balance.divisibility)}`
@@ -266,8 +272,10 @@ export default function SendRune() {
           : describePrepareError(err);
       setError(msg);
     } finally {
-      busyRef.current = false;
-      setPreparing(false);
+      if (flowSeqRef.current === startedSeq) {
+        busyRef.current = false;
+        setPreparing(false);
+      }
     }
   }, [fromAddress, balance, amountMinor, recipientCheck, runeId, state.network, canSign]);
 
@@ -275,6 +283,7 @@ export default function SendRune() {
     if (!activeAccount || !prepared || !canSign) return;
     if (busyRef.current) return;
     busyRef.current = true;
+    const startedSeq = flowSeqRef.current;
     let stage: "sign" | "broadcast" = "sign";
     try {
       if (
@@ -312,8 +321,6 @@ export default function SendRune() {
       stage = "broadcast";
       const indexer = await getIndexer();
       const txid = await broadcastOrReconcile(indexer, rawTxHex);
-      setSentTxid(txid);
-      setStep("sent");
 
       const human = balance
         ? formatRuneAmount(prepared.amount.toString(), balance.divisibility)
@@ -323,12 +330,18 @@ export default function SendRune() {
         message: `${human} ${balance?.spaced_name ?? ""} sent`,
         explorerUrl: buildExplorerUrl({ kind: "btc", txid, network: state.network }),
       });
+      if (flowSeqRef.current !== startedSeq) return;
+      setSentTxid(txid);
+      setStep("sent");
     } catch (err: unknown) {
+      if (flowSeqRef.current !== startedSeq) return;
       setError(stage === "broadcast" ? describeBroadcastError(err) : describeSignError(err));
     } finally {
-      busyRef.current = false;
-      setSigning(false);
-      setSignStatus("");
+      if (flowSeqRef.current === startedSeq) {
+        busyRef.current = false;
+        setSigning(false);
+        setSignStatus("");
+      }
     }
   }, [activeAccount, prepared, balance, state.network, runeId, canSign]);
 

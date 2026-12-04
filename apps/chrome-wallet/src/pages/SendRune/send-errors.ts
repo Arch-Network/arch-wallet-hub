@@ -11,11 +11,36 @@
  * broadcast the same way.
  */
 import { isIndexerAuthError, isIndexerRateLimitError } from "../../utils/indexer";
-import { rememberShownError } from "../../utils/hub-error";
+import { HubIndexerError, rememberShownError } from "../../utils/hub-error";
 import { log } from "../../utils/log";
 import { BridgeError } from "../../wallets/bridge/errors";
 
 const BUSY = "The network is busy right now. Wait a moment and try again.";
+
+function isDefinitiveBroadcastRejection(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err ?? "");
+  // If bitcoind says the tx is already known or in the chain, never tell
+  // the user "nothing was sent".
+  if (/already\s+(in\s+block\s*chain|known)/i.test(message)) return false;
+
+  if (err instanceof HubIndexerError) {
+    const effectiveStatus = err.upstreamStatus ?? err.status;
+    return effectiveStatus === 400 || effectiveStatus === 422;
+  }
+
+  const status = (err as { status?: unknown; statusCode?: unknown })?.status ??
+    (err as { statusCode?: unknown })?.statusCode;
+  if (status === 400 || status === 422) return true;
+
+  // Direct IndexerClient errors embed the HTTP status in `Indexer POST ... 400 Bad Request: ...`
+  // or carry bitcoind RPC rejection codes (-25, -26, -27) / mempool policy phrases.
+  if (/\b(?:400\s+Bad\s+Request|422\s+Unprocessable)\b/i.test(message)) return true;
+  if (/"code"\s*:\s*-2[567]\b/.test(message)) return true;
+  if (/(?:min relay fee|bad-txns|missing-inputs|non-mandatory-script-verify-flag|\bdust\b)/i.test(message)) {
+    return true;
+  }
+  return false;
+}
 
 function shown(text: string, stage: string, err: unknown): string {
   const message = err instanceof Error ? err.message : String(err ?? "");
@@ -76,11 +101,23 @@ export function describeSignError(err: unknown): string {
   return shown("Signing failed, so nothing was sent. Try again.", "sign", err);
 }
 
-/** The signed transaction did not reach the network. */
+/**
+ * Broadcasting the signed transaction threw (after broadcastOrReconcile
+ * checked whether the txid was already indexed). Only claim "nothing was
+ * sent" when the node explicitly rejected the transaction; for timeouts,
+ * 5xx or network failures, warn that the outcome is uncertain.
+ */
 export function describeBroadcastError(err: unknown): string {
   if (isIndexerRateLimitError(err)) return shown(BUSY, "broadcast", err);
+  if (isDefinitiveBroadcastRejection(err)) {
+    return shown(
+      "The Bitcoin network didn't accept this transaction, so nothing was sent. Go back, review it again and retry.",
+      "broadcast",
+      err,
+    );
+  }
   return shown(
-    "The Bitcoin network didn't accept this transaction, so nothing was sent. Go back, review it again and retry.",
+    "Couldn't confirm whether this transaction was broadcast. Check your activity before trying again.",
     "broadcast",
     err,
   );
