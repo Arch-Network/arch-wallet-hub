@@ -24,16 +24,18 @@
  * Failure modes:
  *   - Wrong OTP: surfaced inline; the Hub increments attempts and
  *     eventually 429s, at which point the user can re-init.
- *   - Network blip mid-bootstrap: we keep state local; user
- *     re-enters the code. The Hub's 3-attempt cap protects against
- *     guessing.
+ *   - Network blip mid-bootstrap: once verify may have reached the
+ *     Hub (it answered, it timed out, or it says the challenge is
+ *     spent) the code can't be used again, so we start over with a
+ *     fresh challenge and a new code instead of asking for this one
+ *     again. A wrong code keeps the user on the code screen; the
+ *     Hub's 3-attempt cap protects against guessing.
  *   - User backs out: caller can dismiss by calling onCancel
  *     (currently just locks the wallet on dismissal so we never
  *     leave the popup in a half-authenticated state).
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { WalletHubClient } from "@arch-network/wallet-hub-sdk";
 import type { RecoveryEmailCandidate } from "@arch-network/wallet-hub-sdk";
 import { useNavigate } from "react-router-dom";
 import { encryptOtpCodeToBundle } from "@turnkey/crypto";
@@ -44,11 +46,9 @@ import {
   installEmailSessionKey,
   signOtpLoginWithKeyPair,
 } from "./bootstrap-email";
-import {
-  DEFAULT_HUB_API_KEY,
-  DEFAULT_HUB_BASE_URL,
-  type WalletAccount,
-} from "../state/types";
+import type { WalletAccount } from "../state/types";
+import { isSpentRecoveryChallenge } from "../state/recovery-session";
+import { createStandaloneHubClient } from "../utils/sdk";
 import { log } from "../utils/log";
 import ErrorBanner from "../components/ErrorBanner";
 
@@ -173,17 +173,26 @@ export default function SessionBootstrapper({
   const noEmailOnFile = !recoveryEmail;
 
   const buildClient = useCallback(async () => {
-    const state = await walletStore.getState().catch(() => null);
-    const apiKey = state?.hubApiKey || DEFAULT_HUB_API_KEY || "";
-    if (!apiKey) {
-      throw new Error(
-        "Missing Wallet Hub API key. Set WXT_HUB_API_KEY_DEV in apps/chrome-wallet/.env.local and rebuild.",
-      );
-    }
-    return new WalletHubClient({
-      baseUrl: state?.hubBaseUrl || DEFAULT_HUB_BASE_URL,
-      ...(apiKey ? { apiKey } : {}),
-    });
+    const { client } = await createStandaloneHubClient(
+      "Missing Wallet Hub API key. Set WXT_HUB_API_KEY_DEV in apps/chrome-wallet/.env.local and rebuild.",
+    );
+    return client;
+  }, []);
+
+  /**
+   * The current challenge can't be verified again (the Hub consumed
+   * or expired it, or may have). Drop it and go back to "init", which
+   * mints a fresh challenge and emails a new code. `notice` stays on
+   * screen through the restart.
+   */
+  const restartWithFreshChallenge = useCallback((notice: string) => {
+    setChallengeId(null);
+    setCandidateToken(null);
+    setOtpTargetBundle(null);
+    setOtp("");
+    setResendCooldown(0);
+    setError(notice);
+    setStage("init");
   }, []);
 
   // Auto-fire init on mount. The Hub's rate limiter prevents a
@@ -275,6 +284,9 @@ export default function SessionBootstrapper({
     if (!challengeId || !candidateToken || !otpTargetBundle) return;
     setStage("verifying");
     setError(null);
+    // Set once the Hub has answered verify: the code is spent from then
+    // on, whatever fails afterwards.
+    let codeSpent = false;
     try {
       const client = await buildClient();
       log.info("email-session.verify.start", {
@@ -300,6 +312,7 @@ export default function SessionBootstrapper({
         30_000,
         "verify-timeout",
       );
+      codeSpent = true;
       log.info("email-session.verify.complete", {
         accountId: account.id,
         organizationMatches: verifyRes.organizationId === account.organizationId,
@@ -347,18 +360,29 @@ export default function SessionBootstrapper({
       const isKeygenTimeout = e?.message === "keygen-timeout";
       const isVerifyTimeout = e?.message === "verify-timeout";
       const isBootstrapTimeout = e?.message === "bootstrap-timeout";
+      if (isVerifyTimeout || isSpentRecoveryChallenge(e)) {
+        // The Hub may have spent the code (timeout) or says it did.
+        // Typing it again can only 410.
+        restartWithFreshChallenge(
+          isVerifyTimeout
+            ? "The verification request didn't come back in time. We're sending a new code; enter that one."
+            : "That code was already used. We're sending a new one.",
+        );
+        return;
+      }
       setError(
         isKeygenTimeout
           ? "Creating the local recovery key took too long. Lock the wallet and try again."
-          : isVerifyTimeout
-          ? "The verification request didn't come back in time. Try again, or cancel to lock the wallet."
           : isBootstrapTimeout
             ? "The code was accepted, but opening the local signing session timed out. Lock the wallet and try again."
           : e?.message || "Invalid or expired code",
       );
-      setStage(isBootstrapTimeout ? "error" : "otp");
+      // After the Hub answered, the code is spent: going back to the
+      // code screen would only lead to a 410. "error" offers Retry,
+      // which starts with a fresh challenge.
+      setStage(isBootstrapTimeout || codeSpent ? "error" : "otp");
     }
-  }, [challengeId, candidateToken, otp, otpTargetBundle, account.id, account.organizationId, buildClient, onReady]);
+  }, [challengeId, candidateToken, otp, otpTargetBundle, account.id, account.organizationId, buildClient, onReady, restartWithFreshChallenge]);
 
   // Tick the resend cooldown down to zero.
   useEffect(() => {
@@ -408,6 +432,11 @@ export default function SessionBootstrapper({
       setOtp("");
       setResendCooldown(30);
     } catch (e: any) {
+      if (isSpentRecoveryChallenge(e)) {
+        // Resending on a consumed/expired challenge can never work.
+        restartWithFreshChallenge("That code expired. We're sending a new one.");
+        return;
+      }
       // The Hub returns a neutral 429 when resends are too frequent or
       // exceed the cap; surface its message and keep the user on the
       // OTP screen rather than crashing.
@@ -428,6 +457,7 @@ export default function SessionBootstrapper({
     resending,
     resendCooldown,
     buildClient,
+    restartWithFreshChallenge,
   ]);
 
   // Subheader is context-sensitive: showing "we just sent a code
