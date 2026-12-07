@@ -278,4 +278,78 @@ describe("wallet-auth", () => {
       data: { signatureHex: "33".repeat(64) },
     });
   });
+
+  it("prefers MetaMask over Phantom when both announce via EIP-6963 and Phantom hijacks window.ethereum", async () => {
+    const phantomRequest = vi.fn().mockRejectedValue(new Error("Phantom should not be called"));
+    const metamaskRequest = vi.fn().mockImplementation(async ({ method }: { method: string }) => {
+      if (method === "eth_requestAccounts") return ["0x2222222222222222222222222222222222222222"];
+      if (method === "personal_sign") return `0x${"aa".repeat(65)}`;
+      throw new Error(`Unexpected ${method}`);
+    });
+
+    const phantomProvider = { isPhantom: true, request: phantomRequest };
+    const metamaskProvider = { isMetaMask: true, request: metamaskRequest };
+
+    // Phantom hijacks window.ethereum
+    (globalThis as any).ethereum = phantomProvider;
+
+    const listeners = new Map<string, Set<(e: Event) => void>>();
+    const mockWindow = {
+      addEventListener: (type: string, fn: (e: Event) => void) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener: (type: string, fn: (e: Event) => void) => {
+        listeners.get(type)?.delete(fn);
+      },
+      dispatchEvent: (event: Event) => {
+        if (event.type === "eip6963:requestProvider") {
+          const announce = (detail: unknown) => {
+            const ev = Object.assign(new Event("eip6963:announceProvider"), { detail });
+            for (const fn of listeners.get("eip6963:announceProvider") ?? []) fn(ev);
+          };
+          // Phantom announces first, MetaMask announces shortly after
+          announce({
+            info: { name: "Phantom", rdns: "app.phantom" },
+            provider: phantomProvider,
+          });
+          setTimeout(() => {
+            announce({
+              info: { name: "MetaMask", rdns: "io.metamask" },
+              provider: metamaskProvider,
+            });
+          }, 20);
+        }
+        return true;
+      },
+    };
+    const origWindow = (globalThis as any).window;
+    (globalThis as any).window = mockWindow;
+
+    try {
+      const ethConn = await handleBridgeRequest({
+        provider: "ethereum",
+        method: "walletAuthConnect",
+        args: { message: "Sign in" },
+      });
+
+      expect(ethConn).toEqual({
+        success: true,
+        data: {
+          chain: "ethereum",
+          address: "0x2222222222222222222222222222222222222222",
+          signatureHex: `0x${"aa".repeat(65)}`,
+          providerName: "MetaMask",
+        },
+      });
+      expect(metamaskRequest).toHaveBeenCalled();
+      expect(phantomRequest).not.toHaveBeenCalled();
+    } finally {
+      if (origWindow === undefined) {
+        delete (globalThis as any).window;
+      } else {
+        (globalThis as any).window = origWindow;
+      }
+    }
+  });
 });

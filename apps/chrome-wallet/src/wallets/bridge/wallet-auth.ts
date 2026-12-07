@@ -15,7 +15,16 @@ import type {
 interface Eip1193Provider {
   isMetaMask?: boolean;
   isRabby?: boolean;
+  isPhantom?: boolean;
+  isBraveWallet?: boolean;
+  providers?: Eip1193Provider[];
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
+}
+
+interface DiscoveredEthereumProvider {
+  provider: Eip1193Provider;
+  name: string;
+  rdns?: string;
 }
 
 interface Eip6963AnnounceEvent extends Event {
@@ -48,12 +57,75 @@ function utf8ToHex(message: string): string {
   return `0x${bytesToHex(new TextEncoder().encode(message))}`;
 }
 
-function readWindowEthereum(): { provider: Eip1193Provider; name: string } | null {
+function inferEthereumProviderName(provider: Eip1193Provider, announcedName?: string): string {
+  if (announcedName) return announcedName;
+  if (provider.isRabby) return "Rabby";
+  if (provider.isPhantom) return "Phantom";
+  if (provider.isMetaMask) return "MetaMask";
+  return "Ethereum Wallet";
+}
+
+function rankEthereumProvider({ provider, rdns }: DiscoveredEthereumProvider): number {
+  if (
+    rdns === "io.metamask" ||
+    rdns === "io.metamask.flask" ||
+    (provider.isMetaMask && !provider.isPhantom && !provider.isRabby && !provider.isBraveWallet)
+  ) {
+    return 1;
+  }
+  if (rdns === "io.rabby" || provider.isRabby) {
+    return 2;
+  }
+  if (rdns !== "app.phantom" && !provider.isPhantom) {
+    return 3;
+  }
+  return 4;
+}
+
+function collectWindowEthereumProviders(): DiscoveredEthereumProvider[] {
   const win = globalThis as unknown as { ethereum?: Eip1193Provider };
   const eth = win.ethereum;
-  if (!eth || typeof eth.request !== "function") return null;
-  const name = eth.isRabby ? "Rabby" : eth.isMetaMask ? "MetaMask" : "Ethereum Wallet";
-  return { provider: eth, name };
+  if (!eth) return [];
+
+  const results: DiscoveredEthereumProvider[] = [];
+  const seen = new Set<Eip1193Provider>();
+  const add = (p: Eip1193Provider | undefined) => {
+    if (!p || typeof p.request !== "function" || seen.has(p)) return;
+    seen.add(p);
+    results.push({ provider: p, name: inferEthereumProviderName(p) });
+  };
+
+  if (Array.isArray(eth.providers)) {
+    for (const p of eth.providers) add(p);
+  }
+  add(eth);
+  return results;
+}
+
+function pickBestEthereumProvider(
+  announced: DiscoveredEthereumProvider[],
+  windowProviders: DiscoveredEthereumProvider[],
+): { provider: Eip1193Provider; name: string } | null {
+  const merged: DiscoveredEthereumProvider[] = [];
+  const seen = new Set<Eip1193Provider>();
+  for (const item of [...announced, ...windowProviders]) {
+    if (seen.has(item.provider)) continue;
+    seen.add(item.provider);
+    merged.push(item);
+  }
+  if (merged.length === 0) return null;
+
+  let best = merged[0]!;
+  let bestRank = rankEthereumProvider(best);
+  for (let i = 1; i < merged.length; i++) {
+    const candidate = merged[i]!;
+    const rank = rankEthereumProvider(candidate);
+    if (rank < bestRank) {
+      best = candidate;
+      bestRank = rank;
+    }
+  }
+  return { provider: best.provider, name: best.name };
 }
 
 function readWindowSolana(): { provider: SolanaWalletProvider; name: string } | null {
@@ -79,24 +151,25 @@ function readWindowSolana(): { provider: SolanaWalletProvider; name: string } | 
   return null;
 }
 
-async function waitForEthereumProvider(): Promise<{ provider: Eip1193Provider; name: string }> {
-  const immediate = readWindowEthereum();
-  if (immediate) return immediate;
+const EIP6963_DISCOVERY_WINDOW_MS = 150;
 
-  let announced: { provider: Eip1193Provider; name: string } | null = null;
+async function waitForEthereumProvider(): Promise<{ provider: Eip1193Provider; name: string }> {
+  const announced: DiscoveredEthereumProvider[] = [];
   const onAnnounce = (event: Event) => {
     const detail = (event as Eip6963AnnounceEvent).detail;
     if (detail?.provider && typeof detail.provider.request === "function") {
-      if (!announced) {
-        announced = {
-          provider: detail.provider,
-          name: detail.info?.name || "Ethereum Wallet",
-        };
-      }
+      announced.push({
+        provider: detail.provider,
+        name: inferEthereumProviderName(detail.provider, detail.info?.name),
+        rdns: detail.info?.rdns,
+      });
     }
   };
 
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  const hasWindowEvents =
+    typeof window !== "undefined" && typeof window.addEventListener === "function";
+
+  if (hasWindowEvents) {
     window.addEventListener("eip6963:announceProvider", onAnnounce);
     try {
       window.dispatchEvent(new Event("eip6963:requestProvider"));
@@ -106,7 +179,13 @@ async function waitForEthereumProvider(): Promise<{ provider: Eip1193Provider; n
   }
 
   try {
-    const found = await waitForProvider(() => announced ?? readWindowEthereum());
+    if (hasWindowEvents) {
+      await new Promise<void>((resolve) => setTimeout(resolve, EIP6963_DISCOVERY_WINDOW_MS));
+    }
+
+    const found = await waitForProvider(() =>
+      pickBestEthereumProvider(announced, collectWindowEthereumProviders()),
+    );
     if (!found) {
       throw new BridgeError(
         "PROVIDER_MISSING",
@@ -115,7 +194,7 @@ async function waitForEthereumProvider(): Promise<{ provider: Eip1193Provider; n
     }
     return found;
   } finally {
-    if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+    if (hasWindowEvents && typeof window.removeEventListener === "function") {
       window.removeEventListener("eip6963:announceProvider", onAnnounce);
     }
   }

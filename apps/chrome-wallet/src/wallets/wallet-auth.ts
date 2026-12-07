@@ -32,6 +32,9 @@ export interface WalletAuthConnection {
 export interface Eip1193Provider {
   isMetaMask?: boolean;
   isRabby?: boolean;
+  isPhantom?: boolean;
+  isBraveWallet?: boolean;
+  providers?: Eip1193Provider[];
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
 }
 
@@ -49,15 +52,61 @@ export interface SolanaWalletProvider {
 const ETH_CONNECT_MESSAGE =
   "Sign in to Arch Wallet\n\nAuthorize this Ethereum wallet to authenticate your Arch Wallet sub-organization.";
 
+function rankWindowEthereumProvider(provider: Eip1193Provider): number {
+  if (provider.isMetaMask && !provider.isPhantom && !provider.isRabby && !provider.isBraveWallet) {
+    return 1;
+  }
+  if (provider.isRabby) {
+    return 2;
+  }
+  if (!provider.isPhantom) {
+    return 3;
+  }
+  return 4;
+}
+
 export function detectEthereumProvider(): {
   provider: Eip1193Provider;
   name: string;
 } | null {
   const win = globalThis as unknown as { ethereum?: Eip1193Provider };
   const eth = win.ethereum;
-  if (!eth || typeof eth.request !== "function") return null;
-  const name = eth.isRabby ? "Rabby" : eth.isMetaMask ? "MetaMask" : "Ethereum Wallet";
-  return { provider: eth, name };
+  if (!eth) return null;
+
+  const candidates: Eip1193Provider[] = [];
+  const seen = new Set<Eip1193Provider>();
+  const add = (p: Eip1193Provider | undefined) => {
+    if (!p || typeof p.request !== "function" || seen.has(p)) return;
+    seen.add(p);
+    candidates.push(p);
+  };
+
+  if (Array.isArray(eth.providers)) {
+    for (const p of eth.providers) add(p);
+  }
+  add(eth);
+
+  if (candidates.length === 0) return null;
+
+  let best = candidates[0]!;
+  let bestRank = rankWindowEthereumProvider(best);
+  for (let i = 1; i < candidates.length; i++) {
+    const candidate = candidates[i]!;
+    const rank = rankWindowEthereumProvider(candidate);
+    if (rank < bestRank) {
+      best = candidate;
+      bestRank = rank;
+    }
+  }
+
+  const name = best.isRabby
+    ? "Rabby"
+    : best.isPhantom
+      ? "Phantom"
+      : best.isMetaMask
+        ? "MetaMask"
+        : "Ethereum Wallet";
+  return { provider: best, name };
 }
 
 export function detectSolanaProvider(): {
