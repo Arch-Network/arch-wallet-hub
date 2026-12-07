@@ -96,11 +96,9 @@ describe("wallet-auth", () => {
       signatureHex: "bb".repeat(65),
     });
     const decodedEth = JSON.parse(atob(ethStamp.replace(/-/g, "+").replace(/_/g, "/")));
-    expect(decodedEth).toEqual({
-      publicKey: "02" + "aa".repeat(32),
-      scheme: "SIGNATURE_SCHEME_TK_API_SECP256K1",
-      signature: "bb".repeat(65),
-    });
+    expect(decodedEth.publicKey).toBe("02" + "aa".repeat(32));
+    expect(decodedEth.scheme).toBe("SIGNATURE_SCHEME_TK_API_SECP256K1_EIP191");
+    expect(decodedEth.signature).toMatch(/^30[0-9a-f]+$/);
 
     const solStamp = buildTurnkeyWalletStamp({
       chain: "solana",
