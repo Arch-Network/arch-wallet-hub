@@ -13,7 +13,7 @@ function makeWalletAuthAccount(overrides: Partial<WalletAccount> = {}): WalletAc
     organizationId: "suborg-wallet-1",
     authMethod: "wallet",
     authWalletChain: "ethereum",
-    authWalletAddress: "0x1234567890abcdef1234567890abcdef12345678",
+    authWalletAddress: "0x1234567890abcdef1234567890abcdef12345678", // gitleaks:allow
     authWalletPublicKey: "02" + "11".repeat(32),
     createdAt: 0,
     ...overrides,

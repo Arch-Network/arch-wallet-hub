@@ -921,7 +921,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   // gives users time to consider. Adding a modal on top would
   // double-prompt for the same decision.
 
-  const chooseMethod = useCallback((method: "passkey" | "email" | "external") => {
+  const chooseMethod = useCallback((method: "passkey" | "email" | "external" | "wallet") => {
     setWizardMethod(method);
     setError(null);
     setWizardStep(1);
@@ -979,8 +979,11 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     setStatusMessage("Creating wallet...");
 
     try {
-      const { client, externalUserId, network } = await buildClient();
+      const { client } = await buildClient();
       if (!isCurrentAttempt(attempt)) return;
+      const externalUserId = await getExternalUserId();
+      const state = await walletStore.getState();
+      const network = state?.network ?? "testnet4";
 
       const label = walletName.trim() || `${walletAuthConnection.providerName} Wallet`;
       const isMainnet = network === "mainnet";
