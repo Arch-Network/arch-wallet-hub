@@ -23,6 +23,8 @@
     "@noble/curves": "^1.9.7",
     "@noble/hashes": "^1.8.0",
     "@saturnbtcio/bip322-js": "^3.0.1",
+    "@scure/bip32": "^1.7.0",
+    "@scure/bip39": "^1.6.0",
     "@turnkey/api-key-stamper": "^0.6.6",
     "@turnkey/crypto": "^2.9.0",
     "@turnkey/http": "^4.0.0",

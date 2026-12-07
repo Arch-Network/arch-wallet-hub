@@ -37,8 +37,14 @@ import {
   psbtHasOpReturnOutput,
   signPsbtViaRawSighash,
 } from "../utils/psbt-raw-sign";
-import { isExternalAccount, isWatchAccount, type WalletAccount } from "../state/types";
+import {
+  isExternalAccount,
+  isLocalAccount,
+  isWatchAccount,
+  type WalletAccount,
+} from "../state/types";
 import { sessionManager } from "../session/SessionManager";
+import { LocalSeedSigner } from "./LocalSeedSigner";
 
 export interface SignArchOptions {
   /**
@@ -93,7 +99,7 @@ export interface SignArchMessageHashOptions {
 }
 
 export interface Signer {
-  kind: "session-stamped";
+  kind: "session-stamped" | "local";
   account: WalletAccount;
   signArchPayload(opts: SignArchOptions): Promise<SignArchResult>;
   signArchMessageHash(opts: SignArchMessageHashOptions): Promise<SignArchResult>;
@@ -238,6 +244,9 @@ export function signerForAccount(account: WalletAccount): Signer {
   }
   if (isExternalAccount(account)) {
     throw new Error("External wallets must sign in their source wallet");
+  }
+  if (isLocalAccount(account)) {
+    return new LocalSeedSigner(account);
   }
   return new SessionStampedSigner(account);
 }

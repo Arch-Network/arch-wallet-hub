@@ -21,7 +21,12 @@
  */
 import { sessionManager } from "./SessionManager";
 import { walletStore } from "../state/wallet-store";
-import { isExternalAccount, isWatchAccount, type WalletAccount } from "../state/types";
+import {
+  isExternalAccount,
+  isLocalAccount,
+  isWatchAccount,
+  type WalletAccount,
+} from "../state/types";
 
 export class EmailSessionNeededError extends Error {
   constructor(public readonly account: WalletAccount) {
@@ -68,6 +73,7 @@ export async function ensureSigningSessionForAccount(
     throw new WatchOnlyAccountError(account);
   }
   if (isExternalAccount(account)) return;
+  if (isLocalAccount(account)) return;
 
   if (opts.forceFresh) {
     await sessionManager.close();

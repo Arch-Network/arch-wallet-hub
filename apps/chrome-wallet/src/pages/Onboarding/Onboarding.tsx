@@ -45,6 +45,12 @@ import {
   type WalletAuthChain,
   type WalletAuthConnection,
 } from "../../wallets/wallet-auth";
+import {
+  deriveLocalTaprootAccount,
+  generateMnemonic12,
+  normalizeMnemonicPhrase,
+  validateMnemonicPhrase,
+} from "../../crypto/local-seed";
 
 interface OnboardingProps {
   onComplete: () => void;
@@ -76,7 +82,7 @@ type Step = "welcome" | "secure" | "creating" | "email-code";
  * the user is never staring at more than two inputs at a time.
  */
 type WizardStep = 0 | 1 | 2;
-type WizardMethod = "passkey" | "email" | "wallet" | "external" | null;
+type WizardMethod = "passkey" | "email" | "wallet" | "seed" | "external" | null;
 
 const MIN_PASSWORD_LENGTH = 8;
 const EXISTING_HUB_USER_MESSAGE =
@@ -256,6 +262,11 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   const [externalProvider, setExternalProvider] = useState<ExternalWalletProvider | null>(null);
   const [walletAuthConnection, setWalletAuthConnection] = useState<WalletAuthConnection | null>(null);
   const [walletAuthConnecting, setWalletAuthConnecting] = useState<WalletAuthChain | null>(null);
+  const [seedMode, setSeedMode] = useState<"create" | "import">("create");
+  const [generatedMnemonic, setGeneratedMnemonic] = useState<string>(() => generateMnemonic12());
+  const [seedBackedUpChecked, setSeedBackedUpChecked] = useState(false);
+  const [importMnemonicInput, setImportMnemonicInput] = useState("");
+  const [seedCopied, setSeedCopied] = useState(false);
   // Step 0 asks intent first; "Create" then asks passkey vs email.
   const [createChoice, setCreateChoice] = useState(false);
   // Set when the chosen wallet isn't installed; rendered beside the error.
@@ -921,7 +932,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   // gives users time to consider. Adding a modal on top would
   // double-prompt for the same decision.
 
-  const chooseMethod = useCallback((method: "passkey" | "email" | "external" | "wallet") => {
+  const chooseMethod = useCallback((method: "passkey" | "email" | "external" | "wallet" | "seed") => {
     setWizardMethod(method);
     setError(null);
     setWizardStep(1);
@@ -1050,12 +1061,93 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     onComplete,
   ]);
 
+  const createLocalSeedWallet = useCallback(async () => {
+    const mnemonic =
+      seedMode === "create"
+        ? generatedMnemonic
+        : normalizeMnemonicPhrase(importMnemonicInput);
+    if (!validateMnemonicPhrase(mnemonic)) {
+      setError("Please enter a valid 12 or 24-word BIP-39 recovery phrase.");
+      return;
+    }
+    if (!addMode) {
+      if (password.length < MIN_PASSWORD_LENGTH) {
+        setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError("Passwords do not match");
+        return;
+      }
+    }
+    const attempt = beginAttempt();
+    setError(null);
+    setCancellable(false);
+    setStatusMessage(
+      seedMode === "create"
+        ? "Creating your local wallet..."
+        : "Importing your recovery phrase...",
+    );
+    setStep("creating");
+    try {
+      const existingState = await walletStore.getState().catch(() => null);
+      const network = existingState?.network ?? "testnet4";
+      const derived = deriveLocalTaprootAccount(mnemonic, network);
+      if (!isCurrentAttempt(attempt)) return;
+
+      const id = `local-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`;
+      const account: WalletAccount = {
+        id,
+        label: walletName.trim() || "Seed Wallet",
+        btcAddress: derived.btcAddress,
+        publicKeyHex: derived.publicKeyHex,
+        archAddress: derived.archAddress,
+        kind: "local",
+        turnkeyResourceId: "",
+        organizationId: "",
+        authMethod: "seed",
+        createdAt: Date.now(),
+      };
+      if (addMode) {
+        await walletStore.addAccount(account, { localMnemonic: mnemonic });
+      } else {
+        await walletStore.completeOnboarding(password, account, network, {
+          localMnemonic: mnemonic,
+        });
+      }
+      onComplete();
+    } catch (e: any) {
+      if (!isCurrentAttempt(attempt)) return;
+      setError(e?.message || "Failed to set up local wallet");
+      setStep("welcome");
+    }
+  }, [
+    seedMode,
+    generatedMnemonic,
+    importMnemonicInput,
+    addMode,
+    password,
+    confirmPassword,
+    beginAttempt,
+    isCurrentAttempt,
+    walletName,
+    onComplete,
+  ]);
+
   const submitWizard = useCallback(() => {
     if (wizardMethod === "passkey") void createNonCustodialWallet();
     else if (wizardMethod === "email") void sendEmailCode();
     else if (wizardMethod === "wallet") void createWalletAuthWallet();
+    else if (wizardMethod === "seed") void createLocalSeedWallet();
     else if (wizardMethod === "external") void connectExternalWallet();
-  }, [wizardMethod, createNonCustodialWallet, sendEmailCode, createWalletAuthWallet, connectExternalWallet]);
+  }, [
+    wizardMethod,
+    createNonCustodialWallet,
+    sendEmailCode,
+    createWalletAuthWallet,
+    createLocalSeedWallet,
+    connectExternalWallet,
+  ]);
 
   // Per-step validity drives the Next button's disabled state.
   const detailsValid =
@@ -1063,7 +1155,11 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       ? Boolean(externalProvider)
       : wizardMethod === "wallet"
         ? Boolean(walletAuthConnection)
-        : email.trim().length > 0;
+        : wizardMethod === "seed"
+          ? seedMode === "create"
+            ? seedBackedUpChecked
+            : validateMnemonicPhrase(importMnemonicInput)
+          : email.trim().length > 0;
   const passwordValid =
     addMode ||
     (password.length >= MIN_PASSWORD_LENGTH && password === confirmPassword);
@@ -1274,6 +1370,8 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     }
     if (wizardStep === 1) {
       if (wizardMethod === "external") return "Pick the wallet you already use.";
+      if (wizardMethod === "wallet") return "Connect an Ethereum or Solana wallet to approve transactions.";
+      if (wizardMethod === "seed") return "Create a new 12-word recovery phrase or import an existing one.";
       return wizardMethod === "email"
         ? "We'll email codes here to approve signing and to recover this wallet."
         : "Give the wallet a name and recovery email.";
@@ -1394,6 +1492,139 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
                   )}
                 </div>
               </div>
+            ) : wizardMethod === "seed" ? (
+              <div className="onboarding-card">
+                <div className="onboarding-field">
+                  <label className="onboarding-field-label" htmlFor="onboarding-seed-name">
+                    Wallet name
+                  </label>
+                  <input
+                    id="onboarding-seed-name"
+                    type="text"
+                    className="input"
+                    placeholder="Seed Wallet"
+                    value={walletName}
+                    onChange={(e) => setWalletName(e.target.value)}
+                  />
+                </div>
+                <div style={{ display: "flex", gap: "8px", marginBottom: "12px" }}>
+                  <button
+                    type="button"
+                    className={`btn ${seedMode === "create" ? "btn-primary" : "btn-secondary"}`}
+                    style={{ flex: 1 }}
+                    onClick={() => {
+                      setSeedMode("create");
+                      setError(null);
+                    }}
+                  >
+                    Create new phrase
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn ${seedMode === "import" ? "btn-primary" : "btn-secondary"}`}
+                    style={{ flex: 1 }}
+                    onClick={() => {
+                      setSeedMode("import");
+                      setError(null);
+                    }}
+                  >
+                    Import existing
+                  </button>
+                </div>
+                {seedMode === "create" ? (
+                  <div className="onboarding-field">
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(3, 1fr)",
+                        gap: "6px",
+                        marginBottom: "10px",
+                      }}
+                    >
+                      {generatedMnemonic.split(" ").map((word, idx) => (
+                        <div
+                          key={idx}
+                          style={{
+                            padding: "6px 8px",
+                            borderRadius: "6px",
+                            background: "rgba(255, 255, 255, 0.06)",
+                            fontSize: "12px",
+                            fontFamily: "monospace",
+                          }}
+                        >
+                          <span style={{ opacity: 0.5, marginRight: "4px" }}>{idx + 1}.</span>
+                          {word}
+                        </div>
+                      ))}
+                    </div>
+                    <div style={{ display: "flex", gap: "8px", marginBottom: "10px" }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ flex: 1 }}
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(generatedMnemonic);
+                          setSeedCopied(true);
+                          setTimeout(() => setSeedCopied(false), 1800);
+                        }}
+                      >
+                        {seedCopied ? "Copied!" : "Copy phrase"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          setGeneratedMnemonic(generateMnemonic12());
+                          setSeedBackedUpChecked(false);
+                        }}
+                      >
+                        Regenerate
+                      </button>
+                    </div>
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: "8px",
+                        fontSize: "12px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={seedBackedUpChecked}
+                        onChange={(e) => setSeedBackedUpChecked(e.target.checked)}
+                      />
+                      <span>I have written down my 12-word recovery phrase and understand it cannot be recovered if lost.</span>
+                    </label>
+                  </div>
+                ) : (
+                  <div className="onboarding-field">
+                    <label className="onboarding-field-label" htmlFor="onboarding-seed-import">
+                      Recovery phrase (12 or 24 words)
+                    </label>
+                    <textarea
+                      id="onboarding-seed-import"
+                      className="input"
+                      rows={3}
+                      placeholder="Enter your 12 or 24-word recovery phrase separated by spaces"
+                      value={importMnemonicInput}
+                      onChange={(e) => setImportMnemonicInput(e.target.value)}
+                      style={{ fontFamily: "monospace", resize: "vertical" }}
+                    />
+                    {importMnemonicInput.trim().length > 0 && (
+                      <p
+                        className="onboarding-field-status"
+                        data-tone={validateMnemonicPhrase(importMnemonicInput) ? "success" : "danger"}
+                      >
+                        {validateMnemonicPhrase(importMnemonicInput)
+                          ? "Valid BIP-39 recovery phrase"
+                          : "Enter a valid 12 or 24-word BIP-39 recovery phrase"}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
             ) : (
               <DetailsStep
                 method={wizardMethod}
@@ -1434,7 +1665,11 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
                   ? "Create with passkey"
                   : wizardMethod === "email"
                     ? "Email me a code"
-                    : "Connect wallet"
+                    : wizardMethod === "seed"
+                      ? seedMode === "create"
+                        ? "Create wallet"
+                        : "Import wallet"
+                      : "Connect wallet"
                 : "Continue"}
             </button>
           </div>
