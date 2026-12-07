@@ -7,7 +7,7 @@
 import { addressTypeOf } from "../../state/account-addresses";
 import { BridgeError, bridgeErrors, networkName } from "./errors";
 import { waitForProvider } from "./detect";
-import type { BridgeConnectResult, BridgeNetwork, BridgeRequest } from "./protocol";
+import type { BridgeConnectResult, BridgeNetwork, BtcBridgeSignRequest } from "./protocol";
 
 export interface UnisatProvider {
   requestAccounts(): Promise<string[]>;
@@ -103,7 +103,7 @@ export async function unisatConnect(network: BridgeNetwork, followWallet = false
   };
 }
 
-export async function unisatSign(req: Exclude<BridgeRequest, { method: "connect" }>): Promise<unknown> {
+export async function unisatSign(req: BtcBridgeSignRequest): Promise<unknown> {
   const p = await provider();
   await assertUnisatChain(p, req.args.network);
   await assertUnisatAccount(p, req.args.address);

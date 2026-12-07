@@ -389,7 +389,17 @@ async function requestExternalWalletViaConnector(message: any): Promise<BridgeRe
     return await Promise.race([
       sendToConnector(target, payload).catch((err): BridgeResponse => {
         // Closing the window tears down the message port; report that, not the port error.
-        if (connectorTab?.windowId !== target.windowId) return CONNECTOR_CLOSED;
+        // Chrome often rejects `tabs.sendMessage` with a closed-channel error before
+        // `windows.onRemoved` fires and clears `connectorTab`.
+        const msg = String(err?.message ?? "");
+        if (
+          connectorTab?.windowId !== target.windowId ||
+          msg.includes("message channel closed") ||
+          msg.includes("message port closed")
+        ) {
+          if (connectorTab?.windowId === target.windowId) connectorTab = null;
+          return CONNECTOR_CLOSED;
+        }
         throw err;
       }),
       closed,

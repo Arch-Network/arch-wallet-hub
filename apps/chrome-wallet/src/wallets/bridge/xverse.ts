@@ -29,7 +29,7 @@ import type { BtcAddressType } from "../../state/types";
 import { detectBtcNetwork } from "../../utils/addressNetwork";
 import { BridgeError, bridgeErrors } from "./errors";
 import { waitForProvider, within } from "./detect";
-import type { BridgeAddress, BridgeConnectResult, BridgeNetwork, BridgeRequest } from "./protocol";
+import type { BridgeAddress, BridgeConnectResult, BridgeNetwork, BtcBridgeSignRequest } from "./protocol";
 
 const LABEL = "Xverse";
 const NETWORK_READ_TIMEOUT_MS = 1500;
@@ -123,7 +123,7 @@ export async function xverseConnect(network: BridgeNetwork): Promise<BridgeConne
   };
 }
 
-export async function xverseSign(req: Exclude<BridgeRequest, { method: "connect" }>): Promise<unknown> {
+export async function xverseSign(req: BtcBridgeSignRequest): Promise<unknown> {
   await ensureInstalled();
   const { address } = req.args;
   await assertNetwork(req.args.network, [address]);

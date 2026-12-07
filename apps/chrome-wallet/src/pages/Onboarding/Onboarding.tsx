@@ -27,7 +27,10 @@ import {
 } from "../../state/types";
 import { readHubToken } from "../../utils/hub-session-store";
 import { mintHubSessionWithRecovery } from "../../session/hub-session-recovery";
-import { EmailSessionNeededError } from "../../session/ensure-signing-session";
+import {
+  EmailSessionNeededError,
+  ensureSigningSessionForAccount,
+} from "../../session/ensure-signing-session";
 import { isSpentRecoveryChallenge } from "../../state/recovery-session";
 import { createArchPasskey } from "../../session/passkey-hosted";
 import { passkeyUserName } from "../../session/passkey-webauthn";
@@ -104,7 +107,7 @@ const ONBOARDING_HANDOFF_PREFIX = "arch_wallet_onboarding_handoff:";
  * keystroke vs. a credential-leak class of bugs.
  */
 interface OnboardingHandoff {
-  method: "passkey" | "email" | "external";
+  method: "passkey" | "email" | "external" | "wallet";
   walletName: string;
   email: string;
   /**
@@ -218,6 +221,7 @@ async function sessionTokenForExistingUser(state: AppState): Promise<string> {
       : state.accounts.find((a) => !isWatchAccount(a))) ?? null;
   if (!signer) throw new Error("No signing wallet available to sign in to the server with.");
   try {
+    await ensureSigningSessionForAccount(signer);
     await mintHubSessionWithRecovery(signer, state.network);
   } catch (e) {
     if (e instanceof EmailSessionNeededError) {
@@ -950,6 +954,34 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
 
   const handleConnectAuthWallet = useCallback(async (chain: WalletAuthChain) => {
     setError(null);
+    // Same standalone-window handoff as connectExternalWallet: opening the
+    // focused connector window kills an anchored toolbar popup mid-flow.
+    if (!isInSidePanel() && !(await isInStandalonePopupWindow())) {
+      try {
+        const handoffId =
+          self.crypto?.randomUUID?.() ??
+          `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        await chrome.storage.session.set({
+          [`${ONBOARDING_HANDOFF_PREFIX}${handoffId}`]: {
+            method: "wallet",
+            walletName,
+            email: "",
+            wizardStep: 1,
+          } satisfies OnboardingHandoff,
+        });
+        await openWalletPopup({
+          path: addMode ? "/add-wallet" : "/",
+          query: { resumeOnboarding: handoffId },
+        });
+        setError(
+          "Continue in the popup window to finish connecting your wallet.",
+        );
+      } catch (e: any) {
+        setError(e?.message || "Could not open the wallet popup");
+      }
+      return;
+    }
+
     setWalletAuthConnecting(chain);
     try {
       const conn =
@@ -965,7 +997,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     } finally {
       setWalletAuthConnecting(null);
     }
-  }, [walletName]);
+  }, [addMode, walletName]);
 
   const createWalletAuthWallet = useCallback(async () => {
     setError(null);
@@ -989,9 +1021,12 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     setStep("creating");
     setStatusMessage("Creating wallet...");
 
+    let sessionFailure: string | null = null;
     try {
-      const { client } = await buildClient();
+      const built = await buildClient();
       if (!isCurrentAttempt(attempt)) return;
+      const client = built.client;
+      sessionFailure = built.sessionFailure;
       const externalUserId = await getExternalUserId();
       const state = await walletStore.getState();
       const network = state?.network ?? "testnet4";
@@ -1046,7 +1081,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       onComplete();
     } catch (e: any) {
       if (!isCurrentAttempt(attempt)) return;
-      setError(e?.message || "Failed to create wallet");
+      setError(hubErrorMessage(e, e?.message || "Failed to create wallet", sessionFailure));
       setStep("welcome");
     }
   }, [
@@ -1059,6 +1094,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     buildClient,
     walletName,
     onComplete,
+    hubErrorMessage,
   ]);
 
   const createLocalSeedWallet = useCallback(async () => {

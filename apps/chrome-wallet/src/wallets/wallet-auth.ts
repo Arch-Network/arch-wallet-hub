@@ -6,6 +6,13 @@
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
+import { withWalletWindowHeld } from "../utils/wallet-autoclose";
+import type {
+  BridgeRequest,
+  BridgeResponse,
+  BridgeWalletAuthConnectResult,
+  BridgeWalletAuthSignResult,
+} from "./bridge/protocol";
 
 export type WalletAuthChain = "ethereum" | "solana";
 
@@ -25,6 +32,9 @@ export interface WalletAuthConnection {
 export interface Eip1193Provider {
   isMetaMask?: boolean;
   isRabby?: boolean;
+  isPhantom?: boolean;
+  isBraveWallet?: boolean;
+  providers?: Eip1193Provider[];
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
 }
 
@@ -42,15 +52,61 @@ export interface SolanaWalletProvider {
 const ETH_CONNECT_MESSAGE =
   "Sign in to Arch Wallet\n\nAuthorize this Ethereum wallet to authenticate your Arch Wallet sub-organization.";
 
+function rankWindowEthereumProvider(provider: Eip1193Provider): number {
+  if (provider.isMetaMask && !provider.isPhantom && !provider.isRabby && !provider.isBraveWallet) {
+    return 1;
+  }
+  if (provider.isRabby) {
+    return 2;
+  }
+  if (!provider.isPhantom) {
+    return 3;
+  }
+  return 4;
+}
+
 export function detectEthereumProvider(): {
   provider: Eip1193Provider;
   name: string;
 } | null {
   const win = globalThis as unknown as { ethereum?: Eip1193Provider };
   const eth = win.ethereum;
-  if (!eth || typeof eth.request !== "function") return null;
-  const name = eth.isRabby ? "Rabby" : eth.isMetaMask ? "MetaMask" : "Ethereum Wallet";
-  return { provider: eth, name };
+  if (!eth) return null;
+
+  const candidates: Eip1193Provider[] = [];
+  const seen = new Set<Eip1193Provider>();
+  const add = (p: Eip1193Provider | undefined) => {
+    if (!p || typeof p.request !== "function" || seen.has(p)) return;
+    seen.add(p);
+    candidates.push(p);
+  };
+
+  if (Array.isArray(eth.providers)) {
+    for (const p of eth.providers) add(p);
+  }
+  add(eth);
+
+  if (candidates.length === 0) return null;
+
+  let best = candidates[0]!;
+  let bestRank = rankWindowEthereumProvider(best);
+  for (let i = 1; i < candidates.length; i++) {
+    const candidate = candidates[i]!;
+    const rank = rankWindowEthereumProvider(candidate);
+    if (rank < bestRank) {
+      best = candidate;
+      bestRank = rank;
+    }
+  }
+
+  const name = best.isRabby
+    ? "Rabby"
+    : best.isPhantom
+      ? "Phantom"
+      : best.isMetaMask
+        ? "MetaMask"
+        : "Ethereum Wallet";
+  return { provider: best, name };
 }
 
 export function detectSolanaProvider(): {
@@ -119,6 +175,33 @@ export function recoverEthereumCompressedPublicKey(
   return point.toHex(true);
 }
 
+function hasExtensionRuntime(): boolean {
+  return (
+    typeof chrome !== "undefined" &&
+    typeof chrome.runtime?.sendMessage === "function"
+  );
+}
+
+async function requestWalletAuthViaBridge<T>(request: BridgeRequest): Promise<T> {
+  try {
+    const response: BridgeResponse<T> | undefined = await withWalletWindowHeld(() =>
+      chrome.runtime.sendMessage({
+        type: "EXTERNAL_WALLET_REQUEST",
+        request,
+      }),
+    );
+    if (!response) {
+      throw new Error("The wallet connection didn't respond. Try again.");
+    }
+    if (!response.success) {
+      throw new Error(response.error);
+    }
+    return response.data;
+  } finally {
+    chrome.runtime.sendMessage({ type: "CLOSE_EXTERNAL_CONNECTOR" }).catch(() => {});
+  }
+}
+
 /**
  * Connect to an EIP-1193 Ethereum wallet (MetaMask, Rabby, etc.) and derive
  * its compressed secp256k1 public key via a one-time `personal_sign` prompt.
@@ -126,14 +209,46 @@ export function recoverEthereumCompressedPublicKey(
 export async function connectEthereumWallet(): Promise<WalletAuthConnection> {
   const detected = detectEthereumProvider();
   if (!detected) {
+    if (hasExtensionRuntime()) {
+      const res = await requestWalletAuthViaBridge<BridgeWalletAuthConnectResult>({
+        provider: "ethereum",
+        method: "walletAuthConnect",
+        args: { message: ETH_CONNECT_MESSAGE },
+      });
+      if (!res.signatureHex) {
+        throw new Error("Ethereum wallet did not return a signature.");
+      }
+      const publicKeyHex = recoverEthereumCompressedPublicKey(
+        ETH_CONNECT_MESSAGE,
+        res.signatureHex,
+      );
+      return {
+        chain: "ethereum",
+        address: res.address,
+        publicKeyHex,
+        curveType: "API_KEY_CURVE_SECP256K1",
+        providerName: res.providerName,
+      };
+    }
     throw new Error(
-      "No Ethereum wallet detected. Install MetaMask or Rabby and refresh.",
+      'No Ethereum wallet detected. Make sure MetaMask or Rabby is installed and has Site access set to "On all sites" in chrome://extensions, then try again.',
     );
   }
-  const accounts = (await detected.provider.request({
-    method: "eth_requestAccounts",
-  })) as string[] | undefined;
-  const address = Array.isArray(accounts) ? accounts[0] : undefined;
+  let accounts: string[] | undefined;
+  try {
+    accounts = (await detected.provider.request({
+      method: "eth_accounts",
+    })) as string[] | undefined;
+  } catch {
+    accounts = undefined;
+  }
+  let address = Array.isArray(accounts) ? accounts[0] : undefined;
+  if (!address || typeof address !== "string") {
+    accounts = (await detected.provider.request({
+      method: "eth_requestAccounts",
+    })) as string[] | undefined;
+    address = Array.isArray(accounts) ? accounts[0] : undefined;
+  }
   if (!address || typeof address !== "string") {
     throw new Error("Ethereum wallet did not return an account address.");
   }
@@ -168,8 +283,25 @@ export async function connectEthereumWallet(): Promise<WalletAuthConnection> {
 export async function connectSolanaWallet(): Promise<WalletAuthConnection> {
   const detected = detectSolanaProvider();
   if (!detected) {
+    if (hasExtensionRuntime()) {
+      const res = await requestWalletAuthViaBridge<BridgeWalletAuthConnectResult>({
+        provider: "solana",
+        method: "walletAuthConnect",
+        args: {},
+      });
+      if (!res.publicKeyHex) {
+        throw new Error("Solana wallet did not return a public key.");
+      }
+      return {
+        chain: "solana",
+        address: res.address,
+        publicKeyHex: res.publicKeyHex,
+        curveType: "API_KEY_CURVE_ED25519",
+        providerName: res.providerName,
+      };
+    }
     throw new Error(
-      "No Solana wallet detected. Install Phantom or Solflare and refresh.",
+      'No Solana wallet detected. Make sure Phantom or Solflare is installed and has Site access set to "On all sites" in chrome://extensions, then try again.',
     );
   }
   const res = await detected.provider.connect();
@@ -201,7 +333,17 @@ export async function signWalletAuthPayload(
   if (chain === "ethereum") {
     const detected = detectEthereumProvider();
     if (!detected) {
-      throw new Error("No Ethereum wallet detected.");
+      if (hasExtensionRuntime()) {
+        const res = await requestWalletAuthViaBridge<BridgeWalletAuthSignResult>({
+          provider: "ethereum",
+          method: "walletAuthSign",
+          args: { address, payload },
+        });
+        return res.signatureHex;
+      }
+      throw new Error(
+        'No Ethereum wallet detected. Make sure MetaMask or Rabby is installed and has Site access set to "On all sites" in chrome://extensions, then try again.',
+      );
     }
     const msgHex = `0x${bytesToHex(new TextEncoder().encode(payload))}`;
     const sig = (await detected.provider.request({
@@ -216,7 +358,17 @@ export async function signWalletAuthPayload(
 
   const detected = detectSolanaProvider();
   if (!detected) {
-    throw new Error("No Solana wallet detected.");
+    if (hasExtensionRuntime()) {
+      const res = await requestWalletAuthViaBridge<BridgeWalletAuthSignResult>({
+        provider: "solana",
+        method: "walletAuthSign",
+        args: { address, payload },
+      });
+      return res.signatureHex;
+    }
+    throw new Error(
+      'No Solana wallet detected. Make sure Phantom or Solflare is installed and has Site access set to "On all sites" in chrome://extensions, then try again.',
+    );
   }
   const msgBytes = new TextEncoder().encode(payload);
   const signed = await detected.provider.signMessage(msgBytes, "utf8");
