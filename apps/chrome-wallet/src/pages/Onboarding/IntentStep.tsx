@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-export type CreateMethod = "passkey" | "email";
+export type CreateMethod = "passkey" | "email" | "wallet";
 
 const ICON_PROPS = {
   width: 20,
@@ -128,6 +128,18 @@ export function CreateMethodStep({ onPick, onBack }: CreateMethodStepProps) {
           title="Email"
           sub="Approve with a code sent to your email. For devices without passkey support."
           onClick={() => onPick("email")}
+        />
+        <ChoiceCard
+          icon={
+            <svg {...ICON_PROPS}>
+              <rect x="2" y="6" width="20" height="12" rx="2" />
+              <path d="M16 12h2" />
+              <path d="M6 6V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2" />
+            </svg>
+          }
+          title="Ethereum or Solana wallet"
+          sub="Approve with MetaMask, Rabby, Phantom, or Solflare. No email or passkey needed."
+          onClick={() => onPick("wallet")}
         />
       </div>
       <button type="button" className="link-btn onboarding-intent-back" onClick={onBack}>

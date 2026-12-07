@@ -13,30 +13,30 @@ version, chain, and date.
 
 ## Signers
 
-| | Passkey | Email | Xverse | UniSat | Phantom | Watch-only |
-|---|---|---|---|---|---|---|
-| Unlock on this device | Local password | Local password | Local password | Local password | Local password | Local password |
-| Approves transactions | In Arch Wallet; a passkey prompt opens a signing session (≤ 1 hour) | In Arch Wallet; an emailed code opens a signing session (≤ 1 hour) | In Xverse's window | In UniSat's window | In Phantom's window | Can't |
-| Arch identity address | Taproot address of the Turnkey wallet | Same | Xverse ordinals Taproot (P2TR) address | UniSat's current address, must be P2TR | Phantom ordinals Taproot (P2TR) address | Imported address |
-| Other addresses stored | — | — | Payment address (P2SH-P2WPKH or P2WPKH) | — (one address serves both purposes) | Payment address (P2WPKH) | — |
-| Networks | Mainnet and Testnet4 (same key, re-encoded) | Same | One link per network; each network is a separate account | Same | Same | Re-encoded, as before this change |
-| Recovery | Recovery email | Email | In Xverse | In UniSat | In Phantom | Re-import |
-| Review button | Approve | Approve | Continue in Xverse | Continue in UniSat | Continue in Phantom | Watch-only (disabled) |
+| | Passkey | Email | Wallet (ETH/SOL) | Xverse | UniSat | Phantom | Watch-only |
+|---|---|---|---|---|---|---|---|
+| Unlock on this device | Local password | Local password | Local password | Local password | Local password | Local password | Local password |
+| Approves transactions | In Arch Wallet; a passkey prompt opens a signing session (≤ 1 hour) | In Arch Wallet; an emailed code opens a signing session (≤ 1 hour) | In Arch Wallet; an ETH/SOL wallet signature opens a signing session (≤ 1 hour) | In Xverse's window | In UniSat's window | In Phantom's window | Can't |
+| Arch identity address | Taproot address of the Turnkey wallet | Same | Same | Xverse ordinals Taproot (P2TR) address | UniSat's current address, must be P2TR | Phantom ordinals Taproot (P2TR) address | Imported address |
+| Other addresses stored | — | — | — | Payment address (P2SH-P2WPKH or P2WPKH) | — (one address serves both purposes) | Payment address (P2WPKH) | — |
+| Networks | Mainnet and Testnet4 (same key, re-encoded) | Same | Same | One link per network; each network is a separate account | Same | Same | Re-encoded, as before this change |
+| Recovery | Recovery email | Email | Same ETH/SOL wallet | In Xverse | In UniSat | In Phantom | Re-import |
+| Review button | Approve | Approve | Approve | Continue in Xverse | Continue in UniSat | Continue in Phantom | Watch-only (disabled) |
 
 ## Operations
 
-| Operation | Passkey | Email | Xverse | UniSat | Phantom | Watch-only |
-|---|---|---|---|---|---|---|
-| Send ARCH / APL token | Supported | Supported | Supported | Supported | Supported | Refused |
-| Send BTC | Supported | Supported | Supported, from the Taproot address only | Supported | Supported, from the Taproot address only | Refused |
-| Send rune | Supported | Supported | Supported, from the Taproot address only | Supported | Supported, from the Taproot address only | Refused |
-| Send inscription | Supported | Supported | Supported, from the Taproot address only | Supported | Supported, from the Taproot address only | Refused |
-| Swap | Supported | Supported | Supported | Supported | Supported | Refused |
-| Dapp: connect | Supported | Supported | Supported | Supported | Supported | Refused |
-| Dapp: ARCH / token transfer | Supported | Supported | Supported | Supported | Supported | Refused |
-| Dapp: sign Arch message hash | Supported | Supported | Supported | Supported | Supported | Refused |
-| Dapp: sign arbitrary PSBT | Supported | Supported | **Refused** before review | **Refused** before review | **Refused** before review | Refused |
-| Receive | Taproot address | Taproot address | Payment address for BTC, ordinals address for Ordinals/Runes, Arch address | One address for BTC, Ordinals, and Runes; Arch address | Payment address for BTC, ordinals address for Ordinals/Runes, Arch address | Read-only |
+| Operation | Passkey | Email | Wallet (ETH/SOL) | Xverse | UniSat | Phantom | Watch-only |
+|---|---|---|---|---|---|---|---|
+| Send ARCH / APL token | Supported | Supported | Supported | Supported | Supported | Supported | Refused |
+| Send BTC | Supported | Supported | Supported | Supported, from the Taproot address only | Supported | Supported, from the Taproot address only | Refused |
+| Send rune | Supported | Supported | Supported | Supported, from the Taproot address only | Supported | Supported, from the Taproot address only | Refused |
+| Send inscription | Supported | Supported | Supported | Supported, from the Taproot address only | Supported | Supported, from the Taproot address only | Refused |
+| Swap | Supported | Supported | Supported | Supported | Supported | Supported | Refused |
+| Dapp: connect | Supported | Supported | Supported | Supported | Supported | Supported | Refused |
+| Dapp: ARCH / token transfer | Supported | Supported | Supported | Supported | Supported | Supported | Refused |
+| Dapp: sign Arch message hash | Supported | Supported | Supported | Supported | Supported | Supported | Refused |
+| Dapp: sign arbitrary PSBT | Supported | Supported | Supported | **Refused** before review | **Refused** before review | **Refused** before review | Refused |
+| Receive | Taproot address | Taproot address | Taproot address | Payment address for BTC, ordinals address for Ordinals/Runes, Arch address | One address for BTC, Ordinals, and Runes; Arch address | Payment address for BTC, ordinals address for Ordinals/Runes, Arch address | Read-only |
 
 The BTC, rune, and inscription builders are P2TR-only, so they spend from the
 account's Taproot identity address on the current network. An Xverse payment

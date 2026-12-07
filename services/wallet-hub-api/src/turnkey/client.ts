@@ -90,6 +90,28 @@ type CreateSubOrganizationWithEmailWalletParams = {
 type CreateSubOrganizationWithEmailWalletResult =
   CreateSubOrganizationWithWalletResult;
 
+export type WalletAuthCurveType =
+  | "API_KEY_CURVE_SECP256K1"
+  | "API_KEY_CURVE_ED25519";
+
+export type CreateSubOrganizationWithWalletApiKeyParams = {
+  subOrganizationName: string;
+  rootUser: {
+    userName: string;
+    apiKeyName: string;
+    publicKey: string;
+    curveType: WalletAuthCurveType;
+  };
+  wallet: {
+    walletName: string;
+    addressFormat: CreateBitcoinWalletParams["addressFormat"];
+    path: string;
+  };
+};
+
+type CreateSubOrganizationWithWalletApiKeyResult =
+  CreateSubOrganizationWithWalletResult;
+
 type CreateApiKeyForUserParams = {
   organizationId: string;
   userId: string;
@@ -348,6 +370,88 @@ export class TurnkeyService {
     if (!walletId) {
       throw new Error(
         "Turnkey createSubOrganization (email) did not return walletId",
+      );
+    }
+    const rootUserId = Array.isArray(result.rootUserIds)
+      ? result.rootUserIds[0] ?? null
+      : null;
+
+    return {
+      subOrganizationId: result.subOrganizationId,
+      rootUserId,
+      walletId,
+      addresses,
+      activityId,
+    };
+  }
+
+  /**
+   * Create a sub-organization with a root user authenticated by an external
+   * Ethereum (secp256k1) or Solana (ed25519) wallet API key. No email address
+   * or WebAuthn authenticator is required; subsequent sessions are stamped
+   * by the external wallet via SIWE / SIWS.
+   */
+  async createSubOrganizationWithWalletApiKey(
+    params: CreateSubOrganizationWithWalletApiKeyParams,
+  ): Promise<CreateSubOrganizationWithWalletApiKeyResult> {
+    const res = await (this.client as any).createSubOrganization({
+      type: "ACTIVITY_TYPE_CREATE_SUB_ORGANIZATION_V4",
+      timestampMs: nowMs(),
+      organizationId: this.organizationId,
+      parameters: {
+        subOrganizationName: params.subOrganizationName,
+        rootUsers: [
+          {
+            userName: params.rootUser.userName,
+            apiKeys: [
+              {
+                apiKeyName: params.rootUser.apiKeyName,
+                publicKey: params.rootUser.publicKey,
+                curveType: params.rootUser.curveType,
+              },
+            ],
+            authenticators: [],
+          },
+        ],
+        rootQuorumThreshold: 1,
+        wallet: {
+          walletName: params.wallet.walletName,
+          accounts: [
+            {
+              curve: "CURVE_SECP256K1",
+              pathFormat: "PATH_FORMAT_BIP32",
+              path: params.wallet.path,
+              addressFormat: params.wallet.addressFormat,
+            },
+          ],
+        },
+      },
+    });
+
+    const activityId = res.activity.id;
+    const activity = await this.pollActivity(activityId, undefined, res.activity);
+    if (activity.status !== "ACTIVITY_STATUS_COMPLETED") {
+      throw new Error(
+        `Turnkey createSubOrganization (wallet) did not complete: ${activityId}`,
+      );
+    }
+
+    const result =
+      (activity.result as any).createSubOrganizationResultV4 ??
+      (activity.result as any).createSubOrganizationResultV5 ??
+      (activity.result as any).createSubOrganizationResultV6 ??
+      (activity.result as any).createSubOrganizationResultV7 ??
+      null;
+    if (!result?.subOrganizationId) {
+      throw new Error(
+        "Turnkey createSubOrganization (wallet) did not return subOrganizationId",
+      );
+    }
+    const walletId = result.wallet?.walletId;
+    const addresses = result.wallet?.addresses ?? [];
+    if (!walletId) {
+      throw new Error(
+        "Turnkey createSubOrganization (wallet) did not return walletId",
       );
     }
     const rootUserId = Array.isArray(result.rootUserIds)

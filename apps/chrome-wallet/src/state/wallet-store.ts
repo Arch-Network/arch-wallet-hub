@@ -26,6 +26,7 @@ import { keystore, KeystoreLockedError } from "../crypto/keystore";
 import { clearConnectedOriginsIndex, syncConnectedOriginsIndex } from "./connected-origins-index";
 import { sessionManager } from "../session/SessionManager";
 import { passkeyBootstrap } from "../session/bootstrap-passkey";
+import { walletBootstrap } from "../session/bootstrap-wallet";
 import type { IndexedDbStamper } from "@turnkey/indexed-db-stamper";
 import { ensureHubSession } from "../utils/hub-session";
 import { clearAllHubTokens } from "../utils/hub-session-store";
@@ -863,6 +864,29 @@ export const walletStore = {
     // Phase 2a: opportunistically mint a Hub session token reusing the
     // session we just opened. Fire-and-forget + fail-soft: never blocks
     // or breaks unlock (see utils/hub-session.ts).
+    void ensureHubSession(account, state.network);
+  },
+
+  /**
+   * Open a Turnkey IndexedDB signing session for a wallet-authenticated
+   * (SIWE / SIWS) account by stamping one STAMP_LOGIN activity with the
+   * user's Ethereum or Solana wallet.
+   */
+  async openWalletSessionForAccount(account: WalletAccount): Promise<void> {
+    if (isExternalAccount(account)) {
+      throw new Error("External wallets sign in their source wallet; no Turnkey session is available");
+    }
+    if (account.authMethod !== "wallet") {
+      throw new Error(
+        `openWalletSessionForAccount called for a ${account.authMethod} wallet`,
+      );
+    }
+    const state = await this.requireUnlockedState();
+    await sessionManager.open({
+      account,
+      ttlSeconds: this.sessionTtlSecondsFromState(state),
+      bootstrap: walletBootstrap,
+    });
     void ensureHubSession(account, state.network);
   },
 

@@ -140,6 +140,26 @@ export type VerifyChallengeResponse = {
 
 // ── Turnkey ──────────────────────────────────────────────────────────────
 
+export type TurnkeyAuthMethod = "passkey" | "email" | "oauth" | "wallet";
+
+export type WalletAuthChain = "ethereum" | "solana";
+
+export type WalletAuthCurveType =
+  | "API_KEY_CURVE_SECP256K1"
+  | "API_KEY_CURVE_ED25519";
+
+export type CreateTurnkeyWalletAuthWalletRequest = {
+  externalUserId: string;
+  label?: string;
+  walletName?: string;
+  addressFormat?: string;
+  derivationPath?: string;
+  publicKey: string;
+  curveType: WalletAuthCurveType;
+  walletChain: WalletAuthChain;
+  walletAddress: string;
+};
+
 export type TurnkeyConfigResponse = {
   organizationId: string;
   apiBaseUrl: string;
@@ -498,11 +518,11 @@ export type GetTurnkeyWalletResponse = {
    */
   isCustodial?: boolean;
   /**
-   * "passkey" (sub-org with authenticators) or "email" (sub-org
-   * with API keys only). `null` for legacy parent-org rows from
-   * the deprecated custodial model.
+   * "passkey" (sub-org with authenticators), "email" (sub-org with OTP
+   * API keys), "oauth" (OIDC identity), or "wallet" (ETH/SOL wallet API key).
+   * `null` for legacy parent-org rows from the deprecated custodial model.
    */
-  authMethod: "passkey" | "email" | null;
+  authMethod: TurnkeyAuthMethod | null;
 };
 
 export type ListTurnkeyWalletsResponse = {

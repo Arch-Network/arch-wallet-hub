@@ -81,6 +81,11 @@ export async function ensureSigningSessionForAccount(
     return;
   }
 
+  if (account.authMethod === "wallet") {
+    await walletStore.openWalletSessionForAccount(account);
+    return;
+  }
+
   if (account.authMethod === "email") {
     throw new EmailSessionNeededError(account);
   }
