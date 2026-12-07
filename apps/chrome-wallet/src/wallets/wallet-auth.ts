@@ -231,7 +231,7 @@ export async function connectEthereumWallet(): Promise<WalletAuthConnection> {
       };
     }
     throw new Error(
-      "No Ethereum wallet detected. Install MetaMask or Rabby and refresh.",
+      'No Ethereum wallet detected. Make sure MetaMask or Rabby is installed and has Site access set to "On all sites" in chrome://extensions, then try again.',
     );
   }
   let accounts: string[] | undefined;
@@ -301,7 +301,7 @@ export async function connectSolanaWallet(): Promise<WalletAuthConnection> {
       };
     }
     throw new Error(
-      "No Solana wallet detected. Install Phantom or Solflare and refresh.",
+      'No Solana wallet detected. Make sure Phantom or Solflare is installed and has Site access set to "On all sites" in chrome://extensions, then try again.',
     );
   }
   const res = await detected.provider.connect();
@@ -341,7 +341,9 @@ export async function signWalletAuthPayload(
         });
         return res.signatureHex;
       }
-      throw new Error("No Ethereum wallet detected.");
+      throw new Error(
+        'No Ethereum wallet detected. Make sure MetaMask or Rabby is installed and has Site access set to "On all sites" in chrome://extensions, then try again.',
+      );
     }
     const msgHex = `0x${bytesToHex(new TextEncoder().encode(payload))}`;
     const sig = (await detected.provider.request({
@@ -364,7 +366,9 @@ export async function signWalletAuthPayload(
       });
       return res.signatureHex;
     }
-    throw new Error("No Solana wallet detected.");
+    throw new Error(
+      'No Solana wallet detected. Make sure Phantom or Solflare is installed and has Site access set to "On all sites" in chrome://extensions, then try again.',
+    );
   }
   const msgBytes = new TextEncoder().encode(payload);
   const signed = await detected.provider.signMessage(msgBytes, "utf8");

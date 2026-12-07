@@ -201,7 +201,7 @@ async function waitForEthereumProvider(): Promise<{ provider: Eip1193Provider; n
         }
         throw new BridgeError(
           "PROVIDER_MISSING",
-          "No Ethereum wallet detected. Install MetaMask or Rabby and refresh.",
+          'No Ethereum wallet detected. Make sure MetaMask or Rabby is installed and has Site access set to "On all sites" in chrome://extensions, then try again.',
         );
       }
       await new Promise<void>((resolve) => setTimeout(resolve, EIP6963_POLL_INTERVAL_MS));
@@ -218,7 +218,7 @@ async function waitForSolanaProvider(): Promise<{ provider: SolanaWalletProvider
   if (!found) {
     throw new BridgeError(
       "PROVIDER_MISSING",
-      "No Solana wallet detected. Install Phantom or Solflare and refresh.",
+      'No Solana wallet detected. Make sure Phantom or Solflare is installed and has Site access set to "On all sites" in chrome://extensions, then try again.',
     );
   }
   return found;

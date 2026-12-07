@@ -27,7 +27,10 @@ import {
 } from "../../state/types";
 import { readHubToken } from "../../utils/hub-session-store";
 import { mintHubSessionWithRecovery } from "../../session/hub-session-recovery";
-import { EmailSessionNeededError } from "../../session/ensure-signing-session";
+import {
+  EmailSessionNeededError,
+  ensureSigningSessionForAccount,
+} from "../../session/ensure-signing-session";
 import { isSpentRecoveryChallenge } from "../../state/recovery-session";
 import { createArchPasskey } from "../../session/passkey-hosted";
 import { passkeyUserName } from "../../session/passkey-webauthn";
@@ -218,6 +221,7 @@ async function sessionTokenForExistingUser(state: AppState): Promise<string> {
       : state.accounts.find((a) => !isWatchAccount(a))) ?? null;
   if (!signer) throw new Error("No signing wallet available to sign in to the server with.");
   try {
+    await ensureSigningSessionForAccount(signer);
     await mintHubSessionWithRecovery(signer, state.network);
   } catch (e) {
     if (e instanceof EmailSessionNeededError) {
@@ -1017,9 +1021,12 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     setStep("creating");
     setStatusMessage("Creating wallet...");
 
+    let sessionFailure: string | null = null;
     try {
-      const { client } = await buildClient();
+      const built = await buildClient();
       if (!isCurrentAttempt(attempt)) return;
+      const client = built.client;
+      sessionFailure = built.sessionFailure;
       const externalUserId = await getExternalUserId();
       const state = await walletStore.getState();
       const network = state?.network ?? "testnet4";
@@ -1074,7 +1081,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       onComplete();
     } catch (e: any) {
       if (!isCurrentAttempt(attempt)) return;
-      setError(e?.message || "Failed to create wallet");
+      setError(hubErrorMessage(e, e?.message || "Failed to create wallet", sessionFailure));
       setStep("welcome");
     }
   }, [
@@ -1087,6 +1094,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     buildClient,
     walletName,
     onComplete,
+    hubErrorMessage,
   ]);
 
   const createLocalSeedWallet = useCallback(async () => {
