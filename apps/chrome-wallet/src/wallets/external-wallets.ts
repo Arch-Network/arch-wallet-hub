@@ -113,6 +113,7 @@ function makeAdapter(
 export const externalWalletAdapters: Record<ExternalWalletProvider, ExternalWalletAdapter> = {
   xverse: makeAdapter("xverse", "Xverse", "https://www.xverse.app/download", "signedPsbtBase64"),
   unisat: makeAdapter("unisat", "UniSat", "https://unisat.io/download", "signedPsbtHex"),
+  phantom: makeAdapter("phantom", "Phantom", "https://phantom.app/download", "signedPsbtBase64"),
 };
 
 export function getExternalWalletAdapter(provider: ExternalWalletProvider): ExternalWalletAdapter {

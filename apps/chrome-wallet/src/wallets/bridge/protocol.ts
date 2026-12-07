@@ -1,6 +1,6 @@
 /**
  * Messages between the extension UI and the injected script on the Hub
- * connector page, where Xverse and UniSat inject their providers. The
+ * connector page, where Xverse, UniSat, and Phantom inject their providers. The
  * path is adapter → background → content script → injected script, and
  * back. Every hop forwards these shapes unchanged.
  */

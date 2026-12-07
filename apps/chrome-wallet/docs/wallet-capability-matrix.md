@@ -13,30 +13,30 @@ version, chain, and date.
 
 ## Signers
 
-| | Passkey | Email | Xverse | UniSat | Watch-only |
-|---|---|---|---|---|---|
-| Unlock on this device | Local password | Local password | Local password | Local password | Local password |
-| Approves transactions | In Arch Wallet; a passkey prompt opens a signing session (≤ 1 hour) | In Arch Wallet; an emailed code opens a signing session (≤ 1 hour) | In Xverse's window | In UniSat's window | Can't |
-| Arch identity address | Taproot address of the Turnkey wallet | Same | Xverse ordinals Taproot (P2TR) address | UniSat's current address, must be P2TR | Imported address |
-| Other addresses stored | — | — | Payment address (P2SH-P2WPKH or P2WPKH) | — (one address serves both purposes) | — |
-| Networks | Mainnet and Testnet4 (same key, re-encoded) | Same | One link per network; each network is a separate account | Same | Re-encoded, as before this change |
-| Recovery | Recovery email | Email | In Xverse | In UniSat | Re-import |
-| Review button | Approve | Approve | Continue in Xverse | Continue in UniSat | Watch-only (disabled) |
+| | Passkey | Email | Xverse | UniSat | Phantom | Watch-only |
+|---|---|---|---|---|---|---|
+| Unlock on this device | Local password | Local password | Local password | Local password | Local password | Local password |
+| Approves transactions | In Arch Wallet; a passkey prompt opens a signing session (≤ 1 hour) | In Arch Wallet; an emailed code opens a signing session (≤ 1 hour) | In Xverse's window | In UniSat's window | In Phantom's window | Can't |
+| Arch identity address | Taproot address of the Turnkey wallet | Same | Xverse ordinals Taproot (P2TR) address | UniSat's current address, must be P2TR | Phantom ordinals Taproot (P2TR) address | Imported address |
+| Other addresses stored | — | — | Payment address (P2SH-P2WPKH or P2WPKH) | — (one address serves both purposes) | Payment address (P2WPKH) | — |
+| Networks | Mainnet and Testnet4 (same key, re-encoded) | Same | One link per network; each network is a separate account | Same | Same | Re-encoded, as before this change |
+| Recovery | Recovery email | Email | In Xverse | In UniSat | In Phantom | Re-import |
+| Review button | Approve | Approve | Continue in Xverse | Continue in UniSat | Continue in Phantom | Watch-only (disabled) |
 
 ## Operations
 
-| Operation | Passkey | Email | Xverse | UniSat | Watch-only |
-|---|---|---|---|---|---|
-| Send ARCH / APL token | Supported | Supported | Supported | Supported | Refused |
-| Send BTC | Supported | Supported | Supported, from the Taproot address only | Supported | Refused |
-| Send rune | Supported | Supported | Supported, from the Taproot address only | Supported | Refused |
-| Send inscription | Supported | Supported | Supported, from the Taproot address only | Supported | Refused |
-| Swap | Supported | Supported | Supported | Supported | Refused |
-| Dapp: connect | Supported | Supported | Supported | Supported | Refused |
-| Dapp: ARCH / token transfer | Supported | Supported | Supported | Supported | Refused |
-| Dapp: sign Arch message hash | Supported | Supported | Supported | Supported | Refused |
-| Dapp: sign arbitrary PSBT | Supported | Supported | **Refused** before review | **Refused** before review | Refused |
-| Receive | Taproot address | Taproot address | Payment address for BTC, ordinals address for Ordinals/Runes, Arch address | One address for BTC, Ordinals, and Runes; Arch address | Read-only |
+| Operation | Passkey | Email | Xverse | UniSat | Phantom | Watch-only |
+|---|---|---|---|---|---|---|
+| Send ARCH / APL token | Supported | Supported | Supported | Supported | Supported | Refused |
+| Send BTC | Supported | Supported | Supported, from the Taproot address only | Supported | Supported, from the Taproot address only | Refused |
+| Send rune | Supported | Supported | Supported, from the Taproot address only | Supported | Supported, from the Taproot address only | Refused |
+| Send inscription | Supported | Supported | Supported, from the Taproot address only | Supported | Supported, from the Taproot address only | Refused |
+| Swap | Supported | Supported | Supported | Supported | Supported | Refused |
+| Dapp: connect | Supported | Supported | Supported | Supported | Supported | Refused |
+| Dapp: ARCH / token transfer | Supported | Supported | Supported | Supported | Supported | Refused |
+| Dapp: sign Arch message hash | Supported | Supported | Supported | Supported | Supported | Refused |
+| Dapp: sign arbitrary PSBT | Supported | Supported | **Refused** before review | **Refused** before review | **Refused** before review | Refused |
+| Receive | Taproot address | Taproot address | Payment address for BTC, ordinals address for Ordinals/Runes, Arch address | One address for BTC, Ordinals, and Runes; Arch address | Payment address for BTC, ordinals address for Ordinals/Runes, Arch address | Read-only |
 
 The BTC, rune, and inscription builders are P2TR-only, so they spend from the
 account's Taproot identity address on the current network. An Xverse payment
@@ -80,6 +80,17 @@ resolves on some Xverse builds. Keep it until those builds pass regression tests
 | Locked | Empty `getAccounts()` falls back to `requestAccounts()` so UniSat can prompt | "lets a locked UniSat prompt for the account, then signs BIP-322" |
 | Message signing | `bip322-simple` | Same |
 | PSBT signing | `autoFinalized: false`; BTC sends name each input with `toSignInputs` | "signs only the named inputs for the account address and never finalizes" |
+| Rejection | `{ code: 4001 }` → `USER_REJECTED` | "maps a 4001 rejection to USER_REJECTED" |
+
+### Phantom — `window.phantom.bitcoin`
+
+| Concern | Behaviour | Test |
+|---|---|---|
+| Detection | `window.phantom.bitcoin`, polled for late injection | "reports a missing provider after waiting for late injection" |
+| Addresses | Payment (P2WPKH) and ordinals (P2TR) requested via `requestAccounts()`; identity is the ordinals P2TR address | "returns payment and ordinals separately…" |
+| Chain | Every address's encoding must match the requested network; `chainVerified: false` (no chain-reporting RPC) | "refuses addresses encoded for the other network" |
+| Message signing | `signMessage(address, utf8Bytes)` returning base64 signature (`bip322`) | "signs messages with UTF-8 bytes and returns base64 signature" |
+| PSBT signing | `signPSBT(psbtBytes, { inputsToSign })`; inputs named by address and index; extension finalizes and broadcasts | "signs a BTC send for the exact address and input indexes" |
 | Rejection | `{ code: 4001 }` → `USER_REJECTED` | "maps a 4001 rejection to USER_REJECTED" |
 
 ### Failure states

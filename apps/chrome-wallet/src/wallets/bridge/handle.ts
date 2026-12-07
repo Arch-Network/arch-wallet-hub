@@ -1,9 +1,10 @@
 import { classifyProviderError } from "./errors";
+import { phantomConnect, phantomSign } from "./phantom";
 import type { BridgeRequest, BridgeResponse } from "./protocol";
 import { unisatConnect, unisatSign } from "./unisat";
 import { xverseConnect, xverseSign } from "./xverse";
 
-const LABELS = { xverse: "Xverse", unisat: "UniSat" } as const;
+const LABELS = { xverse: "Xverse", unisat: "UniSat", phantom: "Phantom" } as const;
 
 /** Run one bridge request in the connector page and report a typed result. */
 export async function handleBridgeRequest(req: BridgeRequest): Promise<BridgeResponse> {
@@ -17,6 +18,8 @@ export async function handleBridgeRequest(req: BridgeRequest): Promise<BridgeRes
         req.method === "connect"
           ? await unisatConnect(req.args.network, req.args.followWallet)
           : await unisatSign(req);
+    } else if (req.provider === "phantom") {
+      data = req.method === "connect" ? await phantomConnect(req.args.network) : await phantomSign(req);
     } else {
       return { success: false, code: "UNSUPPORTED", error: `Unsupported wallet: ${String((req as any).provider)}` };
     }

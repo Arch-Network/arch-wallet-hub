@@ -5,7 +5,7 @@
  */
 import { isExternalAccount, isWatchAccount, type WalletAccount } from "../state/types";
 
-export type SignerKind = "passkey" | "email" | "xverse" | "unisat" | "watch";
+export type SignerKind = "passkey" | "email" | "xverse" | "unisat" | "phantom" | "watch";
 
 export interface SignerInfo {
   kind: SignerKind;
@@ -22,7 +22,11 @@ export interface SignerInfo {
 
 export function signerKind(account: WalletAccount): SignerKind {
   if (isWatchAccount(account)) return "watch";
-  if (isExternalAccount(account)) return account.externalProvider === "unisat" ? "unisat" : "xverse";
+  if (isExternalAccount(account)) {
+    if (account.externalProvider === "unisat") return "unisat";
+    if (account.externalProvider === "phantom") return "phantom";
+    return "xverse";
+  }
   return account.authMethod === "email" ? "email" : "passkey";
 }
 
@@ -31,6 +35,7 @@ const SIGNERS: Record<SignerKind, Omit<SignerInfo, "kind">> = {
   email: { label: "Email", badge: "Email", external: false, canSign: true, approveLabel: "Approve" },
   xverse: { label: "Xverse", badge: "Xverse", external: true, canSign: true, approveLabel: "Continue in Xverse" },
   unisat: { label: "UniSat", badge: "UniSat", external: true, canSign: true, approveLabel: "Continue in UniSat" },
+  phantom: { label: "Phantom", badge: "Phantom", external: true, canSign: true, approveLabel: "Continue in Phantom" },
   watch: { label: "Watch-only", badge: "Watch", external: false, canSign: false, approveLabel: "Watch-only" },
 };
 

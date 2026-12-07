@@ -74,8 +74,8 @@ export function IntentStep({ onCreate, onConnect, onRestore }: IntentStepProps) 
             <path d="M17 16l2 2 3-4" />
           </svg>
         }
-        title="Connect Xverse or UniSat"
-        sub="Use the wallet you already have. You approve in that wallet; no seed phrase is needed."
+        title="Connect an existing wallet"
+        sub="Use Xverse, UniSat, or Phantom. You approve in that wallet; no seed phrase is needed."
         onClick={onConnect}
       />
       <ChoiceCard

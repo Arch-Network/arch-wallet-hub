@@ -26,7 +26,12 @@ export function relinkedAddresses(
   network: NetworkId,
 ): AccountAddress[] {
   if (connected.address !== account.btcAddress) {
-    const label = account.externalProvider === "unisat" ? "UniSat" : "Xverse";
+    const label =
+      account.externalProvider === "unisat"
+        ? "UniSat"
+        : account.externalProvider === "phantom"
+          ? "Phantom"
+          : "Xverse";
     throw new BridgeError(
       "ACCOUNT_MISMATCH",
       `${label} is on a different account (${shortAddress(connected.address)}). Switch to ${shortAddress(account.btcAddress)} in ${label}, then try again.`,
