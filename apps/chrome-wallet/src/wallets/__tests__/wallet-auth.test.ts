@@ -352,4 +352,100 @@ describe("wallet-auth", () => {
       }
     }
   });
+
+  it("reuses eth_accounts without calling eth_requestAccounts when already authorized", async () => {
+    const request = vi.fn().mockImplementation(async ({ method }: { method: string }) => {
+      if (method === "eth_accounts") return ["0x3333333333333333333333333333333333333333"];
+      if (method === "eth_requestAccounts") throw new Error("Should not call eth_requestAccounts");
+      if (method === "personal_sign") return `0x${"cc".repeat(65)}`;
+      throw new Error(`Unexpected ${method}`);
+    });
+    (globalThis as any).ethereum = { isMetaMask: true, request };
+
+    const res = await handleBridgeRequest({
+      provider: "ethereum",
+      method: "walletAuthConnect",
+      args: { message: "Sign in" },
+    });
+
+    expect(res).toEqual({
+      success: true,
+      data: {
+        chain: "ethereum",
+        address: "0x3333333333333333333333333333333333333333",
+        signatureHex: `0x${"cc".repeat(65)}`,
+        providerName: "MetaMask",
+      },
+    });
+    expect(request).toHaveBeenCalledWith({ method: "eth_accounts" });
+    expect(request).not.toHaveBeenCalledWith({ method: "eth_requestAccounts" });
+  });
+
+  it("maps only EIP-1193 code 4001 to USER_REJECTED, surfaces -32002 as pending request, and preserves other error messages", async () => {
+    // 1. Exact code 4001 -> USER_REJECTED
+    (globalThis as any).ethereum = {
+      isMetaMask: true,
+      request: vi.fn().mockImplementation(async ({ method }: { method: string }) => {
+        if (method === "eth_accounts") return [];
+        if (method === "eth_requestAccounts") {
+          throw { code: 4001, message: "User rejected the request." };
+        }
+        throw new Error(`Unexpected ${method}`);
+      }),
+    };
+    const rejected = await handleBridgeRequest({
+      provider: "ethereum",
+      method: "walletAuthConnect",
+      args: { message: "Sign in" },
+    });
+    expect(rejected).toEqual({
+      success: false,
+      code: "USER_REJECTED",
+      error: "You declined the request in MetaMask.",
+    });
+
+    // 2. Code -32002 -> PROVIDER_ERROR instructing user to open MetaMask
+    (globalThis as any).ethereum = {
+      isMetaMask: true,
+      request: vi.fn().mockImplementation(async ({ method }: { method: string }) => {
+        if (method === "eth_accounts") return [];
+        if (method === "eth_requestAccounts") {
+          throw { code: -32002, message: "Request of type 'wallet_requestPermissions' already pending." };
+        }
+        throw new Error(`Unexpected ${method}`);
+      }),
+    };
+    const pending = await handleBridgeRequest({
+      provider: "ethereum",
+      method: "walletAuthConnect",
+      args: { message: "Sign in" },
+    });
+    expect(pending).toEqual({
+      success: false,
+      code: "PROVIDER_ERROR",
+      error: "MetaMask already has a pending request. Open MetaMask to finish or dismiss it, then try again.",
+    });
+
+    // 3. Code -32000 or non-4001 error with "denied"/"rejected" -> PROVIDER_ERROR with actual message
+    (globalThis as any).ethereum = {
+      isMetaMask: true,
+      request: vi.fn().mockImplementation(async ({ method }: { method: string }) => {
+        if (method === "eth_accounts") return ["0x3333333333333333333333333333333333333333"];
+        if (method === "personal_sign") {
+          throw { code: -32000, message: "Permission denied by RPC" };
+        }
+        throw new Error(`Unexpected ${method}`);
+      }),
+    };
+    const rpcErr = await handleBridgeRequest({
+      provider: "ethereum",
+      method: "walletAuthConnect",
+      args: { message: "Sign in" },
+    });
+    expect(rpcErr).toEqual({
+      success: false,
+      code: "PROVIDER_ERROR",
+      error: "MetaMask: Permission denied by RPC",
+    });
+  });
 });

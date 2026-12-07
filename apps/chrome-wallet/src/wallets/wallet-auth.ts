@@ -234,10 +234,21 @@ export async function connectEthereumWallet(): Promise<WalletAuthConnection> {
       "No Ethereum wallet detected. Install MetaMask or Rabby and refresh.",
     );
   }
-  const accounts = (await detected.provider.request({
-    method: "eth_requestAccounts",
-  })) as string[] | undefined;
-  const address = Array.isArray(accounts) ? accounts[0] : undefined;
+  let accounts: string[] | undefined;
+  try {
+    accounts = (await detected.provider.request({
+      method: "eth_accounts",
+    })) as string[] | undefined;
+  } catch {
+    accounts = undefined;
+  }
+  let address = Array.isArray(accounts) ? accounts[0] : undefined;
+  if (!address || typeof address !== "string") {
+    accounts = (await detected.provider.request({
+      method: "eth_requestAccounts",
+    })) as string[] | undefined;
+    address = Array.isArray(accounts) ? accounts[0] : undefined;
+  }
   if (!address || typeof address !== "string") {
     throw new Error("Ethereum wallet did not return an account address.");
   }

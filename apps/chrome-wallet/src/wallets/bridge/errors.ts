@@ -57,6 +57,12 @@ export function classifyProviderError(err: unknown, label: string): BridgeError 
   if (err instanceof BridgeError) return err;
   const code = (err as { code?: unknown })?.code;
   const message = String((err as { message?: unknown })?.message ?? err ?? "");
+  if (code === -32002) {
+    return new BridgeError(
+      "PROVIDER_ERROR",
+      `${label} already has a pending request. Open ${label} to finish or dismiss it, then try again.`,
+    );
+  }
   if (code === 4001 || code === -32000 || /reject|denied|cancel/i.test(message)) {
     return bridgeErrors.rejected(label);
   }

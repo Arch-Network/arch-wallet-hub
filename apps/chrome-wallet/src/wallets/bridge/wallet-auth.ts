@@ -5,7 +5,7 @@
  * Kept free of heavy crypto dependencies so `injected.js` stays small;
  * secp256k1 public-key recovery happens in the extension UI (`wallet-auth.ts`).
  */
-import { BridgeError } from "./errors";
+import { BridgeError, bridgeErrors } from "./errors";
 import { waitForProvider } from "./detect";
 import type {
   BridgeWalletAuthConnectResult,
@@ -211,28 +211,73 @@ async function waitForSolanaProvider(): Promise<{ provider: SolanaWalletProvider
   return found;
 }
 
+function mapEthereumProviderError(err: unknown, providerName: string): BridgeError {
+  if (err instanceof BridgeError) return err;
+  const code = (err as { code?: unknown })?.code;
+  const message = String((err as { message?: unknown })?.message ?? err ?? "").trim();
+  if (code === 4001) {
+    return bridgeErrors.rejected(providerName);
+  }
+  if (code === -32002) {
+    return new BridgeError(
+      "PROVIDER_ERROR",
+      `${providerName} already has a pending request. Open ${providerName} to finish or dismiss it, then try again.`,
+    );
+  }
+  return new BridgeError(
+    "PROVIDER_ERROR",
+    message ? `${providerName}: ${message}` : `${providerName} returned an error.`,
+  );
+}
+
+async function getOrRequestEthereumAddress(
+  provider: Eip1193Provider,
+  providerName: string,
+): Promise<string> {
+  let accounts: string[] | undefined;
+  try {
+    accounts = (await provider.request({ method: "eth_accounts" })) as string[] | undefined;
+  } catch {
+    accounts = undefined;
+  }
+  let address = Array.isArray(accounts) ? accounts[0] : undefined;
+  if (!address || typeof address !== "string") {
+    try {
+      accounts = (await provider.request({
+        method: "eth_requestAccounts",
+      })) as string[] | undefined;
+    } catch (err) {
+      throw mapEthereumProviderError(err, providerName);
+    }
+    address = Array.isArray(accounts) ? accounts[0] : undefined;
+  }
+  if (!address || typeof address !== "string") {
+    throw new BridgeError("PROVIDER_ERROR", `${providerName} did not return an account address.`);
+  }
+  return address;
+}
+
 export async function walletAuthConnect(
   chain: "ethereum" | "solana",
   message?: string,
 ): Promise<BridgeWalletAuthConnectResult> {
   if (chain === "ethereum") {
     const { provider, name } = await waitForEthereumProvider();
-    const accounts = (await provider.request({
-      method: "eth_requestAccounts",
-    })) as string[] | undefined;
-    const address = Array.isArray(accounts) ? accounts[0] : undefined;
-    if (!address || typeof address !== "string") {
-      throw new BridgeError("PROVIDER_ERROR", "Ethereum wallet did not return an account address.");
-    }
+    const address = await getOrRequestEthereumAddress(provider, name);
     if (!message) {
       throw new BridgeError("PROVIDER_ERROR", "Missing Ethereum connect message.");
     }
-    const signature = (await provider.request({
-      method: "personal_sign",
-      params: [utf8ToHex(message), address],
-    })) as string;
+    let signature: string;
+    try {
+      signature = (await provider.request({
+        method: "personal_sign",
+        params: [utf8ToHex(message), address],
+      })) as string;
+    } catch (err) {
+      throw mapEthereumProviderError(err, name);
+    }
     if (!signature || typeof signature !== "string") {
-      throw new BridgeError("PROVIDER_ERROR", "Ethereum wallet did not return a signature.");
+      throw new BridgeError("PROVIDER_ERROR", `${name} did not return a signature.`);
     }
     return {
       chain: "ethereum",
@@ -262,13 +307,18 @@ export async function walletAuthSign(
   payload: string,
 ): Promise<BridgeWalletAuthSignResult> {
   if (chain === "ethereum") {
-    const { provider } = await waitForEthereumProvider();
-    const sig = (await provider.request({
-      method: "personal_sign",
-      params: [utf8ToHex(payload), address],
-    })) as string;
+    const { provider, name } = await waitForEthereumProvider();
+    let sig: string;
+    try {
+      sig = (await provider.request({
+        method: "personal_sign",
+        params: [utf8ToHex(payload), address],
+      })) as string;
+    } catch (err) {
+      throw mapEthereumProviderError(err, name);
+    }
     if (!sig || typeof sig !== "string") {
-      throw new BridgeError("PROVIDER_ERROR", "Ethereum wallet did not return a signature.");
+      throw new BridgeError("PROVIDER_ERROR", `${name} did not return a signature.`);
     }
     return { signatureHex: sig.replace(/^0x/i, "") };
   }
