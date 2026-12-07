@@ -737,7 +737,6 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
     {
       preHandler: [
         server.enforceSessionForRoute("turnkey.wallet-wallets.create"),
-        server.requireSessionForExistingUser,
       ],
       schema: {
         summary:
@@ -775,6 +774,53 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
       const requestHash = computeRequestHash(body, request.headers["x-network"]);
 
       const db = getDbPool();
+
+      // Returning wallet-auth users on a new browser or cleared storage can
+      // resolve their existing wallet-authenticated sub-org idempotently
+      // without a prior session bearer: organizationId + defaultAddress are
+      // non-secret, and only the external ETH/SOL private key can stamp
+      // Turnkey's ACTIVITY_TYPE_STAMP_LOGIN to open a session.
+      const existingWalletResource = await withDbTransaction(db, async (client) => {
+        const existingUser = await getUserByExternalId(client, {
+          appId,
+          externalUserId: body.externalUserId,
+        });
+        if (!existingUser) return null;
+        const resources = await listTurnkeyResourcesForUserForApp(client, {
+          appId,
+          userId: existingUser.id,
+        });
+        const match = resources.find((row) => {
+          if (row.auth_method !== "wallet") return false;
+          if (row.wallet_chain !== body.walletChain) return false;
+          if (!row.wallet_address) return false;
+          return body.walletChain === "ethereum"
+            ? row.wallet_address.toLowerCase() === String(body.walletAddress).toLowerCase()
+            : row.wallet_address === body.walletAddress;
+        });
+        if (!match) return null;
+        return { userId: existingUser.id, resource: match };
+      });
+
+      if (existingWalletResource) {
+        const { userId: existingUserId, resource } = existingWalletResource;
+        return {
+          resourceId: resource.id,
+          userId: existingUserId,
+          externalUserId: body.externalUserId,
+          organizationId: resource.organization_id,
+          walletId: resource.wallet_id ?? "",
+          addresses: resource.default_address ? [resource.default_address] : [],
+          defaultAddress: resource.default_address ?? null,
+          defaultPublicKeyHex: (resource as any).default_public_key_hex ?? null,
+          activityId: "",
+        };
+      }
+
+      // If this externalUserId already owns other (non-wallet) credentials,
+      // require a valid session before attaching a new wallet-auth sub-org.
+      await server.requireSessionForExistingUser.call(server, request, reply, () => {});
+      if (reply.sent) return;
       const consumed = await withDbTransaction(db, async (client) => {
         const res = await consumeIdempotencyKey({
           client,

@@ -6,6 +6,7 @@
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
+import { toDerSignature } from "@turnkey/crypto";
 import { withWalletWindowHeld } from "../utils/wallet-autoclose";
 import type {
   BridgeRequest,
@@ -398,13 +399,17 @@ export function buildTurnkeyWalletStamp(args: {
 }): string {
   const scheme =
     args.chain === "ethereum"
-      ? "SIGNATURE_SCHEME_TK_API_SECP256K1"
+      ? "SIGNATURE_SCHEME_TK_API_SECP256K1_EIP191"
       : "SIGNATURE_SCHEME_TK_API_ED25519";
+  const signature =
+    args.chain === "ethereum"
+      ? toDerSignature(args.signatureHex.replace(/^0x/i, ""))
+      : args.signatureHex;
   return toBase64Url(
     JSON.stringify({
       publicKey: args.publicKeyHex,
       scheme,
-      signature: args.signatureHex,
+      signature,
     }),
   );
 }
