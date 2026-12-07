@@ -5,7 +5,7 @@
  * Kept free of heavy crypto dependencies so `injected.js` stays small;
  * secp256k1 public-key recovery happens in the extension UI (`wallet-auth.ts`).
  */
-import { BridgeError, bridgeErrors } from "./errors";
+import { BridgeError, bridgeErrors, shortAddress } from "./errors";
 import { waitForProvider } from "./detect";
 import type {
   BridgeWalletAuthConnectResult,
@@ -314,6 +314,46 @@ export async function walletAuthConnect(
   };
 }
 
+async function ensureEthereumAddressAuthorized(
+  provider: Eip1193Provider,
+  providerName: string,
+  expectedAddress: string,
+): Promise<string> {
+  const target = expectedAddress.toLowerCase();
+  const findMatch = (accounts: unknown): string | undefined => {
+    if (!Array.isArray(accounts)) return undefined;
+    return accounts.find(
+      (a): a is string => typeof a === "string" && a.toLowerCase() === target,
+    );
+  };
+
+  let accounts: unknown;
+  try {
+    accounts = await provider.request({ method: "eth_accounts" });
+  } catch {
+    accounts = undefined;
+  }
+
+  let matched = findMatch(accounts);
+  if (!matched) {
+    try {
+      accounts = await provider.request({ method: "eth_requestAccounts" });
+    } catch (err) {
+      throw mapEthereumProviderError(err, providerName);
+    }
+    matched = findMatch(accounts);
+  }
+
+  if (!matched) {
+    throw new BridgeError(
+      "ACCOUNT_MISMATCH",
+      `${providerName} is not authorized for ${shortAddress(expectedAddress)}. Switch to ${shortAddress(expectedAddress)} in ${providerName}, or switch your active account in Arch Wallet.`,
+    );
+  }
+
+  return matched;
+}
+
 export async function walletAuthSign(
   chain: "ethereum" | "solana",
   address: string,
@@ -321,11 +361,12 @@ export async function walletAuthSign(
 ): Promise<BridgeWalletAuthSignResult> {
   if (chain === "ethereum") {
     const { provider, name } = await waitForEthereumProvider();
+    const authorizedAddress = await ensureEthereumAddressAuthorized(provider, name, address);
     let sig: string;
     try {
       sig = (await provider.request({
         method: "personal_sign",
-        params: [utf8ToHex(payload), address],
+        params: [utf8ToHex(payload), authorizedAddress],
       })) as string;
     } catch (err) {
       throw mapEthereumProviderError(err, name);

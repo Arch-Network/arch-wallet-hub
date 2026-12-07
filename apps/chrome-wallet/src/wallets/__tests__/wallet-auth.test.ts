@@ -448,4 +448,52 @@ describe("wallet-auth", () => {
       error: "MetaMask: Permission denied by RPC",
     });
   });
+
+  it("authorizes via eth_requestAccounts before personal_sign in walletAuthSign and rejects mismatched accounts", async () => {
+    const targetAddr = "0x4444444444444444444444444444444444444444";
+    const callOrder: string[] = [];
+    const request = vi.fn().mockImplementation(async ({ method }: { method: string }) => {
+      callOrder.push(method);
+      if (method === "eth_accounts") return [];
+      if (method === "eth_requestAccounts") return [targetAddr];
+      if (method === "personal_sign") return `0x${"dd".repeat(65)}`;
+      throw new Error(`Unexpected ${method}`);
+    });
+    (globalThis as any).ethereum = { isMetaMask: true, request };
+
+    const res = await handleBridgeRequest({
+      provider: "ethereum",
+      method: "walletAuthSign",
+      args: { address: targetAddr, payload: "hello" },
+    });
+
+    expect(res).toEqual({
+      success: true,
+      data: { signatureHex: "dd".repeat(65) },
+    });
+    expect(callOrder).toEqual(["eth_accounts", "eth_requestAccounts", "personal_sign"]);
+
+    // When eth_requestAccounts still does not include the requested address, fail with ACCOUNT_MISMATCH
+    const mismatchRequest = vi.fn().mockImplementation(async ({ method }: { method: string }) => {
+      if (method === "eth_accounts") return ["0x5555555555555555555555555555555555555555"];
+      if (method === "eth_requestAccounts") return ["0x5555555555555555555555555555555555555555"];
+      throw new Error(`Unexpected ${method}`);
+    });
+    (globalThis as any).ethereum = { isMetaMask: true, request: mismatchRequest };
+
+    const mismatchRes = await handleBridgeRequest({
+      provider: "ethereum",
+      method: "walletAuthSign",
+      args: { address: targetAddr, payload: "hello" },
+    });
+
+    expect(mismatchRes).toEqual({
+      success: false,
+      code: "ACCOUNT_MISMATCH",
+      error: expect.stringContaining("MetaMask is not authorized for"),
+    });
+    expect(mismatchRequest).not.toHaveBeenCalledWith(
+      expect.objectContaining({ method: "personal_sign" }),
+    );
+  });
 });
