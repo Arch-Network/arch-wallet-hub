@@ -932,7 +932,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   // gives users time to consider. Adding a modal on top would
   // double-prompt for the same decision.
 
-  const chooseMethod = useCallback((method: "passkey" | "email" | "external" | "wallet") => {
+  const chooseMethod = useCallback((method: "passkey" | "email" | "external" | "wallet" | "seed") => {
     setWizardMethod(method);
     setError(null);
     setWizardStep(1);
