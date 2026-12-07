@@ -22,20 +22,21 @@ const ACCOUNTS: Record<SignerKind, WalletAccount> = {
   email: account({ authMethod: "email" }),
   xverse: account({ kind: "external", authMethod: "external", externalProvider: "xverse" }),
   unisat: account({ kind: "external", authMethod: "external", externalProvider: "unisat" }),
+  phantom: account({ kind: "external", authMethod: "external", externalProvider: "phantom" }),
   watch: account({ kind: "watch", authMethod: "watch", turnkeyResourceId: "", organizationId: "" }),
 };
 
 // Mirrors docs/wallet-capability-matrix.md. Change both together.
 const MATRIX: Record<Operation, Record<SignerKind, boolean>> = {
-  "send.arch": { passkey: true, email: true, xverse: true, unisat: true, watch: false },
-  "send.btc": { passkey: true, email: true, xverse: true, unisat: true, watch: false },
-  "send.rune": { passkey: true, email: true, xverse: true, unisat: true, watch: false },
-  "send.inscription": { passkey: true, email: true, xverse: true, unisat: true, watch: false },
-  swap: { passkey: true, email: true, xverse: true, unisat: true, watch: false },
-  "dapp.connect": { passkey: true, email: true, xverse: true, unisat: true, watch: false },
-  "dapp.archTransfer": { passkey: true, email: true, xverse: true, unisat: true, watch: false },
-  "dapp.archMessageHash": { passkey: true, email: true, xverse: true, unisat: true, watch: false },
-  "dapp.signPsbt": { passkey: true, email: true, xverse: false, unisat: false, watch: false },
+  "send.arch": { passkey: true, email: true, xverse: true, unisat: true, phantom: true, watch: false },
+  "send.btc": { passkey: true, email: true, xverse: true, unisat: true, phantom: true, watch: false },
+  "send.rune": { passkey: true, email: true, xverse: true, unisat: true, phantom: true, watch: false },
+  "send.inscription": { passkey: true, email: true, xverse: true, unisat: true, phantom: true, watch: false },
+  swap: { passkey: true, email: true, xverse: true, unisat: true, phantom: true, watch: false },
+  "dapp.connect": { passkey: true, email: true, xverse: true, unisat: true, phantom: true, watch: false },
+  "dapp.archTransfer": { passkey: true, email: true, xverse: true, unisat: true, phantom: true, watch: false },
+  "dapp.archMessageHash": { passkey: true, email: true, xverse: true, unisat: true, phantom: true, watch: false },
+  "dapp.signPsbt": { passkey: true, email: true, xverse: false, unisat: false, phantom: false, watch: false },
 };
 
 describe("signerInfo", () => {
@@ -44,6 +45,7 @@ describe("signerInfo", () => {
     expect(signerInfo(ACCOUNTS.email)).toMatchObject({ label: "Email", approveLabel: "Approve" });
     expect(signerInfo(ACCOUNTS.xverse)).toMatchObject({ label: "Xverse", approveLabel: "Continue in Xverse", external: true });
     expect(signerInfo(ACCOUNTS.unisat)).toMatchObject({ label: "UniSat", approveLabel: "Continue in UniSat", external: true });
+    expect(signerInfo(ACCOUNTS.phantom)).toMatchObject({ label: "Phantom", approveLabel: "Continue in Phantom", external: true });
     expect(signerInfo(ACCOUNTS.watch)).toMatchObject({ label: "Watch-only", badge: "Watch", canSign: false });
   });
 });

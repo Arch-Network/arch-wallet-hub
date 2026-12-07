@@ -52,7 +52,7 @@ export type WalletAccountKind = "turnkey" | "external" | "watch";
  * `migrateState` (see `wallet-store.ts`). Anywhere downstream of that
  * migration can safely assume only the values below appear at runtime.
  */
-export type ExternalWalletProvider = "xverse" | "unisat";
+export type ExternalWalletProvider = "xverse" | "unisat" | "phantom";
 
 /** What a linked Bitcoin address is used for. Xverse separates them; UniSat exposes one. */
 export type AddressPurpose = "payment" | "ordinals";

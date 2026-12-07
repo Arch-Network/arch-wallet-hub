@@ -856,7 +856,8 @@ html[data-layout="fluid"] .account-switcher-label {
 }
 
 .signer-badge[data-kind="xverse"],
-.signer-badge[data-kind="unisat"] {
+.signer-badge[data-kind="unisat"],
+.signer-badge[data-kind="phantom"] {
   background: color-mix(in srgb, var(--color-warning) 16%, transparent);
   color: var(--color-warning-text);
 }
