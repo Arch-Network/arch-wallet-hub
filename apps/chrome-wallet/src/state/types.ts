@@ -33,7 +33,7 @@ export const CURRENT_SCHEMA_VERSION = 5;
  * that wallet class was removed in the move to "fully user-controlled"
  * sub-org wallets per Turnkey's embedded-wallet production checklist.
  */
-export type WalletAuthMethod = "passkey" | "email" | "external" | "watch";
+export type WalletAuthMethod = "passkey" | "email" | "wallet" | "external" | "watch";
 /**
  * `watch` accounts are read-only address imports for cold-storage
  * monitoring. The wallet stores the taproot address (and derives the
@@ -146,6 +146,12 @@ export interface WalletAccount {
   legacyArchAddress?: string;
   /** WebAuthn credential id registered with Turnkey for this passkey wallet. */
   passkeyCredentialId?: string;
+  /** External wallet chain for `authMethod === "wallet"` (SIWE / SIWS). */
+  authWalletChain?: "ethereum" | "solana";
+  /** External wallet address (0x... or Solana base58) for `authMethod === "wallet"`. */
+  authWalletAddress?: string;
+  /** External wallet public key hex (secp256k1 or ed25519) for `authMethod === "wallet"`. */
+  authWalletPublicKey?: string;
   /** Email captured at sign-up for recovery; never sent to dapps. */
   recoveryEmail?: string;
   /**

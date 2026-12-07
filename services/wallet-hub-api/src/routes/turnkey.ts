@@ -60,6 +60,28 @@ const CreateEmailWalletBody = Type.Object({
   derivationPath: Type.Optional(Type.String({ minLength: 1 })),
 });
 
+// External-wallet-authenticated sub-org wallet (SIWE / SIWS). The root user
+// has no passkey and no email; its only credential is the external Ethereum
+// (secp256k1) or Solana (ed25519) wallet's public key registered as a Turnkey
+// API key.
+const CreateWalletAuthWalletBody = Type.Object({
+  externalUserId: Type.String({ minLength: 1 }),
+  label: Type.Optional(Type.String({ minLength: 1 })),
+  walletName: Type.Optional(Type.String({ minLength: 1 })),
+  addressFormat: Type.Optional(Type.String({ minLength: 1 })),
+  derivationPath: Type.Optional(Type.String({ minLength: 1 })),
+  publicKey: Type.String({ minLength: 64, pattern: "^(0x)?[0-9a-fA-F]{64,130}$" }),
+  curveType: Type.Union([
+    Type.Literal("API_KEY_CURVE_SECP256K1"),
+    Type.Literal("API_KEY_CURVE_ED25519"),
+  ]),
+  walletChain: Type.Union([
+    Type.Literal("ethereum"),
+    Type.Literal("solana"),
+  ]),
+  walletAddress: Type.String({ minLength: 1 }),
+});
+
 const ImportPasskeyWalletBody = Type.Object({
   externalUserId: Type.String({ minLength: 1 }),
   organizationId: Type.String({ minLength: 1 }),
@@ -126,6 +148,7 @@ const GetWalletResponse = Type.Object({
     Type.Literal("passkey"),
     Type.Literal("email"),
     Type.Literal("oauth"),
+    Type.Literal("wallet"),
     Type.Null()
   ])
 });
@@ -652,6 +675,256 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
             turnkeyRequestId: null,
             payloadJson: {
               mode: "email_suborg",
+              subOrganizationId: created.subOrganizationId,
+              rootUserId: created.rootUserId,
+              walletId: created.walletId,
+              addresses: created.addresses,
+              defaultAddress,
+            },
+            outcome: "succeeded",
+          });
+
+          const responseBody = {
+            resourceId: resource.id,
+            userId,
+            externalUserId,
+            organizationId: created.subOrganizationId,
+            walletId: created.walletId,
+            addresses: created.addresses,
+            defaultAddress,
+            defaultPublicKeyHex,
+            activityId: created.activityId,
+          };
+
+          await markIdempotencySucceeded(client, consumed.row.id, responseBody);
+          return responseBody;
+        });
+
+        return response;
+      } catch (err: any) {
+        await withDbTransaction(db, async (client) => {
+          await auditEvent({
+            client,
+            appId,
+            requestId: request.id,
+            userId,
+            eventType: "turnkey.wallet.create",
+            entityType: "user",
+            entityId: userId,
+            turnkeyActivityId: null,
+            turnkeyRequestId: null,
+            payloadJson: { error: String(err?.message ?? err) },
+            outcome: "failed",
+          });
+          await markIdempotencyFailed(client, consumed.row.id, {
+            message: String(err?.message ?? err),
+          });
+        });
+        if (isTurnkeyInvalidRequest(err)) {
+          return reply.badRequest("The wallet provider rejected this request");
+        }
+        throw err;
+      }
+    },
+  );
+
+  // ── External wallet auth (SIWE / SIWS) ─────────────────────────────
+  // Creates a non-custodial sub-org whose root user is authenticated by
+  // an Ethereum (secp256k1) or Solana (ed25519) wallet API key instead
+  // of a passkey or email OTP.
+  server.post(
+    "/turnkey/wallet-wallets",
+    {
+      preHandler: [
+        server.enforceSessionForRoute("turnkey.wallet-wallets.create"),
+        server.requireSessionForExistingUser,
+      ],
+      schema: {
+        summary:
+          "Create a non-custodial wallet-authenticated embedded wallet (sub-org + ETH/SOL API key root user + wallet)",
+        tags: ["turnkey"],
+        body: CreateWalletAuthWalletBody,
+        response: { 200: CreateWalletResponse },
+      },
+    },
+    async (request, reply) => {
+      const appId = request.app?.appId;
+      if (!appId) return reply.unauthorized("Missing app context");
+
+      const idempotencyKey = request.headers["idempotency-key"]?.toString();
+      if (!idempotencyKey)
+        return reply.badRequest("Missing Idempotency-Key header");
+
+      const body = request.body as any;
+      // Validate curve/chain consistency: Ethereum uses secp256k1, Solana uses ed25519.
+      if (
+        (body.walletChain === "ethereum" &&
+          body.curveType !== "API_KEY_CURVE_SECP256K1") ||
+        (body.walletChain === "solana" &&
+          body.curveType !== "API_KEY_CURVE_ED25519")
+      ) {
+        return reply.badRequest(
+          `curveType ${body.curveType} does not match walletChain ${body.walletChain}`,
+        );
+      }
+
+      const normalizedPublicKey = String(body.publicKey)
+        .trim()
+        .replace(/^0x/i, "");
+      const route = "POST /v1/turnkey/wallet-wallets";
+      const requestHash = computeRequestHash(body, request.headers["x-network"]);
+
+      const db = getDbPool();
+      const consumed = await withDbTransaction(db, async (client) => {
+        const res = await consumeIdempotencyKey({
+          client,
+          appId,
+          key: idempotencyKey,
+          route,
+          requestHash,
+        });
+        if (res.kind !== "created") return res;
+
+        const externalUserId = body.externalUserId;
+        const user = await getOrCreateUserByExternalId(client, {
+          appId,
+          externalUserId,
+        });
+        return { ...res, userId: user.id };
+      });
+
+      if (consumed.kind === "replayed") return consumed.response;
+      if (consumed.kind === "conflict") return reply.conflict(consumed.reason);
+      if (consumed.kind === "in_progress")
+        return reply.conflict(consumed.reason);
+      if (consumed.kind === "failed")
+        return reply
+          .code(409)
+          .send({ message: consumed.reason, error: consumed.error });
+
+      const userId = (consumed as { userId: string }).userId;
+      const externalUserId = body.externalUserId;
+      const walletName =
+        body.walletName ??
+        body.label ??
+        `arch-embedded-${userId.slice(0, 8)}-${Date.now().toString(36)}`;
+      const networkHint = (request.headers["x-network"] as string)?.toLowerCase();
+      const isMainnet = networkHint === "mainnet";
+      const addressFormat =
+        body.addressFormat ??
+        (isMainnet
+          ? "ADDRESS_FORMAT_BITCOIN_MAINNET_P2TR"
+          : "ADDRESS_FORMAT_BITCOIN_TESTNET_P2TR");
+      const derivationPath =
+        body.derivationPath ??
+        (isMainnet ? "m/86'/0'/0'/0/0" : "m/86'/1'/0'/0/0");
+
+      await withDbTransaction(db, async (client) => {
+        await auditEvent({
+          client,
+          appId,
+          requestId: request.id,
+          userId,
+          eventType: "turnkey.wallet.create",
+          entityType: "user",
+          entityId: userId,
+          turnkeyActivityId: null,
+          turnkeyRequestId: null,
+          payloadJson: {
+            mode: "wallet_suborg",
+            walletChain: body.walletChain,
+            walletAddress: body.walletAddress,
+            curveType: body.curveType,
+            walletName,
+            addressFormat,
+            derivationPath,
+          },
+          outcome: "requested",
+        });
+      });
+
+      try {
+        const turnkey = getTurnkeyClient();
+        const subOrganizationName = `arch-${appId}-${externalUserId}-wallet`;
+        const created = await (
+          turnkey as any
+        ).createSubOrganizationWithWalletApiKey({
+          subOrganizationName,
+          rootUser: {
+            userName: String(externalUserId),
+            apiKeyName: `${body.walletChain}-wallet-auth`,
+            publicKey: normalizedPublicKey,
+            curveType: body.curveType,
+          },
+          wallet: {
+            walletName,
+            addressFormat,
+            path: derivationPath,
+          },
+        });
+
+        const defaultAddress: string | null = created.addresses[0] ?? null;
+        let defaultPublicKeyHex: string | null = null;
+        try {
+          const accountsRes = await (
+            turnkey as any
+          ).getWalletAccountsForOrganization({
+            organizationId: created.subOrganizationId,
+            walletId: created.walletId,
+          });
+          const accounts = Array.isArray(accountsRes?.accounts)
+            ? accountsRes.accounts
+            : [];
+          const match = defaultAddress
+            ? accounts.find((a: any) => a?.address === defaultAddress)
+            : null;
+          defaultPublicKeyHex =
+            typeof match?.publicKey === "string" ? match.publicKey : null;
+        } catch (e: any) {
+          request.log.warn(
+            {
+              err: String(e?.message ?? e),
+              orgId: created.subOrganizationId,
+              walletId: created.walletId,
+            },
+            "Failed to fetch Turnkey wallet accounts (wallet suborg) for default public key",
+          );
+        }
+
+        const response = await withDbTransaction(db, async (client) => {
+          const resource = await insertTurnkeyResource(client, {
+            appId,
+            userId,
+            organizationId: created.subOrganizationId,
+            turnkeyRootUserId: created.rootUserId ?? null,
+            walletId: created.walletId,
+            vaultId: null,
+            keyId: null,
+            policyId: null,
+            defaultAddress,
+            defaultPublicKeyHex,
+            defaultAddressFormat: addressFormat,
+            defaultDerivationPath: derivationPath,
+            authMethod: "wallet",
+            keyVerified: defaultPublicKeyHex !== null,
+            walletChain: body.walletChain,
+            walletAddress: body.walletAddress,
+          });
+
+          await auditEvent({
+            client,
+            appId,
+            requestId: request.id,
+            userId,
+            eventType: "turnkey.wallet.create",
+            entityType: "turnkey_resource",
+            entityId: resource.id,
+            turnkeyActivityId: created.activityId,
+            turnkeyRequestId: null,
+            payloadJson: {
+              mode: "wallet_suborg",
+              walletChain: body.walletChain,
+              walletAddress: body.walletAddress,
               subOrganizationId: created.subOrganizationId,
               rootUserId: created.rootUserId,
               walletId: created.walletId,

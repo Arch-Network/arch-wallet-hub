@@ -39,6 +39,12 @@ import { BRIDGE_TIMEOUT_MS } from "../../wallets/bridge/protocol";
 import { connectionAddresses } from "../../wallets/relink";
 import { CreateMethodStep, IntentStep } from "./IntentStep";
 import ErrorBanner from "../../components/ErrorBanner";
+import {
+  connectEthereumWallet,
+  connectSolanaWallet,
+  type WalletAuthChain,
+  type WalletAuthConnection,
+} from "../../wallets/wallet-auth";
 
 interface OnboardingProps {
   onComplete: () => void;
@@ -70,7 +76,7 @@ type Step = "welcome" | "secure" | "creating" | "email-code";
  * the user is never staring at more than two inputs at a time.
  */
 type WizardStep = 0 | 1 | 2;
-type WizardMethod = "passkey" | "email" | "external" | null;
+type WizardMethod = "passkey" | "email" | "wallet" | "external" | null;
 
 const MIN_PASSWORD_LENGTH = 8;
 const EXISTING_HUB_USER_MESSAGE =
@@ -248,6 +254,8 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   const [wizardStep, setWizardStep] = useState<WizardStep>(0);
   const [wizardMethod, setWizardMethod] = useState<WizardMethod>(null);
   const [externalProvider, setExternalProvider] = useState<ExternalWalletProvider | null>(null);
+  const [walletAuthConnection, setWalletAuthConnection] = useState<WalletAuthConnection | null>(null);
+  const [walletAuthConnecting, setWalletAuthConnecting] = useState<WalletAuthChain | null>(null);
   // Step 0 asks intent first; "Create" then asks passkey vs email.
   const [createChoice, setCreateChoice] = useState(false);
   // Set when the chosen wallet isn't installed; rendered beside the error.
@@ -913,7 +921,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   // gives users time to consider. Adding a modal on top would
   // double-prompt for the same decision.
 
-  const chooseMethod = useCallback((method: "passkey" | "email" | "external") => {
+  const chooseMethod = useCallback((method: "passkey" | "email" | "external" | "wallet") => {
     setWizardMethod(method);
     setError(null);
     setWizardStep(1);
@@ -929,15 +937,133 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     setWizardStep((s) => Math.max(s - 1, 0) as WizardStep);
   }, []);
 
+  const handleConnectAuthWallet = useCallback(async (chain: WalletAuthChain) => {
+    setError(null);
+    setWalletAuthConnecting(chain);
+    try {
+      const conn =
+        chain === "ethereum"
+          ? await connectEthereumWallet()
+          : await connectSolanaWallet();
+      setWalletAuthConnection(conn);
+      if (!walletName.trim()) {
+        setWalletName(`${conn.providerName} Auth Wallet`);
+      }
+    } catch (e: any) {
+      setError(e?.message || `Failed to connect ${chain} wallet`);
+    } finally {
+      setWalletAuthConnecting(null);
+    }
+  }, [walletName]);
+
+  const createWalletAuthWallet = useCallback(async () => {
+    setError(null);
+    if (!walletAuthConnection) {
+      setError("Connect an Ethereum or Solana wallet first.");
+      return;
+    }
+    if (!addMode) {
+      if (password.length < MIN_PASSWORD_LENGTH) {
+        setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`);
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError("Passwords do not match");
+        return;
+      }
+    }
+
+    const attempt = beginAttempt();
+    setCancellable(true);
+    setStep("creating");
+    setStatusMessage("Creating wallet...");
+
+    try {
+      const { client } = await buildClient();
+      if (!isCurrentAttempt(attempt)) return;
+      const externalUserId = await getExternalUserId();
+      const state = await walletStore.getState();
+      const network = state?.network ?? "testnet4";
+
+      const label = walletName.trim() || `${walletAuthConnection.providerName} Wallet`;
+      const isMainnet = network === "mainnet";
+      const addressFormat = isMainnet
+        ? "ADDRESS_FORMAT_BITCOIN_MAINNET_P2TR"
+        : "ADDRESS_FORMAT_BITCOIN_TESTNET_P2TR";
+      const derivationPath = isMainnet ? "m/86'/0'/0'/0/0" : "m/86'/1'/0'/0/0";
+
+      setCancellable(false);
+      const created = await client.createTurnkeyWalletAuthWallet({
+        idempotencyKey: crypto.randomUUID(),
+        body: {
+          externalUserId,
+          label,
+          walletName: label,
+          addressFormat,
+          derivationPath,
+          publicKey: walletAuthConnection.publicKeyHex,
+          curveType: walletAuthConnection.curveType,
+          walletChain: walletAuthConnection.chain,
+          walletAddress: walletAuthConnection.address,
+        },
+      });
+      if (!isCurrentAttempt(attempt)) return;
+
+      const btcAddress = created.defaultAddress || created.addresses[0] || "";
+      const publicKeyHex = created.defaultPublicKeyHex || "";
+      const account: WalletAccount = {
+        id: created.resourceId,
+        label,
+        btcAddress,
+        publicKeyHex,
+        archAddress: publicKeyHex ? deriveArchAccountAddress(publicKeyHex) : undefined,
+        kind: "turnkey",
+        turnkeyResourceId: created.resourceId,
+        organizationId: created.organizationId,
+        authMethod: "wallet",
+        authWalletChain: walletAuthConnection.chain,
+        authWalletAddress: walletAuthConnection.address,
+        authWalletPublicKey: walletAuthConnection.publicKeyHex,
+        createdAt: Date.now(),
+      };
+
+      if (addMode) {
+        await walletStore.addAccount(account);
+      } else {
+        await walletStore.completeOnboarding(password, account, network);
+      }
+      onComplete();
+    } catch (e: any) {
+      if (!isCurrentAttempt(attempt)) return;
+      setError(e?.message || "Failed to create wallet");
+      setStep("welcome");
+    }
+  }, [
+    walletAuthConnection,
+    addMode,
+    password,
+    confirmPassword,
+    beginAttempt,
+    isCurrentAttempt,
+    buildClient,
+    walletName,
+    onComplete,
+  ]);
+
   const submitWizard = useCallback(() => {
     if (wizardMethod === "passkey") void createNonCustodialWallet();
     else if (wizardMethod === "email") void sendEmailCode();
+    else if (wizardMethod === "wallet") void createWalletAuthWallet();
     else if (wizardMethod === "external") void connectExternalWallet();
-  }, [wizardMethod, createNonCustodialWallet, sendEmailCode, connectExternalWallet]);
+  }, [wizardMethod, createNonCustodialWallet, sendEmailCode, createWalletAuthWallet, connectExternalWallet]);
 
   // Per-step validity drives the Next button's disabled state.
   const detailsValid =
-    wizardMethod === "external" ? Boolean(externalProvider) : email.trim().length > 0;
+    wizardMethod === "external"
+      ? Boolean(externalProvider)
+      : wizardMethod === "wallet"
+        ? Boolean(walletAuthConnection)
+        : email.trim().length > 0;
   const passwordValid =
     addMode ||
     (password.length >= MIN_PASSWORD_LENGTH && password === confirmPassword);
@@ -1221,6 +1347,53 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
                 onWalletName={setWalletName}
                 onSelect={setExternalProvider}
               />
+            ) : wizardMethod === "wallet" ? (
+              <div className="onboarding-card">
+                <div className="onboarding-field">
+                  <label className="onboarding-field-label" htmlFor="onboarding-wallet-auth-name">
+                    Wallet name
+                  </label>
+                  <input
+                    id="onboarding-wallet-auth-name"
+                    type="text"
+                    className="input"
+                    placeholder="My Wallet"
+                    value={walletName}
+                    onChange={(e) => setWalletName(e.target.value)}
+                  />
+                </div>
+                <div className="onboarding-field">
+                  <span className="onboarding-field-label">Connect auth wallet</span>
+                  <div style={{ display: "flex", gap: "8px", marginTop: "6px" }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ flex: 1 }}
+                      disabled={walletAuthConnecting !== null}
+                      onClick={() => void handleConnectAuthWallet("ethereum")}
+                    >
+                      {walletAuthConnecting === "ethereum" ? "Connecting..." : "Ethereum (MetaMask / Rabby)"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ flex: 1 }}
+                      disabled={walletAuthConnecting !== null}
+                      onClick={() => void handleConnectAuthWallet("solana")}
+                    >
+                      {walletAuthConnecting === "solana" ? "Connecting..." : "Solana (Phantom / Solflare)"}
+                    </button>
+                  </div>
+                  {walletAuthConnection && (
+                    <p className="onboarding-field-status" style={{ marginTop: "8px" }}>
+                      Connected {walletAuthConnection.providerName} ({walletAuthConnection.chain}):{" "}
+                      <code>
+                        {walletAuthConnection.address.slice(0, 8)}…{walletAuthConnection.address.slice(-6)}
+                      </code>
+                    </p>
+                  )}
+                </div>
+              </div>
             ) : (
               <DetailsStep
                 method={wizardMethod}

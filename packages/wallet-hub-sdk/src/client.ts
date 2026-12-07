@@ -7,6 +7,7 @@ import type {
   CreateTurnkeyWalletResponse,
   CreateTurnkeyPasskeyWalletRequest,
   CreateTurnkeyEmailWalletRequest,
+  CreateTurnkeyWalletAuthWalletRequest,
   StartEmailSignInRequest,
   StartEmailSignInResponse,
   VerifyEmailSignInRequest,
@@ -467,6 +468,23 @@ export class WalletHubClient {
     body: CreateTurnkeyEmailWalletRequest;
   }): Promise<CreateTurnkeyWalletResponse> {
     return await this.requestJson(`/turnkey/email-wallets`, {
+      method: "POST",
+      headers: { "idempotency-key": params.idempotencyKey },
+      body: JSON.stringify(params.body),
+    });
+  }
+
+  /**
+   * Create a new wallet-authenticated sub-org wallet (SIWE / SIWS). The root
+   * user has no passkey and no email; its credential is the external Ethereum
+   * (secp256k1) or Solana (ed25519) wallet's public key registered as a Turnkey
+   * API key.
+   */
+  async createTurnkeyWalletAuthWallet(params: {
+    idempotencyKey: string;
+    body: CreateTurnkeyWalletAuthWalletRequest;
+  }): Promise<CreateTurnkeyWalletResponse> {
+    return await this.requestJson(`/turnkey/wallet-wallets`, {
       method: "POST",
       headers: { "idempotency-key": params.idempotencyKey },
       body: JSON.stringify(params.body),

@@ -1,0 +1,258 @@
+/**
+ * External Ethereum (EIP-1193) and Solana (Phantom / Solflare) wallet auth
+ * helpers for SIWE / SIWS Turnkey sub-organization onboarding and session
+ * bootstrapping.
+ */
+import { secp256k1 } from "@noble/curves/secp256k1";
+import { keccak_256 } from "@noble/hashes/sha3";
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils";
+
+export type WalletAuthChain = "ethereum" | "solana";
+
+export type WalletAuthCurveType =
+  | "API_KEY_CURVE_SECP256K1"
+  | "API_KEY_CURVE_ED25519";
+
+export interface WalletAuthConnection {
+  chain: WalletAuthChain;
+  address: string;
+  /** Compressed secp256k1 hex (66 chars) for ETH, or 32-byte ed25519 hex (64 chars) for SOL. */
+  publicKeyHex: string;
+  curveType: WalletAuthCurveType;
+  providerName: string;
+}
+
+export interface Eip1193Provider {
+  isMetaMask?: boolean;
+  isRabby?: boolean;
+  request(args: { method: string; params?: unknown[] }): Promise<unknown>;
+}
+
+export interface SolanaWalletProvider {
+  isPhantom?: boolean;
+  isSolflare?: boolean;
+  publicKey?: { toBase58(): string; toBytes(): Uint8Array };
+  connect(): Promise<{ publicKey?: { toBase58(): string; toBytes(): Uint8Array } } | void>;
+  signMessage(
+    message: Uint8Array,
+    display?: "utf8" | "hex",
+  ): Promise<{ signature: Uint8Array } | Uint8Array>;
+}
+
+const ETH_CONNECT_MESSAGE =
+  "Sign in to Arch Wallet\n\nAuthorize this Ethereum wallet to authenticate your Arch Wallet sub-organization.";
+
+export function detectEthereumProvider(): {
+  provider: Eip1193Provider;
+  name: string;
+} | null {
+  const win = globalThis as unknown as { ethereum?: Eip1193Provider };
+  const eth = win.ethereum;
+  if (!eth || typeof eth.request !== "function") return null;
+  const name = eth.isRabby ? "Rabby" : eth.isMetaMask ? "MetaMask" : "Ethereum Wallet";
+  return { provider: eth, name };
+}
+
+export function detectSolanaProvider(): {
+  provider: SolanaWalletProvider;
+  name: string;
+} | null {
+  const win = globalThis as unknown as {
+    phantom?: { solana?: SolanaWalletProvider };
+    solflare?: SolanaWalletProvider;
+    solana?: SolanaWalletProvider;
+  };
+  if (win.phantom?.solana && typeof win.phantom.solana.connect === "function") {
+    return { provider: win.phantom.solana, name: "Phantom" };
+  }
+  if (win.solflare && typeof win.solflare.connect === "function") {
+    return { provider: win.solflare, name: "Solflare" };
+  }
+  if (win.solana && typeof win.solana.connect === "function") {
+    const name = win.solana.isPhantom
+      ? "Phantom"
+      : win.solana.isSolflare
+        ? "Solflare"
+        : "Solana Wallet";
+    return { provider: win.solana, name };
+  }
+  return null;
+}
+
+/**
+ * Compute EIP-191 personal_sign message digest:
+ * keccak256("\x19Ethereum Signed Message:\n" + len + message)
+ */
+export function hashPersonalMessage(message: string): Uint8Array {
+  const msgBytes = new TextEncoder().encode(message);
+  const prefix = new TextEncoder().encode(
+    `\x19Ethereum Signed Message:\n${msgBytes.length}`,
+  );
+  const combined = new Uint8Array(prefix.length + msgBytes.length);
+  combined.set(prefix, 0);
+  combined.set(msgBytes, prefix.length);
+  return keccak_256(combined);
+}
+
+/**
+ * Recover the compressed 33-byte secp256k1 public key hex from an EIP-191
+ * personal_sign signature (65 bytes: r || s || v).
+ */
+export function recoverEthereumCompressedPublicKey(
+  message: string,
+  signatureHex: string,
+): string {
+  const clean = signatureHex.replace(/^0x/i, "");
+  if (clean.length !== 130) {
+    throw new Error("Invalid Ethereum signature length");
+  }
+  const sigBytes = hexToBytes(clean);
+  const compact = sigBytes.slice(0, 64);
+  let v = sigBytes[64]!;
+  if (v >= 27) v -= 27;
+  if (v !== 0 && v !== 1) {
+    throw new Error(`Invalid Ethereum signature recovery id: ${sigBytes[64]}`);
+  }
+  const digest = hashPersonalMessage(message);
+  const sig = secp256k1.Signature.fromCompact(compact).addRecoveryBit(v);
+  const point = sig.recoverPublicKey(digest);
+  return point.toHex(true);
+}
+
+/**
+ * Connect to an EIP-1193 Ethereum wallet (MetaMask, Rabby, etc.) and derive
+ * its compressed secp256k1 public key via a one-time `personal_sign` prompt.
+ */
+export async function connectEthereumWallet(): Promise<WalletAuthConnection> {
+  const detected = detectEthereumProvider();
+  if (!detected) {
+    throw new Error(
+      "No Ethereum wallet detected. Install MetaMask or Rabby and refresh.",
+    );
+  }
+  const accounts = (await detected.provider.request({
+    method: "eth_requestAccounts",
+  })) as string[] | undefined;
+  const address = Array.isArray(accounts) ? accounts[0] : undefined;
+  if (!address || typeof address !== "string") {
+    throw new Error("Ethereum wallet did not return an account address.");
+  }
+
+  const msgHex = `0x${bytesToHex(new TextEncoder().encode(ETH_CONNECT_MESSAGE))}`;
+  const signature = (await detected.provider.request({
+    method: "personal_sign",
+    params: [msgHex, address],
+  })) as string;
+  if (!signature || typeof signature !== "string") {
+    throw new Error("Ethereum wallet did not return a signature.");
+  }
+
+  const publicKeyHex = recoverEthereumCompressedPublicKey(
+    ETH_CONNECT_MESSAGE,
+    signature,
+  );
+
+  return {
+    chain: "ethereum",
+    address,
+    publicKeyHex,
+    curveType: "API_KEY_CURVE_SECP256K1",
+    providerName: detected.name,
+  };
+}
+
+/**
+ * Connect to a Solana wallet (Phantom, Solflare, etc.) and return its
+ * 32-byte Ed25519 public key hex and base58 address.
+ */
+export async function connectSolanaWallet(): Promise<WalletAuthConnection> {
+  const detected = detectSolanaProvider();
+  if (!detected) {
+    throw new Error(
+      "No Solana wallet detected. Install Phantom or Solflare and refresh.",
+    );
+  }
+  const res = await detected.provider.connect();
+  const pk = (res && "publicKey" in res ? res.publicKey : undefined) ?? detected.provider.publicKey;
+  if (!pk || typeof pk.toBytes !== "function" || typeof pk.toBase58 !== "function") {
+    throw new Error("Solana wallet did not return a public key.");
+  }
+  const publicKeyHex = bytesToHex(pk.toBytes());
+  const address = pk.toBase58();
+
+  return {
+    chain: "solana",
+    address,
+    publicKeyHex,
+    curveType: "API_KEY_CURVE_ED25519",
+    providerName: detected.name,
+  };
+}
+
+/**
+ * Sign a UTF-8 Turnkey activity payload using the connected Ethereum or
+ * Solana wallet and return the raw signature hex (without 0x prefix).
+ */
+export async function signWalletAuthPayload(
+  chain: WalletAuthChain,
+  address: string,
+  payload: string,
+): Promise<string> {
+  if (chain === "ethereum") {
+    const detected = detectEthereumProvider();
+    if (!detected) {
+      throw new Error("No Ethereum wallet detected.");
+    }
+    const msgHex = `0x${bytesToHex(new TextEncoder().encode(payload))}`;
+    const sig = (await detected.provider.request({
+      method: "personal_sign",
+      params: [msgHex, address],
+    })) as string;
+    if (!sig || typeof sig !== "string") {
+      throw new Error("Ethereum wallet did not return a signature.");
+    }
+    return sig.replace(/^0x/i, "");
+  }
+
+  const detected = detectSolanaProvider();
+  if (!detected) {
+    throw new Error("No Solana wallet detected.");
+  }
+  const msgBytes = new TextEncoder().encode(payload);
+  const signed = await detected.provider.signMessage(msgBytes, "utf8");
+  const sigBytes = signed instanceof Uint8Array ? signed : signed.signature;
+  if (!(sigBytes instanceof Uint8Array)) {
+    throw new Error("Solana wallet did not return a signature.");
+  }
+  return bytesToHex(sigBytes);
+}
+
+function toBase64Url(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/**
+ * Format a Turnkey X-Stamp header value for an external wallet API key.
+ */
+export function buildTurnkeyWalletStamp(args: {
+  chain: WalletAuthChain;
+  publicKeyHex: string;
+  signatureHex: string;
+}): string {
+  const scheme =
+    args.chain === "ethereum"
+      ? "SIGNATURE_SCHEME_TK_API_SECP256K1"
+      : "SIGNATURE_SCHEME_TK_API_ED25519";
+  return toBase64Url(
+    JSON.stringify({
+      publicKey: args.publicKeyHex,
+      scheme,
+      signature: args.signatureHex,
+    }),
+  );
+}

@@ -16,7 +16,7 @@ export async function createUser(client: PoolClient): Promise<CreateUserRow> {
  * an OTP-derived recovery API key to bootstrap each session. NULL is a
  * legacy/parent-org row that the recovery route filters out anyway.
  */
-export type TurnkeyAuthMethod = "passkey" | "email" | "oauth";
+export type TurnkeyAuthMethod = "passkey" | "email" | "oauth" | "wallet";
 
 export type InsertTurnkeyResourceParams = {
   appId: string;
@@ -34,6 +34,8 @@ export type InsertTurnkeyResourceParams = {
   authMethod: TurnkeyAuthMethod | null;
   /** True only when `defaultPublicKeyHex` came from Turnkey itself. */
   keyVerified: boolean;
+  walletChain?: "ethereum" | "solana" | null;
+  walletAddress?: string | null;
 };
 
 export type TurnkeyResourceRow = {
@@ -54,6 +56,9 @@ export type TurnkeyResourceRow = {
   key_verified_at: string | null;
   /** Migration 021: the email that signs in to this wallet. */
   verified_email: string | null;
+  /** Migration 022: external wallet chain & address for auth_method = 'wallet'. */
+  wallet_chain?: "ethereum" | "solana" | null;
+  wallet_address?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -78,9 +83,11 @@ export async function insertTurnkeyResource(
         default_address_format,
         default_derivation_path,
         auth_method,
-        key_verified_at
+        key_verified_at,
+        wallet_chain,
+        wallet_address
       )
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, CASE WHEN $14::boolean THEN NOW() ELSE NULL END)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, CASE WHEN $14::boolean THEN NOW() ELSE NULL END, $15, $16)
       RETURNING *
     `,
     [
@@ -97,7 +104,9 @@ export async function insertTurnkeyResource(
       params.defaultAddressFormat,
       params.defaultDerivationPath,
       params.authMethod,
-      params.keyVerified
+      params.keyVerified,
+      params.walletChain ?? null,
+      params.walletAddress ?? null
     ]
   );
   return res.rows[0]!;
