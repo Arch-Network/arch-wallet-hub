@@ -139,7 +139,15 @@ const { default: SendInscription } = await import("../SendInscription");
 let root: Root | null = null;
 const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 
-async function renderPage() {
+async function waitFor(predicate: () => boolean, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) break;
+    await settle(10);
+  }
+}
+
+async function renderPage(opts?: { waitForLoad?: boolean }) {
   const el = document.createElement("div");
   document.body.appendChild(el);
   root = createRoot(el);
@@ -157,7 +165,14 @@ async function renderPage() {
       ),
     ),
   );
-  await settle();
+  if (opts?.waitForLoad === false) {
+    await waitFor(() => !!el.querySelector(".page-title"));
+  } else {
+    await waitFor(() => {
+      const title = el.querySelector(".page-title")?.textContent;
+      return !!title && title !== "Loading\u2026";
+    });
+  }
   return el;
 }
 
@@ -219,7 +234,7 @@ describe("SendInscription", () => {
 
   it("shows a real ellipsis while loading, not an escape sequence", async () => {
     h.inscription = () => new Promise(() => {});
-    const el = await renderPage();
+    const el = await renderPage({ waitForLoad: false });
     expect(el.querySelector(".page-title")?.textContent).toBe("Loading\u2026");
     expect(el.textContent).not.toContain("\\u2026");
   });
