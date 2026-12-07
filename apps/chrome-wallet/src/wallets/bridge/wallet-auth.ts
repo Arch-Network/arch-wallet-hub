@@ -105,7 +105,7 @@ function collectWindowEthereumProviders(): DiscoveredEthereumProvider[] {
 function pickBestEthereumProvider(
   announced: DiscoveredEthereumProvider[],
   windowProviders: DiscoveredEthereumProvider[],
-): { provider: Eip1193Provider; name: string } | null {
+): { provider: Eip1193Provider; name: string; rank: number } | null {
   const merged: DiscoveredEthereumProvider[] = [];
   const seen = new Set<Eip1193Provider>();
   for (const item of [...announced, ...windowProviders]) {
@@ -125,7 +125,7 @@ function pickBestEthereumProvider(
       bestRank = rank;
     }
   }
-  return { provider: best.provider, name: best.name };
+  return { provider: best.provider, name: best.name, rank: bestRank };
 }
 
 function readWindowSolana(): { provider: SolanaWalletProvider; name: string } | null {
@@ -151,7 +151,8 @@ function readWindowSolana(): { provider: SolanaWalletProvider; name: string } | 
   return null;
 }
 
-const EIP6963_DISCOVERY_WINDOW_MS = 150;
+const EIP6963_DISCOVERY_TIMEOUT_MS = 1_500;
+const EIP6963_POLL_INTERVAL_MS = 150;
 
 async function waitForEthereumProvider(): Promise<{ provider: Eip1193Provider; name: string }> {
   const announced: DiscoveredEthereumProvider[] = [];
@@ -169,30 +170,42 @@ async function waitForEthereumProvider(): Promise<{ provider: Eip1193Provider; n
   const hasWindowEvents =
     typeof window !== "undefined" && typeof window.addEventListener === "function";
 
-  if (hasWindowEvents) {
-    window.addEventListener("eip6963:announceProvider", onAnnounce);
+  const requestProviders = () => {
+    if (!hasWindowEvents) return;
     try {
       window.dispatchEvent(new Event("eip6963:requestProvider"));
     } catch {
       /* ignore */
     }
+  };
+
+  if (hasWindowEvents) {
+    window.addEventListener("eip6963:announceProvider", onAnnounce);
   }
 
   try {
-    if (hasWindowEvents) {
-      await new Promise<void>((resolve) => setTimeout(resolve, EIP6963_DISCOVERY_WINDOW_MS));
+    const deadline = Date.now() + EIP6963_DISCOVERY_TIMEOUT_MS;
+    for (;;) {
+      requestProviders();
+      const best = pickBestEthereumProvider(announced, collectWindowEthereumProviders());
+      // Return early as soon as a Priority 1/2 Ethereum wallet (MetaMask / Rabby)
+      // announces; otherwise wait the full discovery window before falling back
+      // to lower-priority providers like Phantom EVM so late-injecting extensions
+      // on a fresh connector tab have time to announce.
+      if (best && best.rank <= 2) {
+        return { provider: best.provider, name: best.name };
+      }
+      if (Date.now() >= deadline) {
+        if (best) {
+          return { provider: best.provider, name: best.name };
+        }
+        throw new BridgeError(
+          "PROVIDER_MISSING",
+          "No Ethereum wallet detected. Install MetaMask or Rabby and refresh.",
+        );
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, EIP6963_POLL_INTERVAL_MS));
     }
-
-    const found = await waitForProvider(() =>
-      pickBestEthereumProvider(announced, collectWindowEthereumProviders()),
-    );
-    if (!found) {
-      throw new BridgeError(
-        "PROVIDER_MISSING",
-        "No Ethereum wallet detected. Install MetaMask or Rabby and refresh.",
-      );
-    }
-    return found;
   } finally {
     if (hasWindowEvents && typeof window.removeEventListener === "function") {
       window.removeEventListener("eip6963:announceProvider", onAnnounce);

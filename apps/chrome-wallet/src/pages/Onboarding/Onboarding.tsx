@@ -104,7 +104,7 @@ const ONBOARDING_HANDOFF_PREFIX = "arch_wallet_onboarding_handoff:";
  * keystroke vs. a credential-leak class of bugs.
  */
 interface OnboardingHandoff {
-  method: "passkey" | "email" | "external";
+  method: "passkey" | "email" | "external" | "wallet";
   walletName: string;
   email: string;
   /**
@@ -950,6 +950,34 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
 
   const handleConnectAuthWallet = useCallback(async (chain: WalletAuthChain) => {
     setError(null);
+    // Same standalone-window handoff as connectExternalWallet: opening the
+    // focused connector window kills an anchored toolbar popup mid-flow.
+    if (!isInSidePanel() && !(await isInStandalonePopupWindow())) {
+      try {
+        const handoffId =
+          self.crypto?.randomUUID?.() ??
+          `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        await chrome.storage.session.set({
+          [`${ONBOARDING_HANDOFF_PREFIX}${handoffId}`]: {
+            method: "wallet",
+            walletName,
+            email: "",
+            wizardStep: 1,
+          } satisfies OnboardingHandoff,
+        });
+        await openWalletPopup({
+          path: addMode ? "/add-wallet" : "/",
+          query: { resumeOnboarding: handoffId },
+        });
+        setError(
+          "Continue in the popup window to finish connecting your wallet.",
+        );
+      } catch (e: any) {
+        setError(e?.message || "Could not open the wallet popup");
+      }
+      return;
+    }
+
     setWalletAuthConnecting(chain);
     try {
       const conn =
@@ -965,7 +993,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     } finally {
       setWalletAuthConnecting(null);
     }
-  }, [walletName]);
+  }, [addMode, walletName]);
 
   const createWalletAuthWallet = useCallback(async () => {
     setError(null);
