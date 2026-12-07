@@ -59,6 +59,14 @@ const account = {
 let root: Root | null = null;
 const settle = (ms = 50) => new Promise((r) => setTimeout(r, ms));
 
+async function waitFor(predicate: () => boolean, timeoutMs = 2000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() >= deadline) break;
+    await settle(10);
+  }
+}
+
 function button(el: HTMLElement, label: string): HTMLButtonElement | undefined {
   return [...el.querySelectorAll("button")].find((b) => b.textContent === label);
 }
@@ -78,7 +86,7 @@ async function renderUnlock() {
       }),
     ),
   );
-  await settle();
+  await waitFor(() => !!el.textContent && !el.textContent.includes("Sending code..."));
   return el;
 }
 
