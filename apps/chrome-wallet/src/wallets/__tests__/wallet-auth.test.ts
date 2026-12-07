@@ -7,13 +7,16 @@ import {
   connectSolanaWallet,
   hashPersonalMessage,
   recoverEthereumCompressedPublicKey,
+  signWalletAuthPayload,
 } from "../wallet-auth";
+import { handleBridgeRequest } from "../bridge/handle";
 
 afterEach(() => {
   delete (globalThis as any).ethereum;
   delete (globalThis as any).phantom;
   delete (globalThis as any).solflare;
   delete (globalThis as any).solana;
+  delete (globalThis as any).chrome;
 });
 
 describe("wallet-auth", () => {
@@ -106,5 +109,173 @@ describe("wallet-auth", () => {
     });
     const decodedSol = JSON.parse(atob(solStamp.replace(/-/g, "+").replace(/_/g, "/")));
     expect(decodedSol.scheme).toBe("SIGNATURE_SCHEME_TK_API_ED25519");
+  });
+
+  it("falls back to EXTERNAL_WALLET_REQUEST bridge for Ethereum connect and sign when window.ethereum is absent", async () => {
+    const privKey = secp256k1.utils.randomPrivateKey();
+    const expectedPubKey = bytesToHex(secp256k1.getPublicKey(privKey, true));
+
+    const sendMessage = vi.fn().mockImplementation(async (msg: any) => {
+      if (msg.type === "CLOSE_EXTERNAL_CONNECTOR") return { ok: true };
+      if (msg.type === "EXTERNAL_WALLET_REQUEST") {
+        if (msg.request.method === "walletAuthConnect") {
+          const digest = hashPersonalMessage(msg.request.args.message);
+          const sig = secp256k1.sign(digest, privKey);
+          return {
+            success: true,
+            data: {
+              chain: "ethereum",
+              address: "0x1234567890abcdef1234567890abcdef12345678",
+              signatureHex: `0x${sig.toCompactHex()}${(sig.recovery + 27).toString(16).padStart(2, "0")}`,
+              providerName: "MetaMask",
+            },
+          };
+        }
+        if (msg.request.method === "walletAuthSign") {
+          return {
+            success: true,
+            data: { signatureHex: "ab".repeat(65) },
+          };
+        }
+      }
+      throw new Error(`Unexpected message: ${JSON.stringify(msg)}`);
+    });
+    (globalThis as any).chrome = { runtime: { sendMessage } };
+
+    const conn = await connectEthereumWallet();
+    expect(conn).toEqual({
+      chain: "ethereum",
+      address: "0x1234567890abcdef1234567890abcdef12345678",
+      publicKeyHex: expectedPubKey,
+      curveType: "API_KEY_CURVE_SECP256K1",
+      providerName: "MetaMask",
+    });
+
+    const sig = await signWalletAuthPayload("ethereum", conn.address, '{"type":"ACTIVITY_TYPE_STAMP_LOGIN"}');
+    expect(sig).toBe("ab".repeat(65));
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "EXTERNAL_WALLET_REQUEST",
+        request: expect.objectContaining({ provider: "ethereum", method: "walletAuthConnect" }),
+      }),
+    );
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "EXTERNAL_WALLET_REQUEST",
+        request: expect.objectContaining({ provider: "ethereum", method: "walletAuthSign" }),
+      }),
+    );
+  });
+
+  it("falls back to EXTERNAL_WALLET_REQUEST bridge for Solana connect and sign when window.phantom is absent", async () => {
+    const sendMessage = vi.fn().mockImplementation(async (msg: any) => {
+      if (msg.type === "CLOSE_EXTERNAL_CONNECTOR") return { ok: true };
+      if (msg.type === "EXTERNAL_WALLET_REQUEST") {
+        if (msg.request.method === "walletAuthConnect") {
+          return {
+            success: true,
+            data: {
+              chain: "solana",
+              address: "So11111111111111111111111111111111111111112",
+              publicKeyHex: "cd".repeat(32),
+              providerName: "Phantom",
+            },
+          };
+        }
+        if (msg.request.method === "walletAuthSign") {
+          return {
+            success: true,
+            data: { signatureHex: "ef".repeat(64) },
+          };
+        }
+      }
+      throw new Error(`Unexpected message: ${JSON.stringify(msg)}`);
+    });
+    (globalThis as any).chrome = { runtime: { sendMessage } };
+
+    const conn = await connectSolanaWallet();
+    expect(conn).toEqual({
+      chain: "solana",
+      address: "So11111111111111111111111111111111111111112",
+      publicKeyHex: "cd".repeat(32),
+      curveType: "API_KEY_CURVE_ED25519",
+      providerName: "Phantom",
+    });
+
+    const sig = await signWalletAuthPayload("solana", conn.address, '{"type":"ACTIVITY_TYPE_STAMP_LOGIN"}');
+    expect(sig).toBe("ef".repeat(64));
+  });
+
+  it("handles ethereum and solana walletAuth requests in handleBridgeRequest", async () => {
+    (globalThis as any).ethereum = {
+      isRabby: true,
+      request: vi.fn().mockImplementation(async ({ method }: { method: string }) => {
+        if (method === "eth_requestAccounts") return ["0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"];
+        if (method === "personal_sign") return `0x${"11".repeat(65)}`;
+        throw new Error(`Unexpected ${method}`);
+      }),
+    };
+
+    const ethConn = await handleBridgeRequest({
+      provider: "ethereum",
+      method: "walletAuthConnect",
+      args: { message: "Sign in" },
+    });
+    expect(ethConn).toEqual({
+      success: true,
+      data: {
+        chain: "ethereum",
+        address: "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd",
+        signatureHex: `0x${"11".repeat(65)}`,
+        providerName: "Rabby",
+      },
+    });
+
+    const ethSign = await handleBridgeRequest({
+      provider: "ethereum",
+      method: "walletAuthSign",
+      args: { address: "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd", payload: "hello" },
+    });
+    expect(ethSign).toEqual({
+      success: true,
+      data: { signatureHex: "11".repeat(65) },
+    });
+
+    const pubBytes = new Uint8Array(32).fill(0x22);
+    const sigBytes = new Uint8Array(64).fill(0x33);
+    (globalThis as any).phantom = {
+      solana: {
+        isPhantom: true,
+        connect: vi.fn().mockResolvedValue({
+          publicKey: { toBase58: () => "So11111111111111111111111111111111111111112", toBytes: () => pubBytes },
+        }),
+        signMessage: vi.fn().mockResolvedValue({ signature: sigBytes }),
+      },
+    };
+
+    const solConn = await handleBridgeRequest({
+      provider: "solana",
+      method: "walletAuthConnect",
+      args: {},
+    });
+    expect(solConn).toEqual({
+      success: true,
+      data: {
+        chain: "solana",
+        address: "So11111111111111111111111111111111111111112",
+        publicKeyHex: "22".repeat(32),
+        providerName: "Phantom",
+      },
+    });
+
+    const solSign = await handleBridgeRequest({
+      provider: "solana",
+      method: "walletAuthSign",
+      args: { address: "So11111111111111111111111111111111111111112", payload: "hello" },
+    });
+    expect(solSign).toEqual({
+      success: true,
+      data: { signatureHex: "33".repeat(64) },
+    });
   });
 });

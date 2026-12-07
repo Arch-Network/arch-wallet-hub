@@ -11,7 +11,7 @@ import type { BtcAddressType } from "../../state/types";
 import { detectBtcNetwork } from "../../utils/addressNetwork";
 import { BridgeError, bridgeErrors } from "./errors";
 import { waitForProvider } from "./detect";
-import type { BridgeAddress, BridgeConnectResult, BridgeNetwork, BridgeRequest } from "./protocol";
+import type { BridgeAddress, BridgeConnectResult, BridgeNetwork, BtcBridgeSignRequest } from "./protocol";
 
 export interface PhantomBtcAccount {
   address: string;
@@ -108,7 +108,7 @@ export async function phantomConnect(network: BridgeNetwork): Promise<BridgeConn
   };
 }
 
-export async function phantomSign(req: Exclude<BridgeRequest, { method: "connect" }>): Promise<unknown> {
+export async function phantomSign(req: BtcBridgeSignRequest): Promise<unknown> {
   const p = await provider();
   const { address } = req.args;
   assertAddressNetwork(req.args.network, [address]);

@@ -2,9 +2,16 @@ import { classifyProviderError } from "./errors";
 import { phantomConnect, phantomSign } from "./phantom";
 import type { BridgeRequest, BridgeResponse } from "./protocol";
 import { unisatConnect, unisatSign } from "./unisat";
+import { walletAuthConnect, walletAuthSign } from "./wallet-auth";
 import { xverseConnect, xverseSign } from "./xverse";
 
-const LABELS = { xverse: "Xverse", unisat: "UniSat", phantom: "Phantom" } as const;
+const LABELS = {
+  xverse: "Xverse",
+  unisat: "UniSat",
+  phantom: "Phantom",
+  ethereum: "Ethereum wallet",
+  solana: "Solana wallet",
+} as const;
 
 /** Run one bridge request in the connector page and report a typed result. */
 export async function handleBridgeRequest(req: BridgeRequest): Promise<BridgeResponse> {
@@ -20,6 +27,11 @@ export async function handleBridgeRequest(req: BridgeRequest): Promise<BridgeRes
           : await unisatSign(req);
     } else if (req.provider === "phantom") {
       data = req.method === "connect" ? await phantomConnect(req.args.network) : await phantomSign(req);
+    } else if (req.provider === "ethereum" || req.provider === "solana") {
+      data =
+        req.method === "walletAuthConnect"
+          ? await walletAuthConnect(req.provider, req.args.message)
+          : await walletAuthSign(req.provider, req.args.address, req.args.payload);
     } else {
       return { success: false, code: "UNSUPPORTED", error: `Unsupported wallet: ${String((req as any).provider)}` };
     }

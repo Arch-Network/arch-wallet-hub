@@ -29,9 +29,38 @@ export type BridgeRequest =
       provider: ExternalWalletProvider;
       method: "signBtcPsbt";
       args: { address: string; psbtBase64: string; network: BridgeNetwork; inputIndexes: number[] };
+    }
+  | {
+      provider: "ethereum" | "solana";
+      method: "walletAuthConnect";
+      args: { message?: string };
+    }
+  | {
+      provider: "ethereum" | "solana";
+      method: "walletAuthSign";
+      args: { address: string; payload: string };
     };
 
 export type BridgeMethod = BridgeRequest["method"];
+
+export type BtcBridgeSignRequest = Extract<
+  BridgeRequest,
+  { method: "signMessage" | "signPsbt" | "signBtcPsbt" }
+>;
+
+export interface BridgeWalletAuthConnectResult {
+  chain: "ethereum" | "solana";
+  address: string;
+  /** 32-byte ed25519 hex for Solana. */
+  publicKeyHex?: string;
+  /** EIP-191 personal_sign signature hex for Ethereum. */
+  signatureHex?: string;
+  providerName: string;
+}
+
+export interface BridgeWalletAuthSignResult {
+  signatureHex: string;
+}
 
 /** An address as the provider returned it at connect time. */
 export interface BridgeAddress {
@@ -80,6 +109,8 @@ export const BRIDGE_TIMEOUT_MS: Record<BridgeMethod, number> = {
   signMessage: 180_000,
   signPsbt: 240_000,
   signBtcPsbt: 240_000,
+  walletAuthConnect: 120_000,
+  walletAuthSign: 180_000,
 };
 
 export const BRIDGE_CHANNEL = "arch-wallet-external-wallet";
