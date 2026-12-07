@@ -98,7 +98,7 @@ async function writeRecoverableAccountHint(state: AppState | null): Promise<void
       return;
     }
     const hasRecoverable = state.accounts.some(
-      (a) => a.kind !== "external",
+      (a) => a.kind === "turnkey",
     );
     await chrome.storage.local.set({
       [HAS_RECOVERABLE_ACCOUNT_HINT_KEY]: hasRecoverable,
@@ -555,6 +555,7 @@ export const walletStore = {
     password: string,
     account: WalletAccount,
     network: NetworkId = DEFAULT_STATE.network,
+    opts?: { localMnemonic?: string },
   ): Promise<AppState> {
     const initial: AppState = {
       ...DEFAULT_STATE,
@@ -563,6 +564,9 @@ export const walletStore = {
       locked: false,
       accounts: [account],
       activeAccountId: account.id,
+      ...(opts?.localMnemonic
+        ? { localSeeds: { [account.id]: opts.localMnemonic } }
+        : {}),
     };
     await keystore.seal(password, initial);
     void writeRecoverableAccountHint(initial);
@@ -584,7 +588,10 @@ export const walletStore = {
     return state;
   },
 
-  async addAccount(account: WalletAccount): Promise<void> {
+  async addAccount(
+    account: WalletAccount,
+    opts?: { localMnemonic?: string },
+  ): Promise<void> {
     // Always promote the freshly-added account to active. Sole caller today
     // is the Add Wallet flow (Onboarding addMode), where landing the user
     // on the wallet they just created is the unambiguous expectation. The
@@ -597,7 +604,19 @@ export const walletStore = {
     // duplicate, forgetting one copy removed both.
     const state = await this.requireUnlockedState();
     upsertAccountInState(state, account);
+    if (opts?.localMnemonic) {
+      state.localSeeds = {
+        ...(state.localSeeds ?? {}),
+        [account.id]: opts.localMnemonic,
+      };
+    }
     await savePlaintextState(state);
+  },
+
+  /** Retrieve the BIP-39 mnemonic for a `kind === "local"` account. */
+  async getLocalSeed(accountId: string): Promise<string | null> {
+    const state = await this.requireUnlockedState();
+    return state.localSeeds?.[accountId] ?? null;
   },
 
   /**
@@ -664,6 +683,9 @@ export const walletStore = {
     if (state.accounts.length === before) return; // no-op
     if (state.activeAccountId === accountId) {
       state.activeAccountId = state.accounts[0]?.id ?? null;
+    }
+    if (state.localSeeds && accountId in state.localSeeds) {
+      delete state.localSeeds[accountId];
     }
     if (state.accounts.length === 0) {
       // Last-wallet removal is an emergency escape hatch. Do not

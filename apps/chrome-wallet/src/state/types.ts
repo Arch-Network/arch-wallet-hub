@@ -33,7 +33,7 @@ export const CURRENT_SCHEMA_VERSION = 5;
  * that wallet class was removed in the move to "fully user-controlled"
  * sub-org wallets per Turnkey's embedded-wallet production checklist.
  */
-export type WalletAuthMethod = "passkey" | "email" | "wallet" | "external" | "watch";
+export type WalletAuthMethod = "passkey" | "email" | "wallet" | "seed" | "external" | "watch";
 /**
  * `watch` accounts are read-only address imports for cold-storage
  * monitoring. The wallet stores the taproot address (and derives the
@@ -41,8 +41,12 @@ export type WalletAuthMethod = "passkey" | "email" | "wallet" | "external" | "wa
  * requests a signing capability for it. Every signing chokepoint
  * refuses to operate on watch accounts and the Send / Approve /
  * Swap surfaces hide their action buttons.
+ *
+ * `local` accounts hold a BIP-39 mnemonic inside the encrypted
+ * `AppState` (`localSeeds[accountId]`) and sign locally without
+ * Turnkey or an external wallet.
  */
-export type WalletAccountKind = "turnkey" | "external" | "watch";
+export type WalletAccountKind = "turnkey" | "local" | "external" | "watch";
 /**
  * External Bitcoin wallets the extension can link.
  *
@@ -176,6 +180,12 @@ export function isTurnkeyAccount(account: WalletAccount | null | undefined): acc
   return account?.kind === "turnkey";
 }
 
+export function isLocalAccount(account: WalletAccount | null | undefined): account is WalletAccount & {
+  kind: "local";
+} {
+  return account?.kind === "local";
+}
+
 /**
  * Watch-only accounts have no signing key material. Every signing
  * path (`signerForAccount`, `ensureSigningSessionForAccount`) throws
@@ -229,6 +239,12 @@ export interface AppState {
   network: NetworkId;
   activeAccountId: string | null;
   accounts: WalletAccount[];
+  /**
+   * BIP-39 mnemonics for `kind === "local"` accounts, keyed by
+   * `WalletAccount.id`. Stored inside the AES-GCM-encrypted `AppState`
+   * blob managed by `keystore`.
+   */
+  localSeeds?: Record<string, string>;
   connectedSites: Record<string, ConnectedSite>;
   /**
    * Daily spending caps of sites that disconnected themselves, restored

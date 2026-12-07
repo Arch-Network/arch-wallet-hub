@@ -3,9 +3,14 @@
  * docs/wallet-capability-matrix.md: every row there marked "supported"
  * must be `ok` here, and every refusal must carry the reason users see.
  */
-import { isExternalAccount, isWatchAccount, type WalletAccount } from "../state/types";
+import {
+  isExternalAccount,
+  isLocalAccount,
+  isWatchAccount,
+  type WalletAccount,
+} from "../state/types";
 
-export type SignerKind = "passkey" | "email" | "wallet" | "xverse" | "unisat" | "phantom" | "watch";
+export type SignerKind = "passkey" | "email" | "wallet" | "seed" | "xverse" | "unisat" | "phantom" | "watch";
 
 export interface SignerInfo {
   kind: SignerKind;
@@ -27,6 +32,7 @@ export function signerKind(account: WalletAccount): SignerKind {
     if (account.externalProvider === "phantom") return "phantom";
     return "xverse";
   }
+  if (isLocalAccount(account) || account.authMethod === "seed") return "seed";
   if (account.authMethod === "email") return "email";
   if (account.authMethod === "wallet") return "wallet";
   return "passkey";
@@ -36,6 +42,7 @@ const SIGNERS: Record<SignerKind, Omit<SignerInfo, "kind">> = {
   passkey: { label: "Passkey", badge: "Passkey", external: false, canSign: true, approveLabel: "Approve" },
   email: { label: "Email", badge: "Email", external: false, canSign: true, approveLabel: "Approve" },
   wallet: { label: "Wallet", badge: "Wallet", external: false, canSign: true, approveLabel: "Approve" },
+  seed: { label: "Recovery phrase", badge: "Seed", external: false, canSign: true, approveLabel: "Approve" },
   xverse: { label: "Xverse", badge: "Xverse", external: true, canSign: true, approveLabel: "Continue in Xverse" },
   unisat: { label: "UniSat", badge: "UniSat", external: true, canSign: true, approveLabel: "Continue in UniSat" },
   phantom: { label: "Phantom", badge: "Phantom", external: true, canSign: true, approveLabel: "Continue in Phantom" },
