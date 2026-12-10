@@ -154,6 +154,24 @@ describe("POST /v1/auth/oauth", () => {
     await app.close();
   });
 
+  it("opens the session for the length the client asks, up to thirty days", async () => {
+    const app = await buildServer();
+
+    const res = await app.inject({ method: "POST", url: "/v1/auth/oauth", payload: body({ expirationSeconds: 2_592_000 }), headers: { "x-network": "testnet" } });
+
+    expect(res.statusCode).toBe(200);
+    expect(mocks.turnkey.oauthLogin).toHaveBeenCalledWith(expect.objectContaining({ expirationSeconds: "2592000" }));
+  });
+
+  it("refuses a session length past thirty days before reading the token", async () => {
+    const app = await buildServer();
+
+    const res = await app.inject({ method: "POST", url: "/v1/auth/oauth", payload: body({ expirationSeconds: 2_592_001 }) });
+
+    expect(res.statusCode).toBe(400);
+    expect(mocks.turnkey.oauthLogin).not.toHaveBeenCalled();
+  });
+
   it("signs up with Apple the same way, keyed on the apple identity, and 503s Apple where only Google is configured", async () => {
     mocks.verifyOidcToken.mockResolvedValue(claims({ provider: "apple", issuer: "https://appleid.apple.com", subject: "001234.abcdef.5678", audience: "network.arch.prime.web", email: "abc123@privaterelay.appleid.com", privateRelay: true }));
     mocks.getPerson.mockResolvedValue({ id: "user-new", external_user_id: "usr_new", primary_email: "abc123@privaterelay.appleid.com", email_verified_at: "2026-01-01" });

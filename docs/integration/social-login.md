@@ -13,7 +13,8 @@ x-network: testnet | mainnet        (only read on sign-up: which P2TR format to 
 
 { "provider": "google",
   "oidcToken": "<Google id token>",
-  "publicKey": "<compressed P-256 hex, 66 chars>" }
+  "publicKey": "<compressed P-256 hex, 66 chars>",
+  "expirationSeconds": 2592000 }      (optional: 60 to 2592000, an hour when absent)
 ```
 
 `publicKey` is the browser's Turnkey session key — the same IndexedDB
@@ -35,7 +36,8 @@ Sign-in and sign-up are one call:
 A 200 carries the wallet (`organizationId`, `defaultAddress`,
 `defaultPublicKeyHex`, `rootUserId`), a Hub session (`sessionToken`,
 `whs_v1_…`, 24 h) and an Arch ID token (`idToken`, 15 min). After it the
-browser holds a Turnkey login key for one hour and signs with
+browser holds a Turnkey login key for `expirationSeconds` (an hour unless
+the call asks for another length, thirty days at most) and signs with
 `signRawPayload` exactly as an email wallet does; nothing about signing
 changes.
 

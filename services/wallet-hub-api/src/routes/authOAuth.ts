@@ -63,9 +63,8 @@ import { APPLE_PROVIDER, GOOGLE_PROVIDER, OidcError, verifyOidcToken, type OidcC
 import { jwksDocument, mintIdentityToken } from "../auth/idToken.js";
 import { auditEvent } from "../audit/audit.js";
 import { setDefaultRateLimitGroup } from "../plugins/rateLimit.js";
+import { SessionTtlSeconds, sessionTtlSeconds } from "../turnkey/sessionTtl.js";
 
-/** Turnkey's own ceiling for a login key opened by the Hub; the clients' IndexedDB key lives this long. */
-const SESSION_KEY_TTL_SECONDS = "3600";
 const COMPRESSED_P256 = /^0[23][0-9a-f]{64}$/i;
 
 const OAuthBody = Type.Object({
@@ -73,6 +72,8 @@ const OAuthBody = Type.Object({
   oidcToken: Type.String({ minLength: 16 }),
   /** Compressed P-256 hex (66 chars): the browser's Turnkey session key. */
   publicKey: Type.String({ minLength: 66, maxLength: 66 }),
+  /** How long the session key signs; an hour when absent. */
+  expirationSeconds: SessionTtlSeconds,
   walletName: Type.Optional(Type.String({ minLength: 1 })),
   addressFormat: Type.Optional(Type.String({ minLength: 1 })),
   derivationPath: Type.Optional(Type.String({ minLength: 1 })),
@@ -384,7 +385,7 @@ export const registerAuthOAuthRoutes: FastifyPluginAsync = async (server) => {
           organizationId: resource.organization_id,
           oidcToken: body.oidcToken,
           publicKey,
-          expirationSeconds: SESSION_KEY_TTL_SECONDS,
+          expirationSeconds: String(sessionTtlSeconds(body.expirationSeconds)),
         });
         activityId = login.activityId;
       } catch (err: any) {
