@@ -11,6 +11,7 @@ vi.mock("sats-connect", () => ({
   AddressPurpose: { Ordinals: "ordinals", Payment: "payment", Stacks: "stacks" },
   BitcoinNetworkType: { Mainnet: "Mainnet", Testnet: "Testnet", Testnet4: "Testnet4", Signet: "Signet", Regtest: "Regtest" },
   MessageSigningProtocols: { ECDSA: "ECDSA", BIP322: "BIP322" },
+  RpcErrorCode: { USER_REJECTION: -32000, METHOD_NOT_FOUND: -32601, METHOD_NOT_SUPPORTED: -32001 },
   ...satsConnect,
 }));
 
@@ -122,27 +123,97 @@ describe("Xverse connect", () => {
   });
 });
 
+function xverseRpc(network: string | null, signPsbt?: unknown) {
+  satsConnect.request.mockImplementation(async (method: string) => {
+    if (method === "wallet_getNetwork") {
+      return network === null
+        ? Promise.reject(new Error("no permission"))
+        : { status: "success", result: { bitcoin: { name: network } } };
+    }
+    if (method === "signPsbt") return signPsbt;
+    throw new Error(`unexpected ${method}`);
+  });
+}
+
 describe("Xverse signing", () => {
-  it("signs a BTC send for the exact address and inputs without broadcasting", async () => {
-    reportsNetwork("Testnet4");
-    answers(satsConnect.signTransaction, { psbtBase64: "signed" });
+  it("signs a BTC send with signPsbt for the exact address and inputs, without broadcasting", async () => {
+    xverseRpc("Testnet4", { status: "success", result: { psbt: "signed" } });
     const res = await handleBridgeRequest({
       provider: "xverse",
       method: "signBtcPsbt",
       args: { address: ORDINALS, psbtBase64: "cHNidP8=", network: "testnet4", inputIndexes: [0, 1] },
     });
-    const payload = satsConnect.signTransaction.mock.calls[0][0].payload;
-    expect(payload).toMatchObject({
-      psbtBase64: "cHNidP8=",
-      inputsToSign: [{ address: ORDINALS, signingIndexes: [0, 1] }],
+    const signCall = satsConnect.request.mock.calls.find((call) => call[0] === "signPsbt");
+    expect(signCall?.[1]).toEqual({
+      psbt: "cHNidP8=",
+      signInputs: { [ORDINALS]: [0, 1] },
       broadcast: false,
-      network: { type: "Testnet4" },
     });
+    expect(satsConnect.signTransaction).not.toHaveBeenCalled();
     expect(res).toEqual({ success: true, data: { signedPsbtBase64: "signed" } });
   });
 
+  it("signs an Arch transfer with signPsbt on input 0", async () => {
+    xverseRpc("Mainnet", { status: "success", result: { psbt: "arch-signed" } });
+    const res = await handleBridgeRequest({
+      provider: "xverse",
+      method: "signPsbt",
+      args: { address: MAINNET_ORDINALS, psbtBase64: "cHNidP8=", network: "mainnet" },
+    });
+    const signCall = satsConnect.request.mock.calls.find((call) => call[0] === "signPsbt");
+    expect(signCall?.[1]).toEqual({
+      psbt: "cHNidP8=",
+      signInputs: { [MAINNET_ORDINALS]: [0] },
+      broadcast: false,
+    });
+    expect(res).toEqual({ success: true, data: { signedPsbtBase64: "arch-signed" } });
+  });
+
+  it("reports a signPsbt cancellation as a decline and does not fall back to the legacy call", async () => {
+    xverseRpc("Testnet4", { status: "error", error: { code: -32000, message: "User rejected the request" } });
+    const res = await handleBridgeRequest({
+      provider: "xverse",
+      method: "signPsbt",
+      args: { address: ORDINALS, psbtBase64: "cHNidP8=", network: "testnet4" },
+    });
+    expect(res).toMatchObject({ success: false, code: "USER_REJECTED" });
+    expect(satsConnect.signTransaction).not.toHaveBeenCalled();
+  });
+
+  it("falls back to signTransaction only when signPsbt is missing", async () => {
+    xverseRpc("Testnet4", { status: "error", error: { code: -32601, message: "Method not found" } });
+    answers(satsConnect.signTransaction, { psbtBase64: "legacy-signed" });
+    const res = await handleBridgeRequest({
+      provider: "xverse",
+      method: "signPsbt",
+      args: { address: ORDINALS, psbtBase64: "cHNidP8=", network: "testnet4" },
+    });
+    expect(satsConnect.signTransaction.mock.calls[0][0].payload).toMatchObject({
+      psbtBase64: "cHNidP8=",
+      inputsToSign: [{ address: ORDINALS, signingIndexes: [0] }],
+      broadcast: false,
+      message: "Sign Arch transaction",
+    });
+    expect(res).toEqual({ success: true, data: { signedPsbtBase64: "legacy-signed" } });
+  });
+
+  it("does not call a missing signPsbt a user decline when the method throws", async () => {
+    satsConnect.request.mockImplementation(async (method: string) => {
+      if (method === "wallet_getNetwork") return { status: "success", result: { bitcoin: { name: "Testnet4" } } };
+      throw new Error("request is not a function");
+    });
+    answers(satsConnect.signTransaction, { psbtBase64: "legacy-signed" });
+    const res = await handleBridgeRequest({
+      provider: "xverse",
+      method: "signBtcPsbt",
+      args: { address: ORDINALS, psbtBase64: "cHNidP8=", network: "testnet4", inputIndexes: [0] },
+    });
+    expect(res).toEqual({ success: true, data: { signedPsbtBase64: "legacy-signed" } });
+    expect(satsConnect.signTransaction).toHaveBeenCalled();
+  });
+
   it("refuses to sign when Xverse moved to another network", async () => {
-    reportsNetwork("Mainnet");
+    xverseRpc("Mainnet");
     const res = await handleBridgeRequest({
       provider: "xverse",
       method: "signMessage",
