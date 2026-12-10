@@ -75,8 +75,8 @@ import { auditEvent } from "../audit/audit.js";
 
 // Long enough to sign the login message and call /session.
 const VERIFICATION_TOKEN_TTL_SECONDS = "300";
-// The longest session Arch Wallet and arch-prime keep.
-const SESSION_TTL_SECONDS = 60 * 60;
+// How long Turnkey honours the login key a sign-in registers: thirty days, the same as a Google sign-in.
+const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 const SigninBody = Type.Object({
   email: Type.String({ minLength: 1, maxLength: 320 })

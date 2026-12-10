@@ -614,13 +614,13 @@ describe("email sign-in", () => {
     const res = await session(app, challengeId);
 
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ session: "session-jwt", organizationId: "new-sub-org", expiresInSeconds: 3600 });
+    expect(res.json()).toEqual({ session: "session-jwt", organizationId: "new-sub-org", expiresInSeconds: 2_592_000 });
     expect(mocks.turnkey.otpLogin).toHaveBeenCalledWith({
       organizationId: "new-sub-org",
       verificationToken: tokenFor(EMAIL),
       publicKey: "02" + "ee".repeat(32),
       clientSignature: expect.objectContaining({ scheme: "CLIENT_SIGNATURE_SCHEME_API_P256" }),
-      expirationSeconds: "3600",
+      expirationSeconds: "2592000",
     });
   });
 

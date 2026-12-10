@@ -64,8 +64,8 @@ import { jwksDocument, mintIdentityToken } from "../auth/idToken.js";
 import { auditEvent } from "../audit/audit.js";
 import { setDefaultRateLimitGroup } from "../plugins/rateLimit.js";
 
-/** Turnkey's own ceiling for a login key opened by the Hub; the clients' IndexedDB key lives this long. */
-const SESSION_KEY_TTL_SECONDS = "3600";
+/** How long Turnkey honours the login key a sign-in registers: thirty days, the same as an email sign-in. */
+const SESSION_KEY_TTL_SECONDS = String(30 * 24 * 60 * 60);
 const COMPRESSED_P256 = /^0[23][0-9a-f]{64}$/i;
 
 const OAuthBody = Type.Object({

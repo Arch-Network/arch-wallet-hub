@@ -147,7 +147,7 @@ describe("POST /v1/auth/oauth", () => {
     expect(mocks.insertTurnkeyResource.mock.calls[0]![1]).toMatchObject({ authMethod: "oauth", keyVerified: true, organizationId: SUB_ORG });
     const kinds = mocks.insertIdentity.mock.calls.map((c) => (c[1] as any).kind).sort();
     expect(kinds).toEqual(["email", "google"]);
-    expect(mocks.turnkey.oauthLogin).toHaveBeenCalledWith(expect.objectContaining({ organizationId: SUB_ORG, publicKey: SESSION_KEY, expirationSeconds: "3600" }));
+    expect(mocks.turnkey.oauthLogin).toHaveBeenCalledWith(expect.objectContaining({ organizationId: SUB_ORG, publicKey: SESSION_KEY, expirationSeconds: "2592000" }));
 
     const payload = verifyIdToken(json.idToken, jwksDocument(signer), ISSUER);
     expect(payload).toMatchObject({ sub: "usr_new", email: "jonah@arch.network", email_verified: true, wallets: [WALLET_KEY], amr: ["google"] });
