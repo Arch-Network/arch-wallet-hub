@@ -255,7 +255,7 @@ const verify = (app: App, challengeId: string) =>
     payload: { challengeId, encryptedOtpBundle: "encrypted-otp-bundle" },
   });
 
-const sessionWith = (app: App, challengeId: string, verificationToken: string, more: Record<string, unknown> = {}) =>
+const sessionWith = (app: App, challengeId: string, verificationToken: string) =>
   app.inject({
     method: "POST",
     url: "/v1/recovery/email/signin/session",
@@ -269,7 +269,6 @@ const sessionWith = (app: App, challengeId: string, verificationToken: string, m
         message: '{"login":{"publicKey":"02ee"},"tokenId":"token-1","type":"USAGE_TYPE_LOGIN"}',
         signature: "ab".repeat(64),
       },
-      ...more,
     },
   });
 
@@ -615,36 +614,14 @@ describe("email sign-in", () => {
     const res = await session(app, challengeId);
 
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ session: "session-jwt", organizationId: "new-sub-org", expiresInSeconds: 3600 });
+    expect(res.json()).toEqual({ session: "session-jwt", organizationId: "new-sub-org", expiresInSeconds: 2_592_000 });
     expect(mocks.turnkey.otpLogin).toHaveBeenCalledWith({
       organizationId: "new-sub-org",
       verificationToken: tokenFor(EMAIL),
       publicKey: "02" + "ee".repeat(32),
       clientSignature: expect.objectContaining({ scheme: "CLIENT_SIGNATURE_SCHEME_API_P256" }),
-      expirationSeconds: "3600",
+      expirationSeconds: "2592000",
     });
-  });
-
-  it("/session opens the session for the length the client asks, up to thirty days", async () => {
-    const app = await buildServer();
-    const { challengeId } = (await signin(app)).json();
-    await verify(app, challengeId);
-
-    const res = await sessionWith(app, challengeId, tokenFor(EMAIL), { expirationSeconds: 2_592_000 });
-
-    expect(res.statusCode).toBe(200);
-    expect(res.json().expiresInSeconds).toBe(2_592_000);
-    expect(mocks.turnkey.otpLogin).toHaveBeenCalledWith(expect.objectContaining({ expirationSeconds: "2592000" }));
-  });
-
-  it("/session refuses a length past thirty days or under a minute", async () => {
-    const app = await buildServer();
-    const { challengeId } = (await signin(app)).json();
-    await verify(app, challengeId);
-
-    expect((await sessionWith(app, challengeId, tokenFor(EMAIL), { expirationSeconds: 2_592_001 })).statusCode).toBe(400);
-    expect((await sessionWith(app, challengeId, tokenFor(EMAIL), { expirationSeconds: 59 })).statusCode).toBe(400);
-    expect(mocks.turnkey.otpLogin).not.toHaveBeenCalled();
   });
 
   it("/session refuses a challenge whose code has not verified", async () => {

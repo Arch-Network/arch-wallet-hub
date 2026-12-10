@@ -71,11 +71,12 @@ import { classifyRecoveryChallengeAvailability } from "../recovery/otpObservabil
 import { validateSigninEmail } from "../recovery/emailValidation.js";
 import { classifyTurnkeySigninError, redactEmailsInText, redactErrorForLog, turnkeyErrorText } from "../turnkey/clientError.js";
 import { getTurnkeyClient } from "../turnkey/store.js";
-import { SessionTtlSeconds, sessionTtlSeconds } from "../turnkey/sessionTtl.js";
 import { auditEvent } from "../audit/audit.js";
 
 // Long enough to sign the login message and call /session.
 const VERIFICATION_TOKEN_TTL_SECONDS = "300";
+// How long Turnkey honours the login key a sign-in registers: thirty days, the same as a Google sign-in.
+const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 const SigninBody = Type.Object({
   email: Type.String({ minLength: 1, maxLength: 320 })
@@ -122,8 +123,7 @@ const SessionBody = Type.Object({
     publicKey: Type.String({ minLength: 1 }),
     message: Type.String({ minLength: 1 }),
     signature: Type.String({ minLength: 1 })
-  }),
-  expirationSeconds: SessionTtlSeconds
+  })
 });
 
 const SessionResponse = Type.Object({
@@ -719,7 +719,6 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
           })
         );
 
-      const ttlSeconds = sessionTtlSeconds(body.expirationSeconds);
       let login: { session: string; activityId: string };
       try {
         login = await getTurnkeyClient().otpLogin({
@@ -727,7 +726,7 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
           verificationToken: body.verificationToken,
           publicKey: body.publicKey,
           clientSignature: body.clientSignature,
-          expirationSeconds: String(ttlSeconds)
+          expirationSeconds: String(SESSION_TTL_SECONDS)
         });
       } catch (err: any) {
         request.log.warn(
@@ -742,7 +741,7 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
       return {
         session: login.session,
         organizationId: wallet.organizationId,
-        expiresInSeconds: ttlSeconds
+        expiresInSeconds: SESSION_TTL_SECONDS
       };
     }
   );

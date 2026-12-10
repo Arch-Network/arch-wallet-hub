@@ -147,29 +147,11 @@ describe("POST /v1/auth/oauth", () => {
     expect(mocks.insertTurnkeyResource.mock.calls[0]![1]).toMatchObject({ authMethod: "oauth", keyVerified: true, organizationId: SUB_ORG });
     const kinds = mocks.insertIdentity.mock.calls.map((c) => (c[1] as any).kind).sort();
     expect(kinds).toEqual(["email", "google"]);
-    expect(mocks.turnkey.oauthLogin).toHaveBeenCalledWith(expect.objectContaining({ organizationId: SUB_ORG, publicKey: SESSION_KEY, expirationSeconds: "3600" }));
+    expect(mocks.turnkey.oauthLogin).toHaveBeenCalledWith(expect.objectContaining({ organizationId: SUB_ORG, publicKey: SESSION_KEY, expirationSeconds: "2592000" }));
 
     const payload = verifyIdToken(json.idToken, jwksDocument(signer), ISSUER);
     expect(payload).toMatchObject({ sub: "usr_new", email: "jonah@arch.network", email_verified: true, wallets: [WALLET_KEY], amr: ["google"] });
     await app.close();
-  });
-
-  it("opens the session for the length the client asks, up to thirty days", async () => {
-    const app = await buildServer();
-
-    const res = await app.inject({ method: "POST", url: "/v1/auth/oauth", payload: body({ expirationSeconds: 2_592_000 }), headers: { "x-network": "testnet" } });
-
-    expect(res.statusCode).toBe(200);
-    expect(mocks.turnkey.oauthLogin).toHaveBeenCalledWith(expect.objectContaining({ expirationSeconds: "2592000" }));
-  });
-
-  it("refuses a session length past thirty days before reading the token", async () => {
-    const app = await buildServer();
-
-    const res = await app.inject({ method: "POST", url: "/v1/auth/oauth", payload: body({ expirationSeconds: 2_592_001 }) });
-
-    expect(res.statusCode).toBe(400);
-    expect(mocks.turnkey.oauthLogin).not.toHaveBeenCalled();
   });
 
   it("signs up with Apple the same way, keyed on the apple identity, and 503s Apple where only Google is configured", async () => {

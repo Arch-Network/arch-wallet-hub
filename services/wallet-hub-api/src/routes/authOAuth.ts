@@ -63,8 +63,9 @@ import { APPLE_PROVIDER, GOOGLE_PROVIDER, OidcError, verifyOidcToken, type OidcC
 import { jwksDocument, mintIdentityToken } from "../auth/idToken.js";
 import { auditEvent } from "../audit/audit.js";
 import { setDefaultRateLimitGroup } from "../plugins/rateLimit.js";
-import { SessionTtlSeconds, sessionTtlSeconds } from "../turnkey/sessionTtl.js";
 
+/** How long Turnkey honours the login key a sign-in registers: thirty days, the same as an email sign-in. */
+const SESSION_KEY_TTL_SECONDS = String(30 * 24 * 60 * 60);
 const COMPRESSED_P256 = /^0[23][0-9a-f]{64}$/i;
 
 const OAuthBody = Type.Object({
@@ -72,8 +73,6 @@ const OAuthBody = Type.Object({
   oidcToken: Type.String({ minLength: 16 }),
   /** Compressed P-256 hex (66 chars): the browser's Turnkey session key. */
   publicKey: Type.String({ minLength: 66, maxLength: 66 }),
-  /** How long the session key signs; an hour when absent. */
-  expirationSeconds: SessionTtlSeconds,
   walletName: Type.Optional(Type.String({ minLength: 1 })),
   addressFormat: Type.Optional(Type.String({ minLength: 1 })),
   derivationPath: Type.Optional(Type.String({ minLength: 1 })),
@@ -385,7 +384,7 @@ export const registerAuthOAuthRoutes: FastifyPluginAsync = async (server) => {
           organizationId: resource.organization_id,
           oidcToken: body.oidcToken,
           publicKey,
-          expirationSeconds: String(sessionTtlSeconds(body.expirationSeconds)),
+          expirationSeconds: SESSION_KEY_TTL_SECONDS,
         });
         activityId = login.activityId;
       } catch (err: any) {
