@@ -73,8 +73,13 @@ export type RecoveryEmailV2Options = {
   otpEmail: () => Record<string, unknown> | undefined;
 };
 
+// recovery_challenges.id is a Postgres uuid. Review login stays on the
+// legacy routes, so a non-UUID (including chal_review_*) 400s here
+// instead of a 22P02 500.
+const ChallengeId = Type.String({ format: "uuid" });
+
 const StartBody = Type.Object({
-  challengeId: Type.String({ minLength: 1 }),
+  challengeId: ChallengeId,
   candidateToken: Type.String({ minLength: 1 }),
   email: Type.String({ format: "email" })
 });
@@ -86,7 +91,7 @@ const StartResponse = Type.Object({
 });
 
 const VerifyBody = Type.Object({
-  challengeId: Type.String({ minLength: 1 }),
+  challengeId: ChallengeId,
   candidateToken: Type.String({ minLength: 1 }),
   encryptedOtpBundle: Type.String({ minLength: 1 }),
   externalUserId: Type.Optional(Type.String({ minLength: 1 }))
@@ -116,7 +121,7 @@ const ClientSignature = Type.Object({
 });
 
 const SessionBody = Type.Object({
-  challengeId: Type.String({ minLength: 1 }),
+  challengeId: ChallengeId,
   candidateToken: Type.String({ minLength: 1 }),
   verificationToken: Type.String({ minLength: 1 }),
   publicKey: Type.String({ minLength: 1 }),

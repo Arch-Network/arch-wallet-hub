@@ -47,9 +47,9 @@ const EnvSchema = z.object({
 
   // Comma-separated rate-limit groups (see RateLimitGroup in
   // plugins/rateLimit.ts) that return 429 even when RATE_LIMIT_ENABLED is
-  // "log". Lets production enforce the brute-force-sensitive groups
-  // (auth, recovery) while the volume groups stay log-only. Ignored when
-  // the limiter is "false"; redundant when it is "true".
+  // "log". Production (infra/cdk) sets auth,recovery,global. Indexer,
+  // send, and report stay log-only. Ignored when the limiter is "false";
+  // redundant when it is "true" (every group is enforced).
   RATE_LIMIT_ENFORCE_GROUPS: z
     .string()
     .default("")

@@ -31,7 +31,9 @@ const CreateChallengeResponse = Type.Object({
 
 const VerifyChallengeBody = Type.Object({
   externalUserId: Type.String({ minLength: 1 }),
-  challengeId: Type.String({ minLength: 1 }),
+  // wallet_link_challenges.id is a Postgres uuid. A non-UUID must 400
+  // here instead of reaching the DB as a 22P02 500.
+  challengeId: Type.String({ format: "uuid" }),
   signature: Type.String({ minLength: 1 }),
   schemeHint: Type.Optional(
     Type.Union([Type.Literal("bip322"), Type.Literal("wallet_specific")])

@@ -14,7 +14,7 @@ import {
  */
 
 const EMAIL = "user@example.com";
-const CHALLENGE_ID = "challenge-1";
+const CHALLENGE_ID = "11111111-1111-4111-8111-111111111111";
 const TOKEN = "candidate-token-1";
 
 const mocks = vi.hoisted(() => {

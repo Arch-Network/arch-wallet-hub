@@ -76,7 +76,7 @@ triage (Critical / High / Medium / Low / Info).
 - **H2** No row lock on signing-request status — DONE (atomic conditional `markSigningRequestSubmitted`)
 - **H3** `/turnkey/indexeddb-keys` parent-org scope — DONE (sub-org scoping via stored row)
 - **H4** Recovery `/init` returns unmasked `defaultAddress` — DONE
-- **H5** No global rate-limit plugin — PARTIAL: the plugin is registered, but production runs `RATE_LIMIT_ENABLED=log`, so nothing returned 429. `RATE_LIMIT_ENFORCE_GROUPS=auth,recovery` now enforces the brute-force-sensitive groups in log mode; the volume groups stay log-only until the would-be-429 logs are reviewed.
+- **H5** No global rate-limit plugin — PARTIAL: the plugin is registered. Production runs `RATE_LIMIT_ENABLED=log` with `RATE_LIMIT_ENFORCE_GROUPS=auth,recovery,global`, so auth, recovery, and the 300/min global bucket return 429. Indexer, send, and report stay log-only.
 
 ### Medium
 

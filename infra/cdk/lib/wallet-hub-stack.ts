@@ -217,11 +217,20 @@ export class WalletHubStack extends cdk.Stack {
         // Log mode, matching live revision 19: would-be 429s are logged and
         // allowed through. Enforce ("true") only as a deliberate change.
         RATE_LIMIT_ENABLED: "log",
-        // Except the brute-force-sensitive groups: session challenge/mint
-        // (auth, 20/min per route + IP) and email recovery (recovery,
-        // 10/min per route + IP) return 429 even in log mode. Without this
-        // the per-IP limits on OTP guessing are never applied in prod.
-        RATE_LIMIT_ENFORCE_GROUPS: "auth,recovery",
+        // Groups that return 429 even in log mode:
+        //   auth     — 20/min per route + IP (session challenge/mint)
+        //   recovery — 10/min per route + IP (email OTP)
+        //   global   — 300/min per app key + IP
+        // Indexer (600/min per install), send (120/min per install), and
+        // report stay log-only. Those are the high-volume read and
+        // broadcast paths. A normal Chrome extension, mobile wallet, or
+        // arch-prime client does not approach 300 global requests in a
+        // minute: dashboard and balance reads are the indexer group,
+        // broadcasts and signing submit are the send group, and arch-prime
+        // email recovery is the recovery group. The global routes left
+        // (wallet metadata, BTC build, signing-request GET) are
+        // user-driven; confirmation polling is one GET every 3s.
+        RATE_LIMIT_ENFORCE_GROUPS: "auth,recovery,global",
         // SECURITY: never default to `*`. Refuse to deploy without an
         // explicit allow-list. The `@fastify/cors` plugin also
         // enforces this server-side.
