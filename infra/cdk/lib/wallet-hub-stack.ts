@@ -7,6 +7,7 @@ import * as rds from "aws-cdk-lib/aws-rds";
 import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import * as logs from "aws-cdk-lib/aws-logs";
 import { Construct } from "constructs";
+import { attachWalletHubWaf } from "./waf";
 
 export interface WalletHubStackProps extends cdk.StackProps {
   /** Allowed CORS origins (comma-separated). Required in prod. */
@@ -460,6 +461,11 @@ export class WalletHubStack extends cdk.Stack {
     listener.addTargetGroups("DefaultRoute", {
       targetGroups: [frontendTargetGroup],
     });
+
+    // Regional WAF in front of this ALB. The association is its own
+    // resource and does not change the load balancer or either listener.
+    // The hand-created 443 listener stays outside this stack.
+    attachWalletHubWaf(this, alb);
 
     // ─── Outputs ───────────────────────────────────────────
     new cdk.CfnOutput(this, "AlbDns", {
