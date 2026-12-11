@@ -270,6 +270,23 @@ describe("log-only mode", () => {
     await app.close();
   }, 30_000);
 
+  it("enforces global when it is listed, and leaves the volume groups log-only", async () => {
+    const logs: any[] = [];
+    const app = await buildServer("log", logs, ["auth", "recovery", "global"]);
+
+    const plain = await hitN(app, RATE_LIMITS.global.max + 1, "GET", "/v1/plain");
+    expect(plain.slice(0, RATE_LIMITS.global.max)).not.toContain(429);
+    expect(plain[RATE_LIMITS.global.max]).toBe(429);
+
+    // Indexer stays log-only in the production group list: over its limit
+    // the request is allowed and the would-be 429 is logged.
+    const indexer = await hitN(app, RATE_LIMITS.indexer.max + 1, "GET", "/v1/indexer/btc/tip", { install: INSTALL_A });
+    expect(indexer).not.toContain(429);
+    const warnings = logs.filter((l) => l.rateLimit);
+    expect(warnings.map((w) => w.rateLimit.rule)).toEqual(["indexer"]);
+    await app.close();
+  }, 60_000);
+
   it("logs the per-IP ceiling with its count, and skips it for requests the install limit already caught", async () => {
     const ceiling = RATE_LIMITS.indexer.ipCeiling!;
     const installMax = RATE_LIMITS.indexer.max;

@@ -7,7 +7,9 @@ import { getTurnkeyClient } from "../turnkey/store.js";
 
 const RegisterIndexedDbKeyBody = Type.Object({
   externalUserId: Type.String({ minLength: 1 }),
-  resourceId: Type.String({ minLength: 1 }),
+  // turnkey_resources.id is a Postgres uuid. A non-UUID must 400 here
+  // instead of reaching the DB as a 22P02 500.
+  resourceId: Type.String({ format: "uuid" }),
   publicKey: Type.String({ minLength: 1 }), // compressed P-256 public key hex
   apiKeyName: Type.Optional(Type.String({ minLength: 1 })),
   expirationSeconds: Type.Optional(Type.String({ minLength: 1 }))

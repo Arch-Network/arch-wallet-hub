@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import Fastify from "fastify";
 import sensible from "@fastify/sensible";
 import { Type } from "@sinclair/typebox";
-import { hubErrorHandler, SERVER_ERROR_MESSAGE } from "../errorHandler.js";
+import { hubErrorHandler, INVALID_INPUT_MESSAGE, SERVER_ERROR_MESSAGE } from "../errorHandler.js";
 import { genRequestId, registerObservability } from "../observability.js";
 import { RATE_LIMITS, registerRateLimit } from "../rateLimit.js";
 
@@ -28,6 +28,10 @@ async function build(opts: { withHandler: boolean }) {
   await app.register(async (routes) => {
     routes.get("/pg", async () => {
       throw Object.assign(new Error('invalid input syntax for type uuid: "not-a-uuid"'), { code: "22P02" });
+    });
+    routes.get("/pg-wrapped", async () => {
+      const pg = Object.assign(new Error('invalid input syntax for type uuid: "chal_empty_x"'), { code: "22P02" });
+      throw Object.assign(new Error("query failed"), { cause: pg });
     });
     routes.get("/turnkey", async () => {
       throw new Error("Turnkey error 3: no user found for alice@example.com");
@@ -67,15 +71,30 @@ describe("hubErrorHandler", () => {
     await app.close();
   });
 
-  it("does not leak a Postgres error", async () => {
-    const { app } = await build({ withHandler: true });
-    const res = await app.inject({ method: "GET", url: "/pg" });
-    expect(res.statusCode).toBe(500);
-    expect(res.body).not.toContain("22P02");
-    expect(res.body).not.toContain("invalid input syntax");
-    expect(res.json().requestId).toBe(res.headers["x-request-id"]);
-    await app.close();
-  });
+  it.each(["/pg", "/pg-wrapped"])(
+    "maps a Postgres 22P02 on %s to 400 without leaking the database error",
+    async (url) => {
+      const { app, logged } = await build({ withHandler: true });
+      const res = await app.inject({ method: "GET", url, headers: { "x-request-id": "req-pg" } });
+      expect(res.statusCode).toBe(400);
+      expect(res.headers["x-request-id"]).toBe("req-pg");
+      expect(res.json()).toEqual({
+        statusCode: 400,
+        error: "Bad Request",
+        message: INVALID_INPUT_MESSAGE,
+        requestId: "req-pg",
+      });
+      expect(res.body).not.toContain("22P02");
+      expect(res.body).not.toContain("invalid input syntax");
+      expect(res.body).not.toContain("not-a-uuid");
+      expect(res.body).not.toContain("chal_empty_");
+
+      const line = logged.find((l) => l.reqId === "req-pg" && l.msg === "rejected invalid database input");
+      expect(line?.level).toBe(40);
+      expect(JSON.stringify(line?.err)).toContain("invalid input syntax");
+      await app.close();
+    },
+  );
 
   it("keeps a 5xx httpError's status but not its message", async () => {
     const { app } = await build({ withHandler: true });

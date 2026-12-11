@@ -258,8 +258,16 @@ const InitResponse = Type.Object({
   expiresAt: Type.String()
 });
 
+// recovery_challenges.id is a Postgres uuid. App-store review login uses a
+// synthetic chal_review_<hex> id that is handled before any query
+// (reviewLogin.ts). Anything else 400s here instead of a 22P02 500.
+const RecoveryChallengeId = Type.Union([
+  Type.String({ format: "uuid" }),
+  Type.String({ pattern: "^chal_review_[0-9a-f]{32}$" })
+]);
+
 const StartBody = Type.Object({
-  challengeId: Type.String({ minLength: 1 }),
+  challengeId: RecoveryChallengeId,
   candidateToken: Type.String({ minLength: 1 }),
   email: Type.String({ format: "email" })
 });
@@ -270,7 +278,7 @@ const StartResponse = Type.Object({
 });
 
 const VerifyBody = Type.Object({
-  challengeId: Type.String({ minLength: 1 }),
+  challengeId: RecoveryChallengeId,
   candidateToken: Type.String({ minLength: 1 }),
   code: Type.String({ minLength: 4 }),
   ephemeralPublicKey: Type.String({ minLength: 1 }),
