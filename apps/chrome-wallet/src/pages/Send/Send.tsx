@@ -64,6 +64,7 @@ import {
 } from "../../state/send-form-session";
 import { isExternalAccount, isWatchAccount, type NetworkId, type WalletAccount } from "../../state/types";
 import { getExternalWalletAdapter } from "../../wallets/external-wallets";
+import { extractSchnorrHexFromWalletSignature } from "../../utils/bip322-witness";
 import { isUserRejection } from "../../wallets/bridge/errors";
 import { signerInfo } from "../../wallets/capabilities";
 import { reopenForExternalSigning } from "../../utils/runtime-context";
@@ -660,17 +661,20 @@ export default function Send({ networkStatus }: SendProps) {
   );
 
   const signWithExternalWallet = useCallback(
-    async (signingRequestId: string, psbtBase64: string): Promise<HubSubmitOutcome> => {
+    async (signingRequestId: string, bip322Message: string): Promise<HubSubmitOutcome> => {
       if (!isExternalAccount(activeAccount)) {
         throw new Error("Active account is not an external wallet");
       }
       const adapter = getExternalWalletAdapter(activeAccount.externalProvider);
       setSignStatus(`Waiting for ${adapter.label} to sign…`);
-      const signature64Hex = await adapter.signPsbt({
+      // Xverse rejects BIP-322 to_sign PSBTs over signPsbt, so sign the
+      // locally-verified message with BIP-322 signMessage instead.
+      const { signature } = await adapter.signMessage({
         address: activeAccount.btcAddress,
-        psbtBase64,
+        message: bip322Message,
         network: state.network,
       });
+      const signature64Hex = extractSchnorrHexFromWalletSignature(signature);
       setSignStatus("Submitting to Wallet Hub…");
       const client = await getClient();
       const externalUserId = await getExternalUserId();
@@ -1001,9 +1005,9 @@ export default function Send({ networkStatus }: SendProps) {
         });
 
         if (isExternalAccount(activeAccount)) {
-          const psbtBase64 = verified.psbtBase64;
-          if (!psbtBase64) throw new Error("No PSBT available for external wallet signing");
-          return await signWithExternalWallet(sr.signingRequestId, psbtBase64);
+          const bip322Message = verified.bip322Message;
+          if (!bip322Message) throw new Error("No BIP-322 message available for external wallet signing");
+          return await signWithExternalWallet(sr.signingRequestId, bip322Message);
         }
 
         // Unified local-sign path for both passkey and email wallets.
