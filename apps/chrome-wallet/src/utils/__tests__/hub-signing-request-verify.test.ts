@@ -231,11 +231,12 @@ const TOKEN: HubSigningIntent = { type: "arch.token_transfer", mintAddress: MINT
 const MESSAGE: HubSigningIntent = { type: "arch.sign_message", messageHex: "48656c6c6f2c20417263682021" };
 
 describe("verifyHubSigningRequest: honest Hub", () => {
-  it("accepts an arch.transfer and returns the Hub's payloadHex and PSBT", () => {
+  it("accepts an arch.transfer and returns the Hub's payloadHex, PSBT, and bip322Message", () => {
     const hub = hubTransaction(TRANSFER);
     expect(verify(TRANSFER, hub)).toEqual({
       payloadHex: hub.payloadToSign.payloadHex,
       psbtBase64: hub.payloadToSign.psbtBase64,
+      bip322Message: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
   });
 
@@ -257,7 +258,17 @@ describe("verifyHubSigningRequest: honest Hub", () => {
 
   it("accepts arch.sign_message (BIP-322 over the raw message bytes)", () => {
     const hub = hubSignMessage(MESSAGE.messageHex);
-    expect(verify(MESSAGE, hub).payloadHex).toBe(hub.payloadToSign.payloadHex);
+    const verified = verify(MESSAGE, hub);
+    expect(verified.payloadHex).toBe(hub.payloadToSign.payloadHex);
+    expect(verified.bip322Message).toBe("Hello, Arch !");
+  });
+
+  it("returns bip322Message: null for non-UTF-8 arch.sign_message bytes", () => {
+    const nonUtf8Hex = "fffe80";
+    const hub = hubSignMessage(nonUtf8Hex);
+    const verified = verify({ type: "arch.sign_message", messageHex: nonUtf8Hex }, hub);
+    expect(verified.payloadHex).toBe(hub.payloadToSign.payloadHex);
+    expect(verified.bip322Message).toBeNull();
   });
 
   it("matches the signer by script, not by address encoding", () => {
@@ -393,6 +404,7 @@ describe("Send page: hub signing requests built from the form are verified befor
       expect(verify(intent, hub)).toEqual({
         payloadHex: hub.payloadToSign.payloadHex,
         psbtBase64: hub.payloadToSign.psbtBase64,
+        bip322Message: expect.stringMatching(/^[0-9a-f]{64}$/),
       });
     }
   });

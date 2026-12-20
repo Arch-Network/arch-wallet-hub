@@ -42,6 +42,13 @@ export interface VerifiedHubSigningRequest {
   payloadHex: string;
   /** The Hub's to_sign PSBT, checked to sign exactly `payloadHex`'s message; null when absent. */
   psbtBase64: string | null;
+  /**
+   * UTF-8 form of the locally-verified BIP-322 message for external wallets
+   * (`signMessage` with BIP-322). Always present for `arch.transfer` and
+   * `arch.token_transfer` (64-char lowercase hex hash); null only when
+   * `arch.sign_message` carries non-UTF-8 raw bytes.
+   */
+  bip322Message: string | null;
 }
 
 type Obj = Record<string, unknown>;
@@ -333,5 +340,11 @@ export function verifyHubSigningRequest(opts: {
   }
   const psbtBase64 = typeof payload.psbtBase64 === "string" ? payload.psbtBase64 : null;
   if (psbtBase64 !== null) verifyToSignPsbt(psbtBase64, signerScript, payloadHex);
-  return { payloadHex, psbtBase64 };
+  let bip322Message: string | null = null;
+  try {
+    bip322Message = new TextDecoder("utf-8", { fatal: true }).decode(message);
+  } catch {
+    bip322Message = null;
+  }
+  return { payloadHex, psbtBase64, bip322Message };
 }

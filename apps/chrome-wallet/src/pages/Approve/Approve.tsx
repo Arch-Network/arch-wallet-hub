@@ -64,6 +64,7 @@ import { isExternalAccount, isWatchAccount, type NetworkId, type WalletAccount }
 import { getExternalWalletAdapter } from "../../wallets/external-wallets";
 import { signerInfo, supports } from "../../wallets/capabilities";
 import { signArchMessageHashWithExternalWallet } from "../../utils/external-arch-message-hash";
+import { extractSchnorrHexFromWalletSignature } from "../../utils/bip322-witness";
 import { buildSessionSigner } from "../../utils/hub-session";
 import { reconcileHubResourceId } from "../../utils/hub-resource";
 import { mintHubSessionWithRecovery } from "../../session/hub-session-recovery";
@@ -173,14 +174,17 @@ async function signAndSubmitRequest(
   // *active* account's cached token (clobbering the selected account's)
   // between create and submit.
   if (isExternalAccount(activeAccount)) {
-    const psbtBase64 = verified.psbtBase64;
-    if (!psbtBase64) throw new Error("No PSBT available for external wallet signing");
+    const bip322Message = verified.bip322Message;
+    if (!bip322Message) throw new Error("No BIP-322 message available for external wallet signing");
     const adapter = getExternalWalletAdapter(activeAccount.externalProvider);
-    const signature64Hex = await adapter.signPsbt({
+    // Xverse rejects BIP-322 to_sign PSBTs over signPsbt; sign the
+    // locally-verified message with BIP-322 signMessage instead.
+    const { signature } = await adapter.signMessage({
       address: activeAccount.btcAddress,
-      psbtBase64,
+      message: bip322Message,
       network,
     });
+    const signature64Hex = extractSchnorrHexFromWalletSignature(signature);
     return await submitSigningRequestSafely(client, signingRequestId, {
       externalUserId,
       signature64Hex,
