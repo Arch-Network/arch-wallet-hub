@@ -1051,6 +1051,8 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           curveType: walletAuthConnection.curveType,
           walletChain: walletAuthConnection.chain,
           walletAddress: walletAuthConnection.address,
+          connectMessage: walletAuthConnection.connectMessage,
+          signature: walletAuthConnection.signatureHex,
         },
       });
       if (!isCurrentAttempt(attempt)) return;

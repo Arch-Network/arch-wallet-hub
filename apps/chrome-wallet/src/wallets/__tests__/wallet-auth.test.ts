@@ -19,6 +19,11 @@ afterEach(() => {
   delete (globalThis as any).chrome;
 });
 
+const ETH_CONNECT_TEST_MESSAGE =
+  "Sign in to Arch Wallet\n\nAuthorize this Ethereum wallet to authenticate your Arch Wallet sub-organization.";
+const SOL_CONNECT_TEST_MESSAGE =
+  "Sign in to Arch Wallet\n\nAuthorize this Solana wallet to authenticate your Arch Wallet sub-organization.";
+
 describe("wallet-auth", () => {
   it("recovers the exact compressed secp256k1 public key from an EIP-191 personal_sign signature", () => {
     const privKey = secp256k1.utils.randomPrivateKey();
@@ -61,7 +66,10 @@ describe("wallet-auth", () => {
       publicKeyHex: expectedPubKey,
       curveType: "API_KEY_CURVE_SECP256K1",
       providerName: "MetaMask",
+      connectMessage: ETH_CONNECT_TEST_MESSAGE,
+      signatureHex: expect.stringMatching(/^[0-9a-f]{130}$/),
     });
+    expect(recoverEthereumCompressedPublicKey(conn.connectMessage, conn.signatureHex)).toBe(expectedPubKey);
   });
 
   it("connects a Phantom Solana wallet and returns ed25519 connection metadata", async () => {
@@ -75,7 +83,7 @@ describe("wallet-auth", () => {
             toBytes: () => pubBytes,
           },
         }),
-        signMessage: vi.fn(),
+        signMessage: vi.fn().mockResolvedValue({ signature: new Uint8Array(64).fill(0x5c) }),
       },
     };
 
@@ -86,6 +94,8 @@ describe("wallet-auth", () => {
       publicKeyHex: "ab".repeat(32),
       curveType: "API_KEY_CURVE_ED25519",
       providerName: "Phantom",
+      connectMessage: SOL_CONNECT_TEST_MESSAGE,
+      signatureHex: "5c".repeat(64),
     });
   });
 
@@ -147,6 +157,8 @@ describe("wallet-auth", () => {
       publicKeyHex: expectedPubKey,
       curveType: "API_KEY_CURVE_SECP256K1",
       providerName: "MetaMask",
+      connectMessage: ETH_CONNECT_TEST_MESSAGE,
+      signatureHex: expect.stringMatching(/^[0-9a-f]{130}$/),
     });
 
     const sig = await signWalletAuthPayload("ethereum", conn.address, '{"type":"ACTIVITY_TYPE_STAMP_LOGIN"}');
@@ -176,6 +188,7 @@ describe("wallet-auth", () => {
               chain: "solana",
               address: "So11111111111111111111111111111111111111112",
               publicKeyHex: "cd".repeat(32),
+              signatureHex: "1f".repeat(64),
               providerName: "Phantom",
             },
           };
@@ -198,6 +211,8 @@ describe("wallet-auth", () => {
       publicKeyHex: "cd".repeat(32),
       curveType: "API_KEY_CURVE_ED25519",
       providerName: "Phantom",
+      connectMessage: SOL_CONNECT_TEST_MESSAGE,
+      signatureHex: "1f".repeat(64),
     });
 
     const sig = await signWalletAuthPayload("solana", conn.address, '{"type":"ACTIVITY_TYPE_STAMP_LOGIN"}');
@@ -254,7 +269,7 @@ describe("wallet-auth", () => {
     const solConn = await handleBridgeRequest({
       provider: "solana",
       method: "walletAuthConnect",
-      args: {},
+      args: { message: "Sign in" },
     });
     expect(solConn).toEqual({
       success: true,
@@ -262,6 +277,7 @@ describe("wallet-auth", () => {
         chain: "solana",
         address: "So11111111111111111111111111111111111111112",
         publicKeyHex: "22".repeat(32),
+        signatureHex: "33".repeat(64),
         providerName: "Phantom",
       },
     });

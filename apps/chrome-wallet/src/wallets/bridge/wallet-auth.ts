@@ -306,10 +306,19 @@ export async function walletAuthConnect(
   if (!pk || typeof pk.toBytes !== "function" || typeof pk.toBase58 !== "function") {
     throw new BridgeError("PROVIDER_ERROR", "Solana wallet did not return a public key.");
   }
+  if (!message) {
+    throw new BridgeError("PROVIDER_ERROR", "Missing Solana connect message.");
+  }
+  const signed = await provider.signMessage(new TextEncoder().encode(message), "utf8");
+  const sigBytes = signed instanceof Uint8Array ? signed : signed?.signature;
+  if (!(sigBytes instanceof Uint8Array)) {
+    throw new BridgeError("PROVIDER_ERROR", `${name} did not return a signature.`);
+  }
   return {
     chain: "solana",
     address: pk.toBase58(),
     publicKeyHex: bytesToHex(pk.toBytes()),
+    signatureHex: bytesToHex(sigBytes),
     providerName: name,
   };
 }

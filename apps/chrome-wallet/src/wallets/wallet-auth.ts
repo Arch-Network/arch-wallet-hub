@@ -28,6 +28,10 @@ export interface WalletAuthConnection {
   publicKeyHex: string;
   curveType: WalletAuthCurveType;
   providerName: string;
+  /** The exact connect message the wallet signed; the Hub verifies the pair before creating a sub-org. */
+  connectMessage: string;
+  /** EIP-191 personal_sign r||s||v hex (ETH) or 64-byte ed25519 hex (SOL) over connectMessage. */
+  signatureHex: string;
 }
 
 export interface Eip1193Provider {
@@ -52,6 +56,9 @@ export interface SolanaWalletProvider {
 
 const ETH_CONNECT_MESSAGE =
   "Sign in to Arch Wallet\n\nAuthorize this Ethereum wallet to authenticate your Arch Wallet sub-organization.";
+
+const SOL_CONNECT_MESSAGE =
+  "Sign in to Arch Wallet\n\nAuthorize this Solana wallet to authenticate your Arch Wallet sub-organization.";
 
 function rankWindowEthereumProvider(provider: Eip1193Provider): number {
   if (provider.isMetaMask && !provider.isPhantom && !provider.isRabby && !provider.isBraveWallet) {
@@ -229,6 +236,8 @@ export async function connectEthereumWallet(): Promise<WalletAuthConnection> {
         publicKeyHex,
         curveType: "API_KEY_CURVE_SECP256K1",
         providerName: res.providerName,
+        connectMessage: ETH_CONNECT_MESSAGE,
+        signatureHex: res.signatureHex.replace(/^0x/i, ""),
       };
     }
     throw new Error(
@@ -274,6 +283,8 @@ export async function connectEthereumWallet(): Promise<WalletAuthConnection> {
     publicKeyHex,
     curveType: "API_KEY_CURVE_SECP256K1",
     providerName: detected.name,
+    connectMessage: ETH_CONNECT_MESSAGE,
+    signatureHex: signature.replace(/^0x/i, ""),
   };
 }
 
@@ -288,10 +299,13 @@ export async function connectSolanaWallet(): Promise<WalletAuthConnection> {
       const res = await requestWalletAuthViaBridge<BridgeWalletAuthConnectResult>({
         provider: "solana",
         method: "walletAuthConnect",
-        args: {},
+        args: { message: SOL_CONNECT_MESSAGE },
       });
       if (!res.publicKeyHex) {
         throw new Error("Solana wallet did not return a public key.");
+      }
+      if (!res.signatureHex) {
+        throw new Error("Solana wallet did not return a signature.");
       }
       return {
         chain: "solana",
@@ -299,6 +313,8 @@ export async function connectSolanaWallet(): Promise<WalletAuthConnection> {
         publicKeyHex: res.publicKeyHex,
         curveType: "API_KEY_CURVE_ED25519",
         providerName: res.providerName,
+        connectMessage: SOL_CONNECT_MESSAGE,
+        signatureHex: res.signatureHex,
       };
     }
     throw new Error(
@@ -313,12 +329,23 @@ export async function connectSolanaWallet(): Promise<WalletAuthConnection> {
   const publicKeyHex = bytesToHex(pk.toBytes());
   const address = pk.toBase58();
 
+  const signed = await detected.provider.signMessage(
+    new TextEncoder().encode(SOL_CONNECT_MESSAGE),
+    "utf8",
+  );
+  const sigBytes = signed instanceof Uint8Array ? signed : signed.signature;
+  if (!(sigBytes instanceof Uint8Array)) {
+    throw new Error("Solana wallet did not return a signature.");
+  }
+
   return {
     chain: "solana",
     address,
     publicKeyHex,
     curveType: "API_KEY_CURVE_ED25519",
     providerName: detected.name,
+    connectMessage: SOL_CONNECT_MESSAGE,
+    signatureHex: bytesToHex(sigBytes),
   };
 }
 

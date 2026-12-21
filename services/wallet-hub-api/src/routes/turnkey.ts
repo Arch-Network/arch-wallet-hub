@@ -21,6 +21,7 @@ import {
 } from "../idempotency/idempotency.js";
 import { auditEvent } from "../audit/audit.js";
 import { findTurnkeyWalletAccount } from "../turnkey/walletAccountVerification.js";
+import { verifyWalletAuthProof } from "../turnkey/walletAuthProof.js";
 import { isTurnkeyInvalidRequest } from "../turnkey/clientError.js";
 
 const CreateWalletBody = Type.Object({
@@ -80,6 +81,13 @@ const CreateWalletAuthWalletBody = Type.Object({
     Type.Literal("solana"),
   ]),
   walletAddress: Type.String({ minLength: 1 }),
+  // Possession proof: the connect message the wallet signed and its
+  // signature. Optional in the schema only so pre-0.10.4 clients can still
+  // resolve an existing wallet; creating one always requires them.
+  connectMessage: Type.Optional(Type.String({ minLength: 1, maxLength: 512 })),
+  signature: Type.Optional(
+    Type.String({ pattern: "^(0x)?[0-9a-fA-F]{128,130}$" }),
+  ),
 });
 
 const ImportPasskeyWalletBody = Type.Object({
@@ -815,6 +823,32 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
           defaultPublicKeyHex: (resource as any).default_public_key_hex ?? null,
           activityId: "",
         };
+      }
+
+      // Creating roots the sub-org on body.publicKey forever: require proof
+      // the caller holds that key and that it controls walletAddress, or an
+      // attacker could bind a victim's address to their own key first and
+      // lock the victim out. The resolve path above stays proof-free on
+      // purpose: it returns non-secret ids and only the real key can stamp
+      // a Turnkey login.
+      if (!body.connectMessage || !body.signature) {
+        return reply.unauthorized(
+          "connectMessage and signature are required to create a wallet-authenticated sub-organization",
+        );
+      }
+      const proofError = verifyWalletAuthProof({
+        walletChain: body.walletChain,
+        publicKey: normalizedPublicKey,
+        walletAddress: String(body.walletAddress),
+        connectMessage: body.connectMessage,
+        signature: body.signature,
+      });
+      if (proofError !== null) {
+        request.log.warn(
+          { route, walletChain: body.walletChain, proofError },
+          "wallet-auth possession proof rejected",
+        );
+        return reply.unauthorized(`wallet signature rejected: ${proofError}`);
       }
 
       // If this externalUserId already owns other (non-wallet) credentials,
