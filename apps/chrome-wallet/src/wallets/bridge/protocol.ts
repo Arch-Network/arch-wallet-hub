@@ -53,7 +53,7 @@ export interface BridgeWalletAuthConnectResult {
   address: string;
   /** 32-byte ed25519 hex for Solana. */
   publicKeyHex?: string;
-  /** EIP-191 personal_sign signature hex for Ethereum. */
+  /** EIP-191 personal_sign hex for Ethereum, or ed25519 hex for Solana, over the connect message. */
   signatureHex?: string;
   providerName: string;
 }

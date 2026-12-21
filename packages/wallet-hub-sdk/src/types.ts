@@ -158,6 +158,10 @@ export type CreateTurnkeyWalletAuthWalletRequest = {
   curveType: WalletAuthCurveType;
   walletChain: WalletAuthChain;
   walletAddress: string;
+  /** The exact connect message the wallet signed; the Hub verifies it against its allowlist. Required to create. */
+  connectMessage?: string;
+  /** EIP-191 personal_sign r||s||v hex (ETH) or 64-byte ed25519 hex (SOL) over connectMessage. Required to create. */
+  signature?: string;
 };
 
 export type TurnkeyConfigResponse = {
