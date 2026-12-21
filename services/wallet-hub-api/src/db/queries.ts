@@ -205,6 +205,30 @@ export async function listTurnkeyResourcesForUserForApp(
   return res.rows;
 }
 
+/**
+ * The wallet-auth sub-org bound to this external address within `appId`
+ * (unique, migration 023). Used to return the winning row after a
+ * concurrent create hits the unique index.
+ */
+export async function findWalletAuthResourceByAddress(
+  client: PoolClient,
+  params: { appId: string; walletChain: "ethereum" | "solana"; walletAddress: string }
+): Promise<TurnkeyResourceRow | null> {
+  const res = await client.query<TurnkeyResourceRow>(
+    `
+      SELECT * FROM turnkey_resources
+      WHERE app_id = $1
+        AND auth_method = 'wallet'
+        AND wallet_chain = $2
+        AND lower(wallet_address) = lower($3)
+      ORDER BY created_at ASC
+      LIMIT 1
+    `,
+    [params.appId, params.walletChain, params.walletAddress]
+  );
+  return res.rows[0] ?? null;
+}
+
 export type EmailWalletRow = TurnkeyResourceRow & { external_user_id: string | null };
 
 /**
