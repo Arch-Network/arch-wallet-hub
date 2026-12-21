@@ -4,11 +4,13 @@ import { withDbTransaction } from "../db/tx.js";
 import { getDbPool } from "../db/pool.js";
 import { getTurnkeyClient } from "../turnkey/store.js";
 import {
+  findWalletAuthResourceByAddress,
   getTurnkeyResourceByIdForApp,
   insertTurnkeyResource,
   listTurnkeyResourcesForUserForApp,
   markIdempotencyFailed,
-  markIdempotencySucceeded
+  markIdempotencySucceeded,
+  type TurnkeyResourceRow
 } from "../db/queries.js";
 import {
   getOrCreateUserByExternalId,
@@ -166,6 +168,36 @@ const ListWalletsResponse = Type.Object({
   userId: Type.Union([Type.String(), Type.Null()]),
   wallets: Type.Array(GetWalletResponse)
 });
+
+function isPostgresUniqueViolation(err: unknown): boolean {
+  let current: unknown = err;
+  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
+    if ((current as { code?: unknown }).code === "23505") return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+function walletAuthWalletResponse(params: {
+  resource: TurnkeyResourceRow;
+  userId: string;
+  externalUserId: string;
+  activityId?: string;
+  addresses?: string[];
+}) {
+  const defaultAddress = params.resource.default_address ?? null;
+  return {
+    resourceId: params.resource.id,
+    userId: params.userId,
+    externalUserId: params.externalUserId,
+    organizationId: params.resource.organization_id,
+    walletId: params.resource.wallet_id ?? "",
+    addresses: params.addresses ?? (defaultAddress ? [defaultAddress] : []),
+    defaultAddress,
+    defaultPublicKeyHex: params.resource.default_public_key_hex ?? null,
+    activityId: params.activityId ?? "",
+  };
+}
 
 export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
   server.post(
@@ -812,17 +844,11 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
 
       if (existingWalletResource) {
         const { userId: existingUserId, resource } = existingWalletResource;
-        return {
-          resourceId: resource.id,
+        return walletAuthWalletResponse({
+          resource,
           userId: existingUserId,
           externalUserId: body.externalUserId,
-          organizationId: resource.organization_id,
-          walletId: resource.wallet_id ?? "",
-          addresses: resource.default_address ? [resource.default_address] : [],
-          defaultAddress: resource.default_address ?? null,
-          defaultPublicKeyHex: (resource as any).default_public_key_hex ?? null,
-          activityId: "",
-        };
+        });
       }
 
       // Creating roots the sub-org on body.publicKey forever: require proof
@@ -849,6 +875,23 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
           "wallet-auth possession proof rejected",
         );
         return reply.unauthorized(`wallet signature rejected: ${proofError}`);
+      }
+
+      // A concurrent create (or a create under a different externalUserId
+      // for the same address) may have landed after the per-user lookup.
+      const existingByAddress = await withDbTransaction(db, (client) =>
+        findWalletAuthResourceByAddress(client, {
+          appId,
+          walletChain: body.walletChain,
+          walletAddress: String(body.walletAddress),
+        }),
+      );
+      if (existingByAddress?.user_id) {
+        return walletAuthWalletResponse({
+          resource: existingByAddress,
+          userId: existingByAddress.user_id,
+          externalUserId: body.externalUserId,
+        });
       }
 
       // If this externalUserId already owns other (non-wallet) credentials,
@@ -1032,6 +1075,30 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
 
         return response;
       } catch (err: any) {
+        // The unique index on (app_id, wallet_chain, lower(wallet_address))
+        // makes the loser of a concurrent create fail with 23505. Return
+        // the winning row instead of a 500; the loser's Turnkey sub-org
+        // is unused.
+        if (isPostgresUniqueViolation(err)) {
+          const winner = await withDbTransaction(db, (client) =>
+            findWalletAuthResourceByAddress(client, {
+              appId,
+              walletChain: body.walletChain,
+              walletAddress: String(body.walletAddress),
+            }),
+          );
+          if (winner?.user_id) {
+            const responseBody = walletAuthWalletResponse({
+              resource: winner,
+              userId: winner.user_id,
+              externalUserId: body.externalUserId,
+            });
+            await withDbTransaction(db, async (client) => {
+              await markIdempotencySucceeded(client, consumed.row.id, responseBody);
+            });
+            return responseBody;
+          }
+        }
         await withDbTransaction(db, async (client) => {
           await auditEvent({
             client,
