@@ -13,7 +13,7 @@ import CopyButton from "../../components/CopyButton";
 import RecoverViaEmailCta from "../../components/RecoverViaEmailCta";
 import TestRecoveryEmailButton from "../../components/TestRecoveryEmailButton";
 import { ConnectedSiteRow } from "../../components/ConnectedSiteRow";
-import type { AccountAddress, ConnectedSite, NetworkId, WalletAccount } from "../../state/types";
+import type { AccountAddress, ConnectedSite, NetworkId, OpenAsMode, WalletAccount } from "../../state/types";
 import { DEFAULT_HUB_BASE_URL, isAllowedHubBaseUrl, isExternalAccount, isLocalAccount, isTurnkeyAccount, isWatchAccount } from "../../state/types";
 import { APP_VERSION } from "../../utils/version";
 import { isAnsEnabledForNetwork, openAnsManager } from "../../utils/name-service";
@@ -27,6 +27,7 @@ import {
 import ErrorBanner from "../../components/ErrorBanner";
 import MainnetSwitchConfirm from "../../components/MainnetSwitchConfirm";
 import { useMainnetSwitchConfirm } from "../../hooks/useMainnetSwitchConfirm";
+import SegmentedControl from "../../components/SegmentedControl";
 
 const NETWORKS: { id: NetworkId; label: string }[] = [
   { id: "testnet4", label: "Testnet4" },
@@ -37,6 +38,11 @@ const THEME_OPTIONS: { id: ThemePreference; label: string }[] = [
   { id: "light", label: "Light" },
   { id: "dark", label: "Dark" },
   { id: "system", label: "System" },
+];
+
+const OPEN_AS_OPTIONS: { id: OpenAsMode; label: string }[] = [
+  { id: "popup", label: "Popup" },
+  { id: "sidepanel", label: "Side Panel" },
 ];
 
 const AUTO_LOCK_OPTIONS: { value: number; label: string }[] = [
@@ -245,18 +251,12 @@ export default function Settings() {
       <div className="section">
         <div className="section-title">Network</div>
         <div className="card">
-          <div style={{ display: "flex", gap: 8 }}>
-            {NETWORKS.map((n) => (
-              <button
-                key={n.id}
-                className={`btn btn-sm ${state.network === n.id ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => void mainnetGate.request(n.id, state.network)}
-                style={{ flex: 1 }}
-              >
-                {n.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label="Network"
+            options={NETWORKS}
+            value={state.network}
+            onSelect={(id) => void mainnetGate.request(id, state.network)}
+          />
           {mainnetGate.confirming && (
             <MainnetSwitchConfirm
               variant="inline"
@@ -271,18 +271,12 @@ export default function Settings() {
       <div className="section">
         <div className="section-title">Appearance</div>
         <div className="card">
-          <div style={{ display: "flex", gap: 8 }}>
-            {THEME_OPTIONS.map((t) => (
-              <button
-                key={t.id}
-                className={`btn btn-sm ${themePref === t.id ? "btn-primary" : "btn-secondary"}`}
-                onClick={() => handleThemeChange(t.id)}
-                style={{ flex: 1 }}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label="Theme"
+            options={THEME_OPTIONS}
+            value={themePref}
+            onSelect={handleThemeChange}
+          />
           <div style={{ marginTop: 8, fontSize: 11, color: "var(--text-muted)" }}>
             System follows your device's light/dark setting.
           </div>
@@ -392,22 +386,12 @@ export default function Settings() {
       <div className="section">
         <div className="section-title">Open Wallet As</div>
         <div className="card">
-          <div style={{ display: "flex", gap: 8 }}>
-            <button
-              className={`btn btn-sm ${state.openAs === "popup" ? "btn-primary" : "btn-secondary"}`}
-              onClick={() => walletStore.setOpenAs("popup")}
-              style={{ flex: 1 }}
-            >
-              Popup
-            </button>
-            <button
-              className={`btn btn-sm ${state.openAs === "sidepanel" ? "btn-primary" : "btn-secondary"}`}
-              onClick={() => walletStore.setOpenAs("sidepanel")}
-              style={{ flex: 1 }}
-            >
-              Side Panel
-            </button>
-          </div>
+          <SegmentedControl
+            label="Open wallet as"
+            options={OPEN_AS_OPTIONS}
+            value={state.openAs}
+            onSelect={(mode) => void walletStore.setOpenAs(mode)}
+          />
           <p style={{ fontSize: 11, color: "var(--text-muted)", margin: "8px 0 0" }}>
             Popup opens in a window you can resize. Side panel stays docked while you browse.
           </p>

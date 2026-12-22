@@ -78,6 +78,11 @@
   --surface-subtle: #e8e8ec;
   --surface-input: #f4f4f6;
 
+  /* ---- Segmented control (light) ---- */
+  --segment-track: rgba(22, 22, 26, 0.06);
+  --segment-thumb: var(--surface-card);
+  --segment-thumb-border: rgba(22, 22, 26, 0.08);
+
   /* ---- Text (light) ---- */
   --text-primary: #16161a;
   --text-secondary: #5c5c64;
@@ -153,6 +158,10 @@
   --color-primary-fill: #f2640f;
   --color-primary-fill-hover: #ff7a2e;
   --color-on-primary: #16161a; /* white on #f2640f is 3.18:1 */
+
+  --segment-track: rgba(243, 242, 238, 0.05);
+  --segment-thumb: #2e2e34;
+  --segment-thumb-border: #3c3c44;
 
   --surface-app: #0d0d0f;
   --surface-card: #16161a;
@@ -1103,6 +1112,48 @@ html[data-layout="fluid"] .account-switcher-label {
 .btn-icon:hover {
   background: var(--surface-subtle);
   border-color: var(--border-field);
+}
+
+/* ═══════════════════ Segmented Control ═══════════════════ */
+
+/* Pick-one toggles (SegmentedControl and the Receive asset switcher):
+   a soft track with a raised pill on the selected option. */
+.segmented,
+.receive-segmented {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--segment-track);
+}
+
+.segmented button,
+.receive-segment {
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 0.15s, color 0.15s;
+}
+
+.segmented button {
+  flex: 1;
+  padding: 6px 10px;
+}
+
+.segmented button:hover,
+.receive-segment:hover {
+  color: var(--text-primary);
+}
+
+.segmented button.active,
+.receive-segment.active {
+  background: var(--segment-thumb);
+  border-color: var(--segment-thumb-border);
+  box-shadow: var(--shadow-seg);
+  color: var(--text-primary);
 }
 
 /* ═══════════════════ Inputs ═══════════════════ */
@@ -3102,40 +3153,17 @@ html[data-layout="fluid"] .account-switcher-label {
   line-height: 1.45;
 }
 
-/* Segmented pill toggle for asset selection */
+/* Asset selection: surface styles live under Segmented Control. */
 .receive-segmented {
   display: inline-flex;
   align-self: flex-start;
-  background: var(--surface-card);
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-pill);
-  padding: 3px;
-  gap: 2px;
 }
 
 .receive-segment {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 14px;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease;
-}
-
-.receive-segment:hover {
-  color: var(--text-primary);
-}
-
-.receive-segment.active {
-  background: var(--color-primary-fill);
-  color: var(--color-on-primary);
-  box-shadow: 0 2px 12px color-mix(in srgb, var(--color-primary) 25%, transparent);
+  padding: 6px 14px;
 }
 
 .receive-segment-icon {
