@@ -3,10 +3,10 @@
  * Regression test for the infinite `/tokens` feedback loop:
  *
  * `useWallet` listens to `chrome.storage.session.onChanged` only so
- * cross-realm keystore lock/unlock (`arch_wallet_session_key`) refreshes
- * wallet state. Unrelated session keys — such as parked Send form
+ * a lock or unlock in the service worker (`arch_wallet_unlocked`)
+ * refreshes wallet state. Unrelated session keys, such as parked Send form
  * checkpoints (`arch_wallet_send_form_session_btc`) or Hub session
- * tokens (`arch-wallet:hub-session-tokens`) — must NOT trigger
+ * tokens (`arch-wallet:hub-session-tokens`), must NOT trigger
  * `walletStore.getState()`, otherwise every form write refreshes wallet
  * state and can loop indefinitely.
  */
@@ -15,7 +15,7 @@ import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { DEFAULT_STATE } from "../../state/types";
-import { SESSION_KEY_KEY } from "../../crypto/keystore";
+import { UNLOCKED_MARKER_KEY } from "../../crypto/keystore-public";
 
 const getStateMock = vi.fn(async () => DEFAULT_STATE);
 
@@ -25,9 +25,9 @@ vi.mock("../../state/wallet-store", () => ({
   },
 }));
 
-vi.mock("../../crypto/keystore", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../crypto/keystore")>()),
-  keystore: { getMigrationStatus: async () => ({ kind: "fresh" }) },
+vi.mock("../../crypto/keystore-public", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../crypto/keystore-public")>()),
+  keystoreStatus: { getMigrationStatus: async () => ({ kind: "fresh" }) },
 }));
 
 vi.mock("../../utils/sdk", () => ({
@@ -90,7 +90,7 @@ describe("useWallet chrome.storage.session.onChanged filtering", () => {
     delete (globalThis as any).chrome;
   });
 
-  it("ignores unrelated session keys and refreshes only on arch_wallet_session_key", async () => {
+  it("ignores unrelated session keys and refreshes only on arch_wallet_unlocked", async () => {
     const storage = installFakeChromeStorage();
 
     function Probe() {
@@ -118,10 +118,10 @@ describe("useWallet chrome.storage.session.onChanged filtering", () => {
     });
     expect(getStateMock).not.toHaveBeenCalled();
 
-    // Keystore session key changes MUST trigger a refresh.
-    expect(SESSION_KEY_KEY).toBe("arch_wallet_session_key");
+    // A lock or unlock MUST trigger a refresh.
+    expect(UNLOCKED_MARKER_KEY).toBe("arch_wallet_unlocked");
     storage.fireSessionChange({
-      [SESSION_KEY_KEY]: { oldValue: undefined, newValue: "base64-kek" },
+      [UNLOCKED_MARKER_KEY]: { oldValue: undefined, newValue: true },
     });
     expect(getStateMock).toHaveBeenCalledTimes(1);
 
@@ -131,7 +131,7 @@ describe("useWallet chrome.storage.session.onChanged filtering", () => {
     expect(storage.sessionListenerCount()).toBe(0);
     getStateMock.mockClear();
     storage.fireSessionChange({
-      [SESSION_KEY_KEY]: { oldValue: "base64-kek", newValue: undefined },
+      [UNLOCKED_MARKER_KEY]: { oldValue: true, newValue: undefined },
     });
     expect(getStateMock).not.toHaveBeenCalled();
   });

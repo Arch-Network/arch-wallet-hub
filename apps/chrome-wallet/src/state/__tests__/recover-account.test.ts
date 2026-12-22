@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { walletStore } from "../wallet-store";
+import { provideVault } from "../vault-client";
+import { walletVault } from "../wallet-vault";
 import { keystore } from "../../crypto/keystore";
 import { sessionManager } from "../../session/SessionManager";
 import { DEFAULT_SITE_PERMISSIONS, DEFAULT_STATE, type AppState, type WalletAccount } from "../types";
+
+provideVault(walletVault);
 
 const INSTALL_ID_KEY = "arch_wallet_install_id";
 

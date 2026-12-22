@@ -4,8 +4,13 @@ import { deriveLocalTaprootAccount, deriveLocalTaprootAccounts } from "../../cry
 import { reEncodeTaprootAddress } from "../../utils/addressNetwork";
 import { identityAddress, resolveAccountAddresses } from "../account-addresses";
 import { legacyLocalKeyFrom, withStandardLocalKey } from "../local-account-keys";
-import { CURRENT_SCHEMA_VERSION, DEFAULT_STATE, type AppState, type NetworkId, type WalletAccount } from "../types";
-import { migrateState, walletStore } from "../wallet-store";
+import { CURRENT_SCHEMA_VERSION, DEFAULT_STATE, type StoredState, type NetworkId, type WalletAccount } from "../types";
+import { migrateState } from "../wallet-migrations";
+import { walletStore } from "../wallet-store";
+import { provideVault } from "../vault-client";
+import { walletVault } from "../wallet-vault";
+
+provideVault(walletVault);
 
 const MNEMONIC =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -15,7 +20,7 @@ const LEGACY_MAINNET = "bc1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rq
 const KEYS = deriveLocalTaprootAccounts(MNEMONIC);
 
 /** The state 0.10.3 stored for a seed wallet created on `createdOn`. */
-function state0103(createdOn: NetworkId, network: NetworkId): AppState {
+function state0103(createdOn: NetworkId, network: NetworkId): StoredState {
   const account: WalletAccount = {
     id: "local-1",
     label: "Seed Wallet",
@@ -99,7 +104,7 @@ describe("migrating a 0.10.3 seed wallet", () => {
 });
 
 describe("walletStore with a seed wallet", () => {
-  let stored: AppState;
+  let stored: StoredState;
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.stubGlobal("chrome", {
@@ -108,7 +113,7 @@ describe("walletStore with a seed wallet", () => {
     stored = migrateState(state0103("testnet4", "testnet4")).state;
     vi.spyOn(keystore, "read").mockImplementation(async () => structuredClone(stored));
     vi.spyOn(keystore, "write").mockImplementation(async (next) => {
-      stored = structuredClone(next) as AppState;
+      stored = structuredClone(next) as StoredState;
     });
   });
 

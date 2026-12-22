@@ -49,9 +49,12 @@ paths = [
   '''SECURITY\.md''',
   '''docs/security/.*''',
   '''.gitleaks\.toml''',
+  # The rotated keys live in wallet-migrations.ts. They were in
+  # wallet-store.ts before, which the full-history scan still sees.
+  '''apps/chrome-wallet/src/state/wallet-migrations\.ts''',
   '''apps/chrome-wallet/src/state/wallet-store\.ts''',
   # Migration test asserts the verbatim rotated LEAKED_INDEXER_API_KEY
-  # constant defined in wallet-store.ts (allowlisted above) so a future
+  # constant defined in wallet-migrations.ts (allowlisted above) so a future
   # edit to the constant shows up as a test diff.
   '''apps/chrome-wallet/src/state/__tests__/indexer-key-migration\.test\.ts''',
   # Swap-engine network configs hold only public on-chain identifiers

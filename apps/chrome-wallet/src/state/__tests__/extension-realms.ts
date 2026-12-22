@@ -1,10 +1,18 @@
 /**
  * Stand-ins for what the extension's contexts share. Each context (popup,
  * side panel, approve window, service worker) loads its own copy of every
- * module; `loadRealm` gives a test one of those copies.
+ * module. `startWorker` gives a test the service worker's copy, which holds
+ * the encryption key, and `openPage` a wallet page's, which reaches the
+ * worker through `chrome.runtime.sendMessage`.
  */
 import { vi } from "vitest";
-import { DEFAULT_STATE, type AppState, type WalletAccount } from "../types";
+import type { VaultRequest, VaultResponse } from "../../messaging/vault-rpc";
+import { DEFAULT_STATE, type StoredState, type WalletAccount } from "../types";
+
+/** Chrome serializes extension messages this way. */
+const asJson = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+
+let answer: ((message: VaultRequest) => Promise<VaultResponse>) | undefined;
 
 type Listener = (changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, areaName: string) => void;
 
@@ -46,7 +54,13 @@ export function stubExtensionStorage() {
       session: session.area,
       onChanged: { addListener: (l: Listener) => listeners.push(l) },
     },
-    runtime: {},
+    runtime: {
+      sendMessage: vi.fn(async (message: VaultRequest) => {
+        if (!answer) throw new Error("Could not establish connection. Receiving end does not exist.");
+        return asJson(await answer(asJson(message)));
+      }),
+      getPlatformInfo: vi.fn(async () => ({})),
+    },
   });
   return { local, session };
 }
@@ -63,13 +77,26 @@ export function stubWebLocks() {
   return request;
 }
 
-export async function loadRealm() {
+/** A new service worker. Starting another one models a restart: pages then talk to that one. */
+export async function startWorker() {
+  answer = undefined;
+  const page = await openPage();
+  const { keystore } = await import("../../crypto/keystore");
+  const { answerVaultRequest, startVaultHost } = await import("../../messaging/vault-host");
+  const onUnlock = vi.fn();
+  startVaultHost({ onUnlock });
+  answer = (message) => answerVaultRequest(message, true);
+  return { ...page, keystore, onUnlock };
+}
+
+/** A popup, side panel or approve window. */
+export async function openPage() {
   vi.resetModules();
   const { walletStore } = await import("../wallet-store");
-  const { keystore } = await import("../../crypto/keystore");
+  const { signerForAccount } = await import("../../signers/Signer");
   const { withKeystoreLock } = await import("../../crypto/keystore-lock");
   const { sessionManager } = await import("../../session/SessionManager");
-  return { walletStore, keystore, withKeystoreLock, sessionManager };
+  return { walletStore, signerForAccount, withKeystoreLock, sessionManager };
 }
 
 export function walletAccount(id: string): WalletAccount {
@@ -88,7 +115,7 @@ export function walletAccount(id: string): WalletAccount {
   } as WalletAccount;
 }
 
-export function walletState(overrides: Partial<AppState> = {}): AppState {
+export function walletState(overrides: Partial<StoredState> = {}): StoredState {
   return {
     ...structuredClone(DEFAULT_STATE),
     initialized: true,

@@ -1,16 +1,17 @@
 /**
  * Local BIP-340 Schnorr signing for Arch and Bitcoin with a seed-phrase
  * wallet. Phrase handling and key derivation are in local-derivation.ts.
+ * Runs in the service worker, so bip322-js stays out: `LocalSeedSigner`
+ * turns a message into the digest that is signed here.
  *
  * Used for `kind === "local"` accounts (`authMethod === "seed"`). The
- * mnemonic is stored only inside the AES-GCM-encrypted `AppState` blob
+ * mnemonic is stored only inside the AES-GCM-encrypted `StoredState` blob
  * managed by `keystore` — never sent to Turnkey or the Hub.
  */
 import * as bitcoin from "bitcoinjs-lib";
 import * as ecc from "@bitcoinerlab/secp256k1";
 import type { HDKey } from "@scure/bip32";
 import type { NetworkId } from "../state/types";
-import { computeBip322ToSignTaprootSighash } from "../utils/bip322";
 import { bytesToHex, hexToBytes } from "../utils/hex";
 import { signPsbtViaRawSighash } from "../utils/psbt-raw-sign";
 import { deriveTaprootChild, rootFromMnemonic } from "./local-derivation";
@@ -83,23 +84,6 @@ export function signLocalArchPayload(
   const key = tweakedPrivateKeyFor(rootFromMnemonic(mnemonic), outputKeyOf(signerAddress));
   const sig = ecc.signSchnorr(digest, key);
   return bytesToHex(sig);
-}
-
-/**
- * Compute the BIP-322 Taproot sighash over `messageHashHex` (as UTF-8
- * hex string, matching Arch validators and `SessionStampedSigner`) and
- * Schnorr-sign it with the Taproot key of `signerAddress`.
- */
-export function signLocalArchMessageHash(
-  mnemonic: string,
-  signerAddress: string,
-  messageHashHex: string,
-): string {
-  const sighash = computeBip322ToSignTaprootSighash({
-    signerAddress,
-    message: messageHashHex,
-  });
-  return signLocalArchPayload(mnemonic, signerAddress, bytesToHex(sighash));
 }
 
 /**

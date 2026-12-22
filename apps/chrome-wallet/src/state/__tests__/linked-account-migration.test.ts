@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import bs58 from "bs58";
-import { migrateState } from "../wallet-store";
+import { migrateState } from "../wallet-migrations";
 import type { WalletAccount } from "../types";
 
 const CANONICAL_ARCH_ADDRESS = "9futhVvDtou9SiUHUK31kQEzpR9yk81HmZrcFbtHAvFu";

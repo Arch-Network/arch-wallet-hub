@@ -20,9 +20,9 @@ vi.mock("../../state/wallet-store", () => ({
     },
   },
 }));
-vi.mock("../../crypto/keystore", () => ({
-  SESSION_KEY_KEY: "arch_wallet_session_key",
-  keystore: { getMigrationStatus: async () => ({ kind: "fresh" }) },
+vi.mock("../../crypto/keystore-public", () => ({
+  UNLOCKED_MARKER_KEY: "arch_wallet_unlocked",
+  keystoreStatus: { getMigrationStatus: async () => ({ kind: "fresh" }) },
 }));
 vi.mock("../../utils/sdk", () => ({ invalidateClientCache: () => {} }));
 vi.mock("../../session/unlock-signing-session", () => ({

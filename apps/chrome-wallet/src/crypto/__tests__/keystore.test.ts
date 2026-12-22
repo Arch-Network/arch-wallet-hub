@@ -1,7 +1,6 @@
 /**
- * Cross-realm lock: each extension realm (service worker, popup, side
- * panel, approve window) loads its own copy of the keystore module. Two
- * `vi.resetModules()` imports model two realms sharing one
+ * Each extension context loads its own copy of every module. Two
+ * `vi.resetModules()` imports model two contexts sharing one
  * `chrome.storage`.
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
@@ -17,7 +16,8 @@ function installChromeStorage() {
   const makeArea = (areaName: string) => {
     const store = new Map<string, unknown>();
     return {
-      async get(key: string) {
+      async get(key: string | null) {
+        if (key === null) return Object.fromEntries(store);
         return store.has(key) ? { [key]: store.get(key) } : {};
       },
       async set(items: Record<string, unknown>) {
@@ -53,29 +53,48 @@ async function loadRealm() {
   return (await import("../keystore")).keystore;
 }
 
-describe("keystore cross-realm lock", () => {
+describe("the encryption key", () => {
   beforeEach(() => {
     installChromeStorage();
   });
 
-  it("drops a realm's cached key when another realm locks", async () => {
-    const serviceWorker = await loadRealm();
-    const popup = await loadRealm();
-    await serviceWorker.seal("correct horse battery", { accounts: ["a"] });
-    expect(await popup.read()).toEqual({ accounts: ["a"] });
+  it("never reaches chrome.storage, and can't be exported", async () => {
+    const keystore = await loadRealm();
+    const derive = vi.spyOn(crypto.subtle, "deriveKey");
+    await keystore.seal("correct horse battery", { n: 1 });
+    await keystore.unlock("correct horse battery");
+    await keystore.changePassword("correct horse battery", "battery staple");
 
-    await serviceWorker.lock();
-
-    expect(await popup.isUnlocked()).toBe(false);
-    expect(await popup.read()).toBeNull();
-    await expect(popup.write({ accounts: ["b"] })).rejects.toThrow(/locked/);
+    expect(await chrome.storage.session.get(null)).toEqual({});
+    expect(derive.mock.calls.length).toBeGreaterThan(0);
+    for (const result of derive.mock.results) {
+      const key = (await result.value) as CryptoKey;
+      expect(key.extractable).toBe(false);
+      await expect(crypto.subtle.exportKey("raw", key)).rejects.toThrow();
+    }
+    derive.mockRestore();
   });
 
-  it("keeps working in the realm that unlocked", async () => {
-    const popup = await loadRealm();
-    await popup.seal("correct horse battery", { n: 1 });
-    await popup.write({ n: 2 });
-    expect(await popup.read()).toEqual({ n: 2 });
+  it("isn't shared with another context, which stays locked", async () => {
+    const serviceWorker = await loadRealm();
+    const other = await loadRealm();
+    await serviceWorker.seal("correct horse battery", { n: 1 });
+    expect(await other.isUnlocked()).toBe(false);
+    expect(await other.read()).toBeNull();
+    await expect(other.write({ n: 2 })).rejects.toThrow(/locked/);
+    expect(await serviceWorker.read()).toEqual({ n: 1 });
+  });
+
+  it("reports each lock and unlock once", async () => {
+    const keystore = await loadRealm();
+    const changes: boolean[] = [];
+    keystore.onLockChange((unlocked) => changes.push(unlocked));
+    await keystore.seal("correct horse battery", {});
+    await keystore.unlock("correct horse battery");
+    await keystore.lock();
+    await keystore.lock();
+    await keystore.unlock("correct horse battery");
+    expect(changes).toEqual([true, false, true]);
   });
 });
 
@@ -105,10 +124,10 @@ describe("readWithPassword", () => {
 
   it("is the only way to a stored seed", async () => {
     const keystore = await loadRealm();
-    const { walletStore } = await import("../../state/wallet-store");
+    const { walletVault } = await import("../../state/wallet-vault");
     await keystore.seal("correct horse", { localSeeds: { a: PHRASE } });
-    await expect(walletStore.getLocalSeed("a", "wrong horse")).rejects.toMatchObject({ name: "WrongPasswordError" });
-    expect(await walletStore.getLocalSeed("a", "correct horse")).toBe(PHRASE);
-    expect(await walletStore.getLocalSeed("other", "correct horse")).toBeNull();
+    await expect(walletVault.getLocalSeed("a", "wrong horse")).rejects.toMatchObject({ name: "WrongPasswordError" });
+    expect(await walletVault.getLocalSeed("a", "correct horse")).toBe(PHRASE);
+    expect(await walletVault.getLocalSeed("other", "correct horse")).toBeNull();
   });
 });
