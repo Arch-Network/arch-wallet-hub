@@ -2,7 +2,7 @@ import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { existsSync } from "node:fs";
 
 import { FakeHub, HUB_URL } from "./fake-hub";
-import { EXTENSION_DIR, PASSWORD, extensionId, launchExtension, openDapp, writeKeystore } from "./harness";
+import { EXTENSION_DIR, PASSWORD, callVault, extensionId, launchExtension, openDapp, writeKeystore } from "./harness";
 
 /** "abandon ... about" at m/86'/1'/0'/0/0. */
 const ACCOUNT = {
@@ -236,7 +236,7 @@ test.describe("Several windows, one wallet", () => {
 
     await popup.locator(".header-lock-btn").click();
     await expect(popup.locator("#unlock-password")).toBeVisible();
-    expect(await popup.evaluate(() => chrome.storage.session.get("arch_wallet_session_key"))).toEqual({});
+    expect(await callVault(popup, "isUnlocked")).toEqual({ ok: true, value: false });
     await expect
       .poll(() => dapp.evaluate(() => (window as any).arch.getAccount().catch((e: Error) => e.message)))
       .toBe("Wallet locked");

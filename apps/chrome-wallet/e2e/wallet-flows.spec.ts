@@ -241,7 +241,7 @@ test.describe("Chrome wallet functional flows", () => {
     await expect(popup.getByText(/incorrect password/i)).toBeVisible();
 
     await seedWallet(popup, { checkpoint: true });
-    await popup.goto(`${baseUrl}#/dashboard`);
+    await popup.reload();
     await expect(popup).toHaveURL(/#\/recover/);
   });
 
