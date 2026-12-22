@@ -13,12 +13,21 @@
  */
 
 import { pageTimeoutMs } from "../messaging/request-timing";
+import { TIMEOUT_ERROR_CODE, TimeoutError } from "../utils/timeout";
 
 const CHANNEL = "arch-wallet-provider";
 
 let counter = 0;
 function genId(prefix: string): string {
   return `${prefix}-${Date.now()}-${++counter}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** The extension's failure as an error a dapp can tell apart by `name` and `code`. */
+function responseError(response: { error?: string; code?: string } | undefined): Error {
+  const message = response?.error ?? "Request failed";
+  if (response?.code === TIMEOUT_ERROR_CODE) return new TimeoutError(message);
+  const error = new Error(message);
+  return response?.code ? Object.assign(error, { code: response.code }) : error;
 }
 
 export interface RpcChannelOptions {
@@ -56,7 +65,7 @@ export class RpcChannel {
         if (response?.success) {
           resolve(response.data as T);
         } else {
-          reject(new Error(response?.error ?? "Request failed"));
+          reject(responseError(response));
         }
       };
 
@@ -64,7 +73,7 @@ export class RpcChannel {
         if (settled) return;
         settled = true;
         window.removeEventListener("message", handler);
-        reject(new Error("Request timed out"));
+        reject(new TimeoutError("Request timed out"));
       }, timeoutMs);
 
       window.addEventListener("message", handler);

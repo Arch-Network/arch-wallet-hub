@@ -169,7 +169,7 @@ describe("Send balances", () => {
     expect(errorText()).toBeUndefined();
 
     await vi.advanceTimersByTimeAsync(200);
-    await vi.waitFor(() => expect(errorText()).toMatch(/Couldn't load some balances/));
+    await vi.waitFor(() => expect(errorText()).toMatch(/Loading some balances timed out/));
     expect(el.textContent).not.toContain("No tokens held");
 
     answer({ tokens: [] });

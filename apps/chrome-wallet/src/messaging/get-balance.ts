@@ -3,6 +3,7 @@ import { localArchAddress } from "../utils/account-arch-address";
 import { ARCH_DECIMALS, formatBaseUnits } from "../utils/amount-display";
 import type { IndexerClient } from "../utils/indexer";
 import { isEmptyResultError, loadFailureMessage } from "../utils/load-failure";
+import { isTimeoutError, TimeoutError } from "../utils/timeout";
 
 export interface ProviderBalance {
   /** Whole lamports as decimal digits. */
@@ -27,7 +28,10 @@ export async function readProviderBalance(
     lamports = (await (await getIndexer()).getAccountSummary(archAddress)).lamports_balance ?? 0;
   } catch (err) {
     // The indexer 404s an address it has never seen: nothing received yet.
-    if (!isEmptyResultError(err)) throw new Error(loadFailureMessage(err, "the balance"));
+    if (!isEmptyResultError(err)) {
+      const message = loadFailureMessage(err, "the balance");
+      throw isTimeoutError(err) ? new TimeoutError(message, { cause: err }) : new Error(message);
+    }
     lamports = 0;
   }
   if (typeof lamports !== "number" || !Number.isInteger(lamports) || lamports < 0) {

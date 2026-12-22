@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { getClient } from "../utils/sdk";
 import { getIndexer, isIndexerAuthError, isIndexerRateLimitError } from "../utils/indexer";
+import { withTimeout } from "../utils/timeout";
 
 type StatusValue = "connected" | "disconnected" | "checking";
 
@@ -39,22 +40,6 @@ const PROBE_KEYS = ["arch", "bitcoin", "api"] as const;
 type ProbeKey = (typeof PROBE_KEYS)[number];
 type ProbeResult = "connected" | "disconnected" | "rate-limited";
 
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error("probe-timeout")), ms);
-    promise.then(
-      (v) => {
-        clearTimeout(t);
-        resolve(v);
-      },
-      (e) => {
-        clearTimeout(t);
-        reject(e);
-      }
-    );
-  });
-}
-
 /**
  * Run a single upstream probe with one cold-start retry. The first attempt
  * uses the short timeout; if it fails we wait briefly and try once more
@@ -64,13 +49,13 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
  */
 export async function probeWithRetry(fn: () => Promise<unknown>): Promise<ProbeResult> {
   try {
-    await withTimeout(fn(), PROBE_TIMEOUT_MS);
+    await withTimeout(fn(), PROBE_TIMEOUT_MS, "probe-timeout");
     return "connected";
   } catch (err) {
     if (isIndexerRateLimitError(err)) return "rate-limited";
     try {
       await new Promise((r) => setTimeout(r, PROBE_RETRY_DELAY_MS));
-      await withTimeout(fn(), PROBE_RETRY_TIMEOUT_MS);
+      await withTimeout(fn(), PROBE_RETRY_TIMEOUT_MS, "probe-timeout");
       return "connected";
     } catch (retryErr) {
       return isIndexerRateLimitError(retryErr) ? "rate-limited" : "disconnected";

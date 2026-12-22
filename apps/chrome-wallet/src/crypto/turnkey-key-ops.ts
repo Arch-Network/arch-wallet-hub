@@ -8,6 +8,7 @@
 import { assertActivityCompleted, type TurnkeyClient } from "@turnkey/http";
 import { KeyFormat } from "@turnkey/iframe-stamper";
 import type { NetworkId } from "../state/types";
+import { withTimeout } from "../utils/timeout";
 import {
   bitcoinTaprootAccount,
   readImportedWallet,
@@ -50,19 +51,8 @@ interface ActivityResponse {
  * arrives later inside the Turnkey-signed import bundle. So an empty
  * answer still means the page loaded; only silence means it didn't.
  */
-async function initFrame(frame: { init(): Promise<string> }): Promise<string> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error("Turnkey's secure page didn't load. Try again.")),
-      FRAME_LOAD_TIMEOUT_MS,
-    );
-  });
-  try {
-    return await Promise.race([frame.init(), timeout]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
+function initFrame(frame: { init(): Promise<string> }): Promise<string> {
+  return withTimeout(frame.init(), FRAME_LOAD_TIMEOUT_MS, "Turnkey's secure page didn't load. Try again.");
 }
 
 /** Export encrypts to the page's embedded key, so here it must exist. */

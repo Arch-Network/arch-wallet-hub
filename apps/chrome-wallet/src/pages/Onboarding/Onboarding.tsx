@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef, type FormEvent } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { encryptOtpCodeToBundle } from "@turnkey/crypto";
 import { walletStore } from "../../state/wallet-store";
+import { withTimeout } from "../../utils/timeout";
 import { keystore, scorePasswordStrength } from "../../crypto/keystore";
 import {
   createStandaloneHubClient,
@@ -126,19 +127,6 @@ interface OnboardingHandoff {
    * addMode (no password needed).
    */
   wizardStep: WizardStep;
-}
-
-function withTimeout<T>(
-  promise: Promise<T>,
-  ms: number,
-  label: string,
-): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => {
-      setTimeout(() => reject(new Error(`${label} timed out`)), ms);
-    }),
-  ]);
 }
 
 interface PasswordFieldsProps {
@@ -471,7 +459,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       const config = await withTimeout(
         client.getTurnkeyConfig(),
         15_000,
-        "Fetching server configuration",
+        "Fetching server configuration timed out",
       );
       if (!isCurrentAttempt(attempt)) return;
 
@@ -487,7 +475,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           displayName,
         }),
         180_000,
-        "Creating passkey",
+        "Creating passkey timed out",
       );
       if (!isCurrentAttempt(attempt)) return;
 
@@ -511,7 +499,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           },
         }),
         45_000,
-        "Creating wallet on the server",
+        "Creating wallet on the server timed out",
       );
       if (!isCurrentAttempt(attempt)) return;
 
@@ -576,7 +564,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       const started = await withTimeout(
         client.startEmailSignIn({ email: trimmedEmail }),
         45_000,
-        "Sending a code to your email",
+        "Sending a code to your email timed out",
       );
       if (!isCurrentAttempt(attempt)) return;
       if (notice) setError(notice);
@@ -631,7 +619,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           encryptedOtpBundle,
         }),
         45_000,
-        "Checking the code",
+        "Checking the code timed out",
       );
       verifyAnswered = true;
       if (!isCurrentAttempt(attempt)) return;
@@ -796,7 +784,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       const connected = await withTimeout(
         adapter.connect(state?.network ?? "testnet4", !addMode),
         BRIDGE_TIMEOUT_MS.connect + 15_000,
-        `Connecting ${adapter.label}`,
+        `Connecting ${adapter.label} timed out`,
       );
       if (!isCurrentAttempt(attempt)) return;
       const network = connected.network;
@@ -822,7 +810,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           publicKeyHex: connected.publicKeyHex || undefined,
         }),
         15_000,
-        "Creating wallet-link challenge",
+        "Creating wallet-link challenge timed out",
       );
       if (!isCurrentAttempt(attempt)) return;
 
@@ -836,7 +824,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           network,
         }),
         BRIDGE_TIMEOUT_MS.signMessage + 15_000,
-        `Signing with ${adapter.label}`,
+        `Signing with ${adapter.label} timed out`,
       );
       if (!isCurrentAttempt(attempt)) return;
 
@@ -855,7 +843,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           schemeHint: signed.schemeHint,
         }),
         15_000,
-        "Verifying wallet link",
+        "Verifying wallet link timed out",
       );
       if (!isCurrentAttempt(attempt)) return;
 
