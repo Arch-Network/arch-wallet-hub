@@ -170,10 +170,26 @@
   max-width: 100%;
 }
 
+/* The reels hold every digit 0-9, so they must never reach the clipboard. */
 .rolling-number-reels {
   display: inline-flex;
   align-items: baseline;
   line-height: 1.15;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The screen reader copy is also what gets selected: laid invisibly over the
+   reels so dragging across the number copies the formatted value. */
+.rolling-number .sr-only {
+  inset: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  clip: auto;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  z-index: 1;
 }
 
 .rolling-digit {

@@ -164,10 +164,13 @@ export function runViewTransition(
 
   try {
     const transition = doc.startViewTransition(commit);
+    // A newer transition skips this one, rejecting any of these promises with
+    // AbortError. Each needs a handler or it surfaces as an unhandled rejection.
+    const ignoreSkipped = () => {};
+    transition.ready?.catch(ignoreSkipped);
+    transition.updateCallbackDone?.catch(ignoreSkipped);
     const finished = Promise.resolve(transition.finished)
-      .catch(() => {
-        /* Aborted or skipped transitions are non-fatal. */
-      })
+      .catch(ignoreSkipped)
       .finally(cleanup);
     return { usedTransition: true, finished };
   } catch {
