@@ -45,6 +45,7 @@ import { BRIDGE_TIMEOUT_MS } from "../../wallets/bridge/protocol";
 import { connectionAddresses } from "../../wallets/relink";
 import { CreateMethodStep, IntentStep } from "./IntentStep";
 import ErrorBanner from "../../components/ErrorBanner";
+import SegmentedControl from "../../components/SegmentedControl";
 import {
   connectEthereumWallet,
   connectSolanaWallet,
@@ -91,6 +92,10 @@ type Step = "welcome" | "secure" | "creating" | "email-code";
 type WizardStep = 0 | 1 | 2;
 type WizardMethod = "passkey" | "email" | "wallet" | "seed" | "external" | null;
 
+const SEED_MODE_OPTIONS: { id: "create" | "import"; label: string }[] = [
+  { id: "create", label: "Create new phrase" },
+  { id: "import", label: "Import existing" },
+];
 const MIN_PASSWORD_LENGTH = 8;
 const EXISTING_HUB_USER_MESSAGE =
   "This device already has a wallet on the server. Recover it with your email to use it here.";
@@ -1558,30 +1563,15 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
                     onChange={(e) => setWalletName(e.target.value)}
                   />
                 </div>
-                <div style={{ display: "flex", gap: "8px", marginBottom: "12px" }}>
-                  <button
-                    type="button"
-                    className={`btn ${seedMode === "create" ? "btn-primary" : "btn-secondary"}`}
-                    style={{ flex: 1 }}
-                    onClick={() => {
-                      setSeedMode("create");
-                      setError(null);
-                    }}
-                  >
-                    Create new phrase
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn ${seedMode === "import" ? "btn-primary" : "btn-secondary"}`}
-                    style={{ flex: 1 }}
-                    onClick={() => {
-                      setSeedMode("import");
-                      setError(null);
-                    }}
-                  >
-                    Import existing
-                  </button>
-                </div>
+                <SegmentedControl
+                  label="Create or import"
+                  options={SEED_MODE_OPTIONS}
+                  value={seedMode}
+                  onSelect={(mode) => {
+                    setSeedMode(mode);
+                    setError(null);
+                  }}
+                />
                 {seedMode === "create" ? (
                   <div className="onboarding-field">
                     <RecoveryPhraseGrid phrase={generatedMnemonic} />
