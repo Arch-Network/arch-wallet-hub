@@ -23,7 +23,7 @@ describe("describeLegacyFunds", () => {
         }),
         KEY,
       ),
-    ).toEqual(["0.00150000 BTC", expect.stringContaining("ARCH"), "1 token"]);
+    ).toEqual(["0.00150000 BTC", "5.0000 ARCH", "1 token"]);
   });
 
   it("is empty for an empty address", async () => {

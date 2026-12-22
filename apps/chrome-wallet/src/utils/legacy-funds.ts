@@ -23,7 +23,7 @@ export async function describeLegacyFunds(indexer: LegacyFundsIndexer, key: Lega
   }
   if (arch.status === "fulfilled") {
     const lamports = arch.value.lamports_balance ?? 0;
-    if (lamports > 0) found.push(`${formatArch(lamports)} ARCH`);
+    if (lamports > 0) found.push(formatArch(lamports));
   }
   if (tokens.status === "fulfilled") {
     const held = (tokens.value.tokens ?? []).filter((t) => Number(t.amount ?? 0) > 0).length;
