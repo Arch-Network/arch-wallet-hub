@@ -2,6 +2,8 @@
 export default function RecoveryPhraseGrid({ phrase }: { phrase: string }) {
   return (
     <div
+      role="group"
+      aria-label="Recovery phrase"
       style={{
         display: "grid",
         gridTemplateColumns: "repeat(3, 1fr)",
