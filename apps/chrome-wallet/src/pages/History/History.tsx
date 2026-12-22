@@ -18,6 +18,7 @@ import { summarizeArchTx } from "../../utils/arch-tx-summary";
 import { enrichIndexerTokens, type EnrichedToken } from "../../utils/enrich-token";
 import { normalizeArchStatus } from "../../utils/tx-status";
 import ArchIcon from "../../components/ArchIcon";
+import SegmentedControl from "../../components/SegmentedControl";
 import { ActivityRow, type ActivityRowTx } from "../../components/ActivityRow";
 import { loadBtcHistory, loadInscriptionContext, loadRuneContext, type TxItem } from "./btc-history";
 
@@ -408,31 +409,25 @@ export default function History() {
 
   return (
     <>
-      <div className="tabs" role="group" aria-label="Filter activity by chain">
-        <button
-          className={`tab ${tab === "all" ? "active" : ""}`}
-          aria-pressed={tab === "all"}
-          onClick={() => setTab("all")}
-        >
-          All
-        </button>
-        <button
-          className={`tab ${tab === "arch" ? "active" : ""}`}
-          aria-pressed={tab === "arch"}
-          onClick={() => setTab("arch")}
-        >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-            <ArchIcon size={12} color={tab === "arch" ? "var(--color-brand)" : "var(--text-muted)"} /> Arch
-          </span>
-        </button>
-        <button
-          className={`tab ${tab === "btc" ? "active" : ""}`}
-          aria-pressed={tab === "btc"}
-          onClick={() => setTab("btc")}
-        >
-          ₿ Bitcoin
-        </button>
-      </div>
+      <SegmentedControl<Tab>
+        label="Filter activity by chain"
+        className="history-filter"
+        value={tab}
+        onSelect={setTab}
+        options={[
+          { id: "all", label: "All" },
+          {
+            id: "arch",
+            label: (
+              <span className="history-filter-option">
+                <ArchIcon size={12} color={tab === "arch" ? "var(--color-brand)" : "var(--text-muted)"} />
+                <span>Arch</span>
+              </span>
+            ),
+          },
+          { id: "btc", label: "₿ Bitcoin" },
+        ]}
+      />
 
       {banner.kind !== "none" && (
         <div

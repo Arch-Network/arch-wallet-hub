@@ -722,6 +722,20 @@ a {
   flex-shrink: 0;
 }
 
+.header-brand-mark,
+.side-nav-brand-mark,
+.unlock-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.token-name-text {
+  display: inline-block;
+  max-width: 100%;
+}
+
 /* Two-line wordmark: a one-line "Arch Prime" would squeeze the account
    pill in the 400px popup. */
 .header-wordmark {
@@ -3535,6 +3549,35 @@ html[data-layout="fluid"] .account-switcher-label {
   transform: rotate(4deg);
 }
 
+.activity-art {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.activity-art-svg {
+  display: block;
+  width: 128px;
+  height: 128px;
+  filter: drop-shadow(0 8px 18px color-mix(in oklch, var(--text-primary) 8%, transparent));
+}
+
+.activity-art-badge {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-card);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--surface-machined-shadow);
+}
+
 /* ═══════════════════ Sections ═══════════════════ */
 
 .section {
@@ -4217,33 +4260,23 @@ button.address-chip-link:hover {
   flex: 1;
 }
 
-/* ═══════════════════ Tabs ═══════════════════ */
+/* ═══════════════════ Activity Filter ═══════════════════ */
 
-.tabs {
-  display: flex;
-  border-bottom: 1px solid var(--border-primary);
+.history-filter {
   margin-bottom: 12px;
 }
 
-.tab {
-  flex: 1;
-  padding: 8px;
-  text-align: center;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  background: transparent;
-  border-bottom: 2px solid transparent;
-  transition: all 0.2s;
+.history-filter button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.tab.active {
-  color: var(--color-primary-text);
-  border-bottom-color: var(--accent);
-}
-
-.tab:hover {
-  color: var(--text-primary);
+.history-filter-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
 }
 
 /* ═══════════════════ Skeleton Loading ═══════════════════ */
