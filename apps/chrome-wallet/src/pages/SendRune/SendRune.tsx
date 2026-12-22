@@ -632,12 +632,12 @@ export default function SendRune() {
           </button>
         </div>
         {amountText.length > 0 && amountMinor === null && (
-          <div className="form-field-hint" style={{ color: "var(--danger, #ff6b6b)" }}>
+          <div className="form-field-hint" style={{ color: "var(--color-negative-text)" }}>
             Invalid amount (max {balance.divisibility} decimal places)
           </div>
         )}
         {amountExceedsBalance && (
-          <div className="form-field-hint" style={{ color: "var(--danger, #ff6b6b)" }}>
+          <div className="form-field-hint" style={{ color: "var(--color-negative-text)" }}>
             Exceeds available balance
           </div>
         )}

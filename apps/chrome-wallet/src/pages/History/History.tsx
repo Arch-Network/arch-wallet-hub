@@ -422,7 +422,7 @@ export default function History() {
           onClick={() => setTab("arch")}
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-            <ArchIcon size={12} color={tab === "arch" ? "var(--color-primary)" : "var(--text-muted)"} /> Arch
+            <ArchIcon size={12} color={tab === "arch" ? "var(--color-brand)" : "var(--text-muted)"} /> Arch
           </span>
         </button>
         <button
@@ -440,8 +440,8 @@ export default function History() {
           style={{
             marginBottom: 10,
             padding: 10,
-            background: "rgba(255,176,32,0.10)",
-            border: "1px solid rgba(255,176,32,0.30)",
+            background: "color-mix(in srgb, var(--color-warning) 10%, transparent)",
+            border: "1px solid color-mix(in srgb, var(--color-warning) 30%, transparent)",
             fontSize: 12,
             overflowWrap: "anywhere",
           }}

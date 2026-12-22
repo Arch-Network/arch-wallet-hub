@@ -177,7 +177,7 @@ export function ConnectedSiteRow({ origin, site, onDisconnect }: Props) {
             style={{
               fontSize: 13,
               fontWeight: 500,
-              color: "var(--accent)",
+              color: "var(--color-primary-text)",
               textDecoration: "none",
               overflowWrap: "anywhere",
             }}

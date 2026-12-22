@@ -77,7 +77,7 @@ function accountAuthTone(account: WalletAccount): { background: string; color: s
   if (isExternalAccount(account)) {
     return {
       background: "color-mix(in srgb, var(--color-warning) 16%, transparent)",
-      color: "var(--color-warning)",
+      color: "var(--color-warning-text)",
     };
   }
   return account.authMethod === "email"
@@ -437,7 +437,7 @@ export default function Settings() {
                   display: "flex",
                   alignItems: "stretch",
                   borderBottom: "1px solid var(--border-primary)",
-                  background: isActive ? "rgba(193,154,91,0.08)" : "transparent",
+                  background: isActive ? "color-mix(in srgb, var(--color-primary) 8%, transparent)" : "transparent",
                 }}
               >
                 <button
@@ -488,7 +488,7 @@ export default function Settings() {
                     </div>
                   </div>
                   {isActive && (
-                    <span style={{ fontSize: 10, color: "var(--accent)", fontWeight: 700 }}>Active</span>
+                    <span style={{ fontSize: 10, color: "var(--color-primary-text)", fontWeight: 700 }}>Active</span>
                   )}
                 </button>
                 {canDisconnect && (
@@ -522,7 +522,7 @@ export default function Settings() {
               border: "none",
               background: "transparent",
               cursor: "pointer",
-              color: "var(--accent)",
+              color: "var(--color-primary-text)",
               fontWeight: 600,
               fontSize: 13,
               textAlign: "center",
@@ -539,7 +539,7 @@ export default function Settings() {
               border: "none",
               background: "transparent",
               cursor: "pointer",
-              color: "var(--accent)",
+              color: "var(--color-primary-text)",
               fontWeight: 600,
               fontSize: 13,
               textAlign: "center",
