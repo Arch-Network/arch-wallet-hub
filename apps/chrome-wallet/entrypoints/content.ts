@@ -11,7 +11,7 @@
  *   - A heartbeat (`PING`) is sent every 15 seconds when the page has
  *     a pending request. If the SW restarted and forgot the request,
  *     the heartbeat surfaces the failure within one cycle instead of
- *     after the 120s blanket timeout.
+ *     after the page's own request timeout.
  *
  * An update, a reload or a disable of the extension leaves this script
  * running in every open tab with no extension behind it: `chrome.runtime`

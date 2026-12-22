@@ -83,6 +83,8 @@ export interface SignPsbtMessage extends BaseMessage {
 export interface ApproveRequestMessage extends BaseMessage {
   type: "APPROVE_REQUEST";
   requestId: string;
+  /** The claim the result was produced under (CLAIM_REQUEST). */
+  claimId?: string;
   /** Leave the approval window open (it is following a submitted transfer). */
   keepOpen?: boolean;
 }
@@ -90,6 +92,8 @@ export interface ApproveRequestMessage extends BaseMessage {
 export interface RejectRequestMessage extends BaseMessage {
   type: "REJECT_REQUEST";
   requestId: string;
+  /** Set when the page holding the claim rejects. */
+  claimId?: string;
   reason?: string;
   /** Leave the approval window open (it is following a submitted transfer). */
   keepOpen?: boolean;
@@ -141,5 +145,10 @@ export interface PendingRequest {
    * before handing the request to the Approve page.
    */
   siteCheckDeferred?: boolean;
+  /**
+   * Set while an Approve page signs or submits this request, so no other
+   * page can. `submitting` means it may already have been sent.
+   */
+  inFlight?: { claimId: string; submitting: boolean };
   createdAt: number;
 }

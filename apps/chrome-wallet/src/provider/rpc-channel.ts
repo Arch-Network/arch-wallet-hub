@@ -8,12 +8,13 @@
  *   - Incoming messages are filtered by `event.origin` and channel id.
  *   - A monotonic counter + random suffix guarantees unique request
  *     ids even when two providers race in the same tick.
- *   - The default timeout is 120 seconds with a single auto-retry if
- *     the SW restarted mid-request (Phase 3.4).
+ *   - A request that opens the Approve window waits longer than the
+ *     wallet can still act on it, others 120 seconds (request-timing.ts).
  */
 
+import { pageTimeoutMs } from "../messaging/request-timing";
+
 const CHANNEL = "arch-wallet-provider";
-const DEFAULT_TIMEOUT_MS = 120_000;
 
 let counter = 0;
 function genId(prefix: string): string {
@@ -34,7 +35,7 @@ export class RpcChannel {
     this.pageOrigin = typeof window !== "undefined" ? window.location.origin : "";
   }
 
-  async request<T = unknown>(type: string, payload?: unknown, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+  async request<T = unknown>(type: string, payload?: unknown, timeoutMs = pageTimeoutMs(type)): Promise<T> {
     const id = genId(this.prefix);
 
     return new Promise<T>((resolve, reject) => {

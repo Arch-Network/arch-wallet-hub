@@ -4,7 +4,8 @@
 import "../src/utils/buffer-polyfill";
 import { walletStore } from "../src/state/wallet-store";
 import { OPEN_AS_KEY, readOpenAsPreference } from "../src/state/open-as-preference";
-import { PENDING_REQUEST_TTL_MS, pendingRequestsStore } from "../src/messaging/pending-requests";
+import { pendingRequestsStore } from "../src/messaging/pending-requests";
+import { isPendingRequestOverdue } from "../src/messaging/request-timing";
 import { keystore } from "../src/crypto/keystore";
 import { isOriginInConnectedIndex } from "../src/state/connected-origins-index";
 import {
@@ -177,10 +178,11 @@ async function lockNow(): Promise<void> {
   // Requests the user was looking at when the wallet locked are
   // answered and their windows closed, rather than dropped (which left
   // the dapp waiting forever). Requests that arrived while already
-  // locked are waiting on Unlock and stay.
+  // locked are waiting on Unlock and stay. So does one being submitted:
+  // it may have been sent, and its page answers with the outcome.
   if (!wasUnlocked) return;
   for (const req of await pendingRequestsStore.list()) {
-    await rejectAndCleanup(req.id, "Wallet locked");
+    await rejectAndCleanup(req.id, "Wallet locked", { onlyIf: (r) => !r.inFlight?.submitting });
   }
 }
 
@@ -453,19 +455,38 @@ function closeOwnedWindow(windowId: number | undefined, delayMs = 0): void {
   else run();
 }
 
+/** A transfer that `claimId` isn't reporting on, and that may have been sent. */
+function transferMayBeSent(req: PendingRequest, claimId: string | undefined): boolean {
+  if (req.type !== "SEND_TRANSFER" && req.type !== "SEND_TOKEN_TRANSFER") return false;
+  return req.inFlight?.submitting === true && req.inFlight.claimId !== claimId;
+}
+
 async function rejectAndCleanup(
   requestId: string,
   reason: string,
-  opts: { closeWindow?: boolean } = {},
-): Promise<void> {
+  opts: { closeWindow?: boolean; claimId?: string; onlyIf?: (req: PendingRequest) => boolean } = {},
+): Promise<boolean> {
   // take(): when the window X, the GC sweep and a Reject click race,
   // only the first one answers the dapp.
-  const pending = await pendingRequestsStore.take(requestId);
-  if (!pending) return;
-  deliverResponseToTab(pending.sourceTabId, requestId, { success: false, error: reason });
+  const pending = await pendingRequestsStore.take(requestId, opts.onlyIf);
+  if (!pending) return false;
+  deliverResponseToTab(pending.sourceTabId, requestId, {
+    success: false,
+    // "Rejected" or "expired" would invite the dapp to send it again.
+    error: transferMayBeSent(pending, opts.claimId)
+      ? "Transfer status unknown: the wallet stopped before it finished, so it may have been sent. Check the wallet before retrying."
+      : reason,
+  });
   // Pending is gone before the window closes, so onRemoved does not
   // deliver a second rejection.
   if (opts.closeWindow !== false) closeOwnedWindow(pending.windowId);
+  return true;
+}
+
+function rejectIfOverdue(requestId: string): Promise<boolean> {
+  return rejectAndCleanup(requestId, "Request expired", {
+    onlyIf: (req) => isPendingRequestOverdue(req, Date.now()),
+  });
 }
 
 async function windowExists(windowId: number): Promise<boolean> {
@@ -484,11 +505,9 @@ async function windowExists(windowId: number): Promise<boolean> {
  */
 async function sweepPendingRequestsOnBoot(): Promise<void> {
   await pendingRequestsStore.dropLegacyMap();
-  const now = Date.now();
   for (const req of await pendingRequestsStore.list()) {
-    if (now - req.createdAt > PENDING_REQUEST_TTL_MS) {
-      await rejectAndCleanup(req.id, "Request expired");
-    } else if (typeof req.windowId === "number" && !(await windowExists(req.windowId))) {
+    if (await rejectIfOverdue(req.id)) continue;
+    if (typeof req.windowId === "number" && !(await windowExists(req.windowId))) {
       await rejectAndCleanup(req.id, "User rejected the request");
     }
   }
@@ -552,13 +571,7 @@ export default defineBackground(() => {
       return;
     }
     if (alarm.name === PENDING_GC_ALARM) {
-      const now = Date.now();
-      const all = await pendingRequestsStore.list();
-      for (const req of all) {
-        if (now - req.createdAt > PENDING_REQUEST_TTL_MS) {
-          await rejectAndCleanup(req.id, "Request expired");
-        }
-      }
+      for (const req of await pendingRequestsStore.list()) await rejectIfOverdue(req.id);
     }
     if (alarm.name === connectorIdleAlarmName && connectorInFlight.size === 0) {
       await closeConnectorTab();
@@ -632,6 +645,19 @@ export default defineBackground(() => {
           (req) => sendResponse(req),
           () => sendResponse(null),
         );
+        return true;
+      }
+
+      if (message?.type === "CLAIM_REQUEST" || message?.type === "RELEASE_REQUEST") {
+        if (!isInternalUiSender(sender) || typeof message.claimId !== "string") {
+          sendResponse({ ok: false, reason: "unavailable" });
+          return false;
+        }
+        const { requestId, claimId } = message;
+        (message.type === "CLAIM_REQUEST"
+          ? pendingRequestsStore.claim(requestId, claimId, message.submitting === true)
+          : pendingRequestsStore.release(requestId, claimId).then(() => ({ ok: true }))
+        ).then(sendResponse);
         return true;
       }
 
@@ -803,7 +829,11 @@ export default defineBackground(() => {
           // SECURITY: only deliver a result for a request that is
           // actually pending. Claim atomically via `take()` so concurrent
           // approve/reject/window-close/GC can only answer the dapp once.
-          const pending = await pendingRequestsStore.take(message.requestId);
+          // The result must come from the page that claimed the request.
+          const pending = await pendingRequestsStore.take(
+            message.requestId,
+            (req) => req.inFlight?.claimId === message.claimId,
+          );
           if (!pending) {
             sendResponse({ ok: false, error: "No matching pending request" });
             return;
@@ -828,8 +858,13 @@ export default defineBackground(() => {
         rejectAndCleanup(
           message.requestId,
           typeof message.reason === "string" ? message.reason : "User rejected the request",
-          { closeWindow: message.keepOpen !== true },
-        ).then(() => sendResponse({ ok: true }));
+          {
+            closeWindow: message.keepOpen !== true,
+            claimId: message.claimId,
+            // Once another page is submitting it, only that page can answer.
+            onlyIf: (req) => !req.inFlight?.submitting || req.inFlight.claimId === message.claimId,
+          },
+        ).then((ok) => sendResponse({ ok }));
         return true;
       }
 
