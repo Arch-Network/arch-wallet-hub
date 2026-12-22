@@ -33,12 +33,11 @@
 
    Orange is picked by role, because no one hue passes WCAG AA in all of
    them:
-   - --color-brand        Arch mark and icon badges only
+   - --color-brand        Arch mark, Home's Receive badge, active nav bar
    - --color-primary      focus rings, borders, tints
    - --color-primary-text accent text and links
    Primary CTAs are not orange: they use the near-black / white ink of
-   --color-cta.
-   The logo SVG files in public/ still carry their own hue (#EC641D). */
+   --color-cta. */
 :root {
   color-scheme: light;
 
@@ -532,32 +531,14 @@ a {
     width: 100%;
   }
 
-  /* Quick actions row -- pill-style buttons feel less cramped */
   html[data-layout="fluid"] .action-bar {
     gap: 12px;
-    padding: 0 0 28px;
-    /* Allow pill buttons to wrap to a second row when the main column
-       isn't wide enough for all four side-by-side. The flex-basis on
-       each button below means we get 4-per-row at >= ~580px content
-       width and a 2x2 grid below that. */
-    flex-wrap: wrap;
+    padding: 0 0 20px;
   }
 
   html[data-layout="fluid"] .action-btn {
-    flex-direction: row;
-    justify-content: center;
-    gap: 10px;
-    padding: 16px 14px;
-    font-size: 15px;
-    border-radius: var(--radius-field);
-    /* basis 130px is just above the natural pill content width so the
-       buttons fit four-up at wide widths and wrap to 2-up at narrow
-       widths, distributing leftover space evenly via flex-grow. */
-    flex: 1 1 130px;
-  }
-
-  html[data-layout="fluid"] .action-btn-icon {
-    font-size: 22px;
+    padding: 16px 14px 14px;
+    font-size: 14px;
   }
 
   /* Portfolio asset rows (Dashboard). The Send asset picker reuses
@@ -636,9 +617,7 @@ a {
   margin-bottom: 6px;
 }
 
-.side-nav-brand-logo {
-  width: 28px;
-  height: 28px;
+.side-nav-brand svg {
   flex-shrink: 0;
 }
 
@@ -687,8 +666,9 @@ a {
 }
 
 .side-nav-item.active {
-  background: var(--accent-glow);
-  color: var(--color-primary-text);
+  background: color-mix(in srgb, var(--color-brand) 10%, transparent);
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
 .side-nav-item .side-nav-icon {
@@ -739,39 +719,22 @@ a {
   flex-shrink: 0;
 }
 
-/* Horizontal brand lockup. Light surfaces show the orange logo; dark
-   surfaces swap to the cream logo (handoff brand rule). */
-.header-logo-img {
-  height: 19px;
-  width: auto;
-  object-fit: contain;
-  display: block;
+/* Two-line wordmark: a one-line "Arch Prime" would squeeze the account
+   pill in the 400px popup. */
+.header-wordmark {
+  width: min-content;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
 }
 
-.header-logo-dark {
-  display: none;
-}
-
-[data-theme="dark"] .header-logo-light {
-  display: none;
-}
-
-[data-theme="dark"] .header-logo-dark {
-  display: block;
-}
-
-/* Generic brand-asset theme swap (logos/marks outside the header):
-   light surfaces show the orange asset, dark surfaces the cream/white one. */
-.brand-swap-dark {
-  display: none;
-}
-
-[data-theme="dark"] .brand-swap-light {
-  display: none;
-}
-
-[data-theme="dark"] .brand-swap-dark {
-  display: block;
+/* The sidebar already carries the lockup. */
+@media (min-width: 560px) {
+  html[data-layout="fluid"] .header-brand {
+    display: none;
+  }
 }
 
 .header-controls {
@@ -789,7 +752,7 @@ a {
   border-radius: 10px;
   background: var(--surface-card);
   border: 1px solid var(--border-card);
-  color: var(--color-primary-text);
+  color: var(--text-secondary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -965,7 +928,8 @@ html[data-layout="fluid"] .account-switcher-label {
 }
 
 .app-nav button.active {
-  color: var(--color-primary-text);
+  color: var(--text-primary);
+  font-weight: 700;
 }
 
 @media (max-width: 380px) {
@@ -985,7 +949,7 @@ html[data-layout="fluid"] .account-switcher-label {
   width: 22px;
   height: 3px;
   border-radius: 0 0 2px 2px;
-  background: var(--color-primary);
+  background: var(--color-brand);
 }
 
 .app-nav button:hover {
@@ -1305,10 +1269,7 @@ html[data-layout="fluid"] .account-switcher-label {
 .action-bar {
   display: flex;
   gap: 8px;
-  /* Space between the action pills and the first section title.
-     Trimmed from 22px -- now that the dashboard is grouped into
-     titled sections the pills don't need such a wide moat. */
-  padding: 0 0 14px;
+  padding: 0 0 12px;
 }
 
 .action-btn {
@@ -1316,20 +1277,21 @@ html[data-layout="fluid"] .account-switcher-label {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 14px 6px;
+  gap: 8px;
+  padding: 12px 6px 10px;
   background: var(--surface-card);
   border: 1px solid var(--border-card);
   border-radius: var(--radius-tile);
+  box-shadow: var(--shadow-card);
   color: var(--text-primary);
   font-size: 12px;
   font-weight: 600;
-  transition: border-color 0.15s, background 0.15s;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
-.action-btn:hover {
+.action-btn:hover:not(:disabled) {
   border-color: var(--border-field);
-  background: var(--surface-subtle);
+  box-shadow: var(--shadow-pop);
 }
 
 .action-btn:disabled {
@@ -1338,16 +1300,25 @@ html[data-layout="fluid"] .account-switcher-label {
 }
 
 .action-btn-icon {
-  font-size: 22px;
-  line-height: 1;
-  color: var(--color-primary-text);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--surface-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .action-btn-icon svg {
-  stroke: var(--accent);
+  width: 18px;
+  height: 18px;
+  stroke-width: 2;
+}
+
+/* One solid brand badge per screen: Receive, as on app.arch.network. */
+.action-btn-primary .action-btn-icon {
+  background: var(--color-brand);
+  color: #ffffff;
 }
 
 /* Secondary destinations (test funding, names, token list) kept out of
@@ -1366,13 +1337,15 @@ html[data-layout="fluid"] .account-switcher-label {
   background: var(--surface-card);
   border: 1px solid var(--border-card);
   border-radius: 999px;
-  transition: border-color 0.15s, background 0.15s;
+  color: var(--text-secondary);
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
 }
 
 .dashboard-links .link-btn:hover:not(:disabled) {
   text-decoration: none;
   border-color: var(--border-field);
   background: var(--surface-subtle);
+  color: var(--text-primary);
 }
 
 .link-btn {
@@ -1428,7 +1401,7 @@ html[data-layout="fluid"] .account-switcher-label {
   align-items: center;
   gap: 12px;
   padding: 12px 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--color-primary) 8%, transparent);
+  border-bottom: 1px solid var(--border-divider);
 }
 
 .asset-row:last-child {
@@ -1439,21 +1412,45 @@ html[data-layout="fluid"] .account-switcher-label {
    flow). Subtle hover so the affordance reads without being noisy. */
 .asset-row.clickable {
   cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background 0.15s;
 }
 
-.asset-row.clickable:hover {
-  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+/* Hover surface for tappable rows. It bleeds past the text into the
+   card padding, and sits behind the row so nothing reflows. */
+.asset-row.clickable,
+.tx-row-link {
+  position: relative;
+  isolation: isolate;
+}
+
+.asset-row.clickable::before,
+.tx-row-link::before {
+  content: "";
+  position: absolute;
+  inset: 3px -8px 4px;
+  z-index: -1;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-primary) 5%, transparent);
+  opacity: 0;
+  transition: opacity 0.16s ease, background 0.1s ease;
+}
+
+.asset-row.clickable:hover::before,
+.tx-row-link:hover::before {
+  opacity: 1;
+}
+
+.asset-row.clickable:active::before,
+.tx-row-link:active::before {
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
 
 /* Unified holdings list -- reuses the base .card chrome; every child
    is a shared .asset-row (or .token-more-row) so the dashboard reads
-   as one continuous list rather than a stack of per-asset boxes.
-   It's now the primary tap surface, so its clickable rows get a touch
-   more hover presence than the default subtle tint. */
-.card.holdings .asset-row.clickable:hover {
-  background: color-mix(in srgb, var(--color-primary) 9%, transparent);
+   as one continuous list rather than a stack of per-asset boxes. The
+   rows supply the vertical rhythm, so the card adds little of its own. */
+.card.holdings {
+  padding: 2px 14px;
 }
 
 /* Keep the collectibles thumbnail strip clear of the trailing chevron. */
@@ -1795,8 +1792,8 @@ html[data-layout="fluid"] .account-switcher-label {
   font-weight: 600;
   font-family: var(--font-body);
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  color: var(--color-primary-text);
+  font-size: 14px;
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1827,7 +1824,7 @@ html[data-layout="fluid"] .account-switcher-label {
   gap: 7px;
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid color-mix(in srgb, var(--color-primary) 8%, transparent);
+  border-top: 1px solid var(--border-divider);
 }
 
 .btc-breakdown-row {
@@ -3768,92 +3765,40 @@ button.address-chip-link:hover {
   margin-bottom: -4px; /* tighten the gap to title without changing the parent's gap */
 }
 
-.onboarding-logo img {
-  width: 56px;
-  height: 56px;
-}
-
-/* ── Animated hero logo (ArchLogoAnimated) ──────────────────
-   Two layered effects:
-   - On mount, each chevron rises + fades in with a stagger
-     (innermost first → outermost last), reading as a "build up"
-     of the mark.
-   - After the build-up, a slow continuous shimmer cycles through
-     the chevrons so the hero never goes fully static. */
-
+/* ── Onboarding brand lockup (ArchLogoAnimated) ───────────── */
 .arch-logo-animated {
-  width: 56px;
-  height: 56px;
-  display: block;
-  overflow: visible;
-  /* Counter-scale the halo's breath so the glyph itself stays
-     visually fixed while the surrounding glow swells. */
-  animation: arch-logo-counter 4.2s ease-in-out infinite;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
 }
 
-.arch-logo-animated__chevron {
+.arch-hero-mark {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+
+.arch-hero-mark > svg {
+  grid-area: 1 / 1;
+}
+
+.arch-hero-pixels {
+  shape-rendering: crispEdges;
   opacity: 0;
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
-  /* Continuous cascade: each chevron rises in, holds, then
-     dissolves upward, looping forever. The per-chevron --i
-     staggers the start so the cascade reads as a wave
-     (innermost → outermost), then the whole mark briefly
-     dissolves before rebuilding. */
-  animation: arch-chevron-loop 4.2s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
-  animation-delay: calc(var(--i, 0) * 180ms);
 }
 
-@keyframes arch-chevron-loop {
-  0%   { opacity: 0; transform: translateY(8%) scale(0.9); }
-  18%  { opacity: 1; transform: translateY(0)  scale(1); }
-  70%  { opacity: 1; transform: translateY(0)  scale(1); }
-  88%  { opacity: 0; transform: translateY(-4%) scale(1.04); }
-  100% { opacity: 0; transform: translateY(8%) scale(0.9); }
+.arch-hero-pixels rect {
+  fill: var(--color-brand);
 }
 
-/* Metallic flare: a bright specular streak that travels left → right
-   across the chevron silhouette once per cycle. The rect starts
-   parked off-screen left, glides across during the cascade's peak
-   visibility window (~25–70% of the cycle), then sits parked
-   off-screen right until the next loop. Same total duration as the
-   chevron loop so the sweep and the cascade stay in lockstep. */
-.arch-logo-animated__flare {
-  transform-box: fill-box;
-  transform-origin: 0 0;
-  mix-blend-mode: screen;
-  will-change: transform;
-  animation: arch-logo-flare 4.2s ease-in-out infinite;
-}
-
-@keyframes arch-logo-flare {
-  0%, 25%   { transform: translateX(0); }
-  70%, 100% { transform: translateX(1700px); }
-}
-
-@keyframes arch-logo-halo {
-  0%, 100% { transform: scale(1); }
-  50%      { transform: scale(1.08); }
-}
-
-@keyframes arch-logo-counter {
-  /* Inverse of arch-logo-halo so the glyph stays put while the
-     halo breathes. 1 / 1.08 ≈ 0.9259. */
-  0%, 100% { transform: scale(1); }
-  50%      { transform: scale(0.9259); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .onboarding-logo,
-  .arch-logo-animated,
-  .arch-logo-animated__flare {
-    animation: none;
-  }
-  .arch-logo-animated__chevron {
-    opacity: 1;
-    transform: none;
-    animation: none;
-  }
+.onboarding-wordmark {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: var(--text-primary);
 }
 
 .onboarding-title {
@@ -4285,9 +4230,9 @@ button.address-chip-link:hover {
 }
 
 .skeleton-action {
-  height: 64px;
+  height: 88px;
   flex: 1;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-tile);
 }
 
 @keyframes shimmer {
@@ -4500,7 +4445,7 @@ button.address-chip-link:hover {
   cursor: pointer;
   transition: background 0.15s;
   color: var(--text-muted);
-  border-bottom: 1px solid color-mix(in srgb, var(--color-primary) 8%, transparent);
+  border-bottom: 1px solid var(--border-divider);
 }
 
 .token-more-row:last-child {
@@ -4937,10 +4882,6 @@ button.address-chip-link:hover {
   text-decoration: none;
   color: inherit;
   display: block;
-}
-
-.tx-row-link:hover {
-  background: var(--bg-hover);
 }
 
 .tx-row-compact {
@@ -6112,4 +6053,289 @@ button.address-chip-link:hover {
 
 .key-material-frame-import iframe {
   height: 280px;
+}
+
+/* ═══════════════════ Motion ═══════════════════ */
+
+/* Decorative motion only, all of it inside `no-preference`. Approve,
+   blind-sign, seed and key-export screens get none: selectors here stay
+   scoped to Home, the wallet chrome and the hero mark. */
+
+:root {
+  --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --hero-glow: 22%;
+}
+
+[data-theme="dark"] {
+  --hero-glow: 42%;
+}
+
+/* One indicator per control that travels to the active item. Browsers
+   without anchor scoping keep the per-item styles above. */
+@supports (anchor-scope: --active-item) {
+  .app-nav,
+  .app-sidebar,
+  .segmented,
+  .receive-segmented {
+    position: relative;
+    anchor-scope: --active-item;
+  }
+
+  .app-nav button.active,
+  .side-nav-item.active,
+  .segmented button.active,
+  .receive-segment.active {
+    anchor-name: --active-item;
+  }
+
+  .side-nav-item,
+  .segmented button,
+  .receive-segment {
+    position: relative;
+  }
+
+  .app-nav button.active::before {
+    content: none;
+  }
+
+  .side-nav-item.active,
+  .segmented button.active,
+  .receive-segment.active {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  .app-nav:has(button.active)::before,
+  .app-sidebar:has(.side-nav-item.active)::before,
+  .segmented:has(button.active)::before,
+  .receive-segmented:has(.receive-segment.active)::before {
+    content: "";
+    position: absolute;
+    position-anchor: --active-item;
+    top: anchor(top);
+    left: anchor(left);
+    width: anchor-size(width);
+    height: anchor-size(height);
+    pointer-events: none;
+  }
+
+  .app-nav:has(button.active)::before {
+    left: calc(anchor(center) - 11px);
+    width: 22px;
+    height: 3px;
+    border-radius: 0 0 2px 2px;
+    background: var(--color-brand);
+  }
+
+  .app-sidebar:has(.side-nav-item.active)::before {
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--color-brand) 10%, transparent);
+  }
+
+  .segmented:has(button.active)::before,
+  .receive-segmented:has(.receive-segment.active)::before {
+    border: 1px solid var(--segment-thumb-border);
+    border-radius: var(--radius-pill);
+    background: var(--segment-thumb);
+    box-shadow: var(--shadow-seg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-nav::before,
+  .app-sidebar::before,
+  .segmented::before,
+  .receive-segmented::before {
+    transition: top 0.22s var(--ease-settle), left 0.22s var(--ease-settle),
+      width 0.22s var(--ease-settle);
+  }
+
+  /* In onboarding only the recovery phrase step has a switch. It holds still. */
+  .onboarding .segmented::before,
+  .onboarding:has(.segmented) .onboarding-progress-dot {
+    transition: none;
+  }
+
+  .nav-icon {
+    transition: transform 0.24s var(--ease-spring);
+  }
+
+  /* ── Hero mark ── */
+
+  .arch-hero-pixels {
+    animation: hero-pixels-resolve 0.76s linear;
+  }
+
+  .arch-hero-pixels rect {
+    animation: hero-pixel-ignite 0.26s ease-out backwards;
+    animation-delay: calc(var(--step) * 34ms);
+  }
+
+  .arch-hero-pixels + svg {
+    animation: hero-mark-resolve 0.76s linear;
+  }
+
+  .arch-hero-mark::before {
+    content: "";
+    position: absolute;
+    inset: -36px;
+    background: radial-gradient(
+      closest-side,
+      color-mix(in srgb, var(--color-brand) var(--hero-glow), transparent),
+      color-mix(in srgb, var(--color-brand) calc(var(--hero-glow) * 0.4), transparent) 45%,
+      color-mix(in srgb, var(--color-brand) calc(var(--hero-glow) * 0.1), transparent) 75%,
+      transparent
+    );
+    opacity: 0;
+    pointer-events: none;
+    animation: hero-glow 1.1s ease-out 0.1s;
+  }
+
+  .arch-logo-animated .onboarding-wordmark {
+    animation: rise-in 0.36s var(--ease-settle) 0.5s backwards;
+  }
+
+  /* ── Home entrance ── */
+
+  .action-bar > .action-btn,
+  .dashboard-links > .link-btn,
+  .holdings > .asset-row:not(:has(> .skeleton)),
+  .holdings > .token-more-row,
+  .dashboard-grid .tx-row-link {
+    animation: rise-in 0.2s var(--ease-settle) backwards;
+  }
+
+  .action-bar > :nth-child(2),
+  .dashboard-links > :nth-child(2),
+  .holdings > :nth-child(2),
+  .dashboard-grid .tx-row-link:nth-child(2) { animation-delay: 30ms; }
+
+  .action-bar > :nth-child(3),
+  .dashboard-links > :nth-child(3),
+  .holdings > :nth-child(3),
+  .dashboard-grid .tx-row-link:nth-child(3) { animation-delay: 60ms; }
+
+  .holdings > :nth-child(4),
+  .dashboard-grid .tx-row-link:nth-child(4) { animation-delay: 90ms; }
+
+  .holdings > :nth-child(n + 5),
+  .dashboard-grid .tx-row-link:nth-child(n + 5) { animation-delay: 120ms; }
+
+  /* ── Quick actions and chips ── */
+
+  .action-btn {
+    position: relative;
+    transition: transform 0.24s var(--ease-spring), border-color 0.15s, box-shadow 0.2s;
+  }
+
+  .action-btn-icon svg {
+    transition: transform 0.3s var(--ease-spring);
+  }
+
+  .dashboard-links .link-btn {
+    transition: transform 0.2s var(--ease-spring), border-color 0.15s, background 0.15s, color 0.15s;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .action-btn:hover:not(:disabled) {
+      transform: translateY(-2px);
+    }
+
+    /* Keeps the pointer inside a lifted tile when it rests on the bottom edge. */
+    .action-btn:hover:not(:disabled)::after {
+      content: "";
+      position: absolute;
+      inset: 100% 0 -4px;
+    }
+
+    .dashboard-links .link-btn:hover:not(:disabled) {
+      transform: translateY(-1px);
+    }
+
+    .action-btn:hover:not(:disabled):nth-child(1) .action-btn-icon svg {
+      transform: translate(2px, -2px);
+    }
+
+    .action-btn:hover:not(:disabled):nth-child(2) .action-btn-icon svg {
+      transform: translateY(2px);
+    }
+
+    .action-btn:hover:not(:disabled):nth-child(3) .action-btn-icon svg {
+      transform: rotate(180deg);
+    }
+
+    .asset-row.clickable:hover .inscription-gallery-chevron {
+      transform: translateX(2px);
+    }
+  }
+
+  .action-btn:active:not(:disabled),
+  .dashboard-links .link-btn:active:not(:disabled) {
+    transform: scale(0.98);
+    transition-duration: 0.08s;
+  }
+
+  .inscription-gallery-chevron {
+    transition: transform 0.2s var(--ease-settle);
+  }
+
+  /* ── Copy feedback ── */
+
+  .copy-check {
+    animation: check-pop 0.26s var(--ease-settle);
+  }
+
+  .copy-check path {
+    stroke-dasharray: 1;
+    animation: check-draw 0.22s var(--ease-settle) backwards;
+  }
+}
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@keyframes hero-pixel-ignite {
+  from { opacity: 0; fill: color-mix(in srgb, var(--color-brand) 35%, #ffffff); }
+  45% { opacity: 1; fill: color-mix(in srgb, var(--color-brand) 55%, #ffffff); }
+  to { opacity: 1; fill: var(--color-brand); }
+}
+
+@keyframes hero-pixels-resolve {
+  0%, 78% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes hero-mark-resolve {
+  0%, 72% { opacity: 0; }
+  92%, 100% { opacity: 1; }
+}
+
+@keyframes hero-glow {
+  0% { opacity: 0; transform: scale(0.7); }
+  50% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.08); }
+}
+
+@keyframes check-pop {
+  from { transform: scale(0.85); }
+  60% { transform: scale(1.12); }
+}
+
+@keyframes check-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+/* Everything else in the sheet holds still too. Spinners keep turning:
+   they are the only sign that work is in progress. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.spinner, .spinning),
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

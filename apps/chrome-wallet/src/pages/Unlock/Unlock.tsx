@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import ForgotPasswordHelp from "../../components/ForgotPasswordHelp";
 import { hasRecoverableAccountHint, hasSeedWalletHint } from "../../state/account-hints";
 import ErrorBanner from "../../components/ErrorBanner";
+import ArchLogoAnimated from "../../components/ArchLogoAnimated";
 
 interface UnlockProps {
   /** Called when the user submits a password. Throws on bad password. */
@@ -54,8 +55,7 @@ export default function Unlock({ onUnlock }: UnlockProps) {
   return (
     <div className="onboarding">
       <div className="onboarding-logo">
-        <img src="/arch-mark-orange.svg" alt="Arch" className="brand-swap-light" style={{ width: 64, height: 64 }} />
-        <img src="/arch-mark-white.svg" alt="Arch" className="brand-swap-dark" style={{ width: 64, height: 64 }} />
+        <ArchLogoAnimated wordmark={false} />
       </div>
       <h1 className="onboarding-title">Welcome back</h1>
       <p className="onboarding-sub">Enter your password to unlock the wallet.</p>

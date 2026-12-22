@@ -5,10 +5,8 @@ interface NavIconProps {
 }
 
 // Flat line icons per the rebrand: a single currentColor stroke, no
-// filled backgrounds. The active tab tints currentColor to the primary
-// orange via `.nav-item.active` / `.side-nav-item.active` in global.css,
-// so these icons stay theme-agnostic and inherit their color. The active
-// icon also draws a slightly heavier stroke.
+// filled backgrounds. They inherit their color from the nav item, so they
+// stay theme-agnostic. The active icon draws a slightly heavier stroke.
 function Glyph({ active, children }: NavIconProps & { children: ReactNode }) {
   return (
     <svg
