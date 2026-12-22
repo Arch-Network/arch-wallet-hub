@@ -358,34 +358,70 @@ function delay(ms: number): Promise<void> {
 /**
  * Serialized into the wallet.arch.network page. Must not close over
  * extension modules: Chrome calls this function in the page world.
+ *
+ * The wallet's CSS tokens and fonts don't exist there either, so the Arch
+ * Prime values from global.css are repeated here as literals.
  */
 function installPasskeyCeremony(request: CeremonyRequest): void {
+  const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const theme = dark
+    ? {
+        canvas: "#0d0d0f",
+        card: "#16161a",
+        border: "#26262b",
+        text: "#f3f2ee",
+        secondary: "#a1a1a9",
+        cta: "#f3f2ee",
+        onCta: "#16161a",
+        danger: "#f87171",
+      }
+    : {
+        canvas: "#f2f2f2",
+        card: "#ffffff",
+        border: "#e5e5e8",
+        text: "#16161a",
+        secondary: "#5c5c64",
+        cta: "#16161a",
+        onCta: "#ffffff",
+        danger: "#b91c1c",
+      };
   const root = document.createElement("div");
-  root.style.cssText =
-    "font-family:system-ui,sans-serif;background:#0e0f12;color:#f4f4f5;min-height:100vh;margin:0;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;";
+  root.style.cssText = `font-family:system-ui,-apple-system,sans-serif;background:${theme.canvas};color:${theme.text};min-height:100vh;margin:0;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;`;
   const card = document.createElement("div");
-  card.style.cssText = "max-width:380px;";
+  card.style.cssText = `width:100%;max-width:380px;padding:24px;box-sizing:border-box;background:${theme.card};border:1px solid ${theme.border};border-radius:16px;`;
+  // Arch Prime's single-chevron mark, the same path as ArchIcon.
+  const mark = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  mark.setAttribute("viewBox", "0 0 544 393");
+  mark.setAttribute("width", "36");
+  mark.setAttribute("height", "26");
+  mark.setAttribute("aria-hidden", "true");
+  mark.style.cssText = "display:block;margin:0 0 16px;";
+  const chevron = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  chevron.setAttribute(
+    "d",
+    "M92.3 392.3H5.5C1.2 392.3-1.4 387.6.8 384L226.9 24.7C236.7 9.3 253.5 0 272 0s35.3 9.2 45 24.7L543.1 384c2.3 3.6-.3 8.3-4.7 8.3H451.2c-1.9 0-3.7-1-4.7-2.6L306.3 166.2c-3.7-5.9-8.8-10.6-14.7-13.9-5.9-3.3-12.6-5-19.7-5-14.1 0-26.9 7-34.4 18.9L97 389.8c-1 1.6-2.8 2.5-4.7 2.5Z",
+  );
+  chevron.setAttribute("fill", "#ff5e00");
+  mark.append(chevron);
   const title = document.createElement("h1");
   title.textContent = "Confirm your passkey";
-  title.style.cssText = "font-size:20px;margin:0 0 8px;";
+  title.style.cssText = "font-size:20px;line-height:1.3;margin:0 0 8px;";
   const copy = document.createElement("p");
   copy.textContent =
     "Choose iCloud Keychain, 1Password, or a security key. This page is wallet.arch.network, which those providers require.";
-  copy.style.cssText = "font-size:14px;line-height:1.45;margin:0 0 16px;color:#d4d4d8;";
+  copy.style.cssText = `font-size:14px;line-height:1.45;margin:0 0 20px;color:${theme.secondary};`;
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = "Continue";
-  button.style.cssText =
-    "background:#f97316;color:#111;border:0;border-radius:10px;padding:10px 16px;font-size:14px;font-weight:650;cursor:pointer;";
+  button.style.cssText = `display:block;width:100%;background:${theme.cta};color:${theme.onCta};border:0;border-radius:999px;padding:12px 16px;font-family:inherit;font-size:14px;font-weight:650;cursor:pointer;`;
   const error = document.createElement("p");
-  error.style.cssText = "font-size:13px;color:#fca5a5;min-height:1.2em;margin:12px 0 0;";
-  card.append(title, copy, button, error);
+  error.style.cssText = `font-size:13px;color:${theme.danger};min-height:1.2em;margin:12px 0 0;`;
+  card.append(mark, title, copy, button, error);
   if (request.kind === "get" && request.allowExtensionFallback) {
     const fallback = document.createElement("button");
     fallback.type = "button";
     fallback.textContent = request.fallbackLabel;
-    fallback.style.cssText =
-      "display:block;margin-top:14px;background:transparent;color:#d4d4d8;border:0;padding:0;font-size:13px;text-decoration:underline;cursor:pointer;";
+    fallback.style.cssText = `display:block;margin:4px auto 0;background:transparent;color:${theme.secondary};border:0;padding:4px 0;font-family:inherit;font-size:13px;text-decoration:underline;cursor:pointer;`;
     fallback.addEventListener("click", () => {
       (window as unknown as { __archPasskeyResult?: { status: "extension" } }).__archPasskeyResult =
         { status: "extension" };
@@ -398,6 +434,8 @@ function installPasskeyCeremony(request: CeremonyRequest): void {
   }
   document.body.replaceChildren(root);
   document.body.style.margin = "0";
+  document.body.style.background = theme.canvas;
+  document.documentElement.style.colorScheme = dark ? "dark" : "light";
 
   const toBase64Url = (value: ArrayBuffer) => {
     const bytes = new Uint8Array(value);
