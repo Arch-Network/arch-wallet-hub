@@ -3,6 +3,7 @@ import * as bitcoin from "bitcoinjs-lib";
 import { existsSync } from "node:fs";
 
 import { MNEMONIC, SEED_KEYS, USER } from "../src/prime/__tests__/bridge-fixtures";
+import { PRIME_BADGE_ALERTS_KEY } from "../src/prime/types";
 import bs58 from "bs58";
 import { FakeHub, HUB_URL } from "./fake-hub";
 import { ADDRESS, AUSD_ADDRESS, AUSD_TOKEN, FakePrime, PAYOUT_TXID, VAULT_ADDRESS } from "./fake-prime";
@@ -158,6 +159,104 @@ test.describe("Arch Prime funding", () => {
 
     await expect(popup.getByTestId("prime-fund-unknown")).toContainText("Don't withdraw again");
     await expect(button(/try again|retry|confirm/i)).toHaveCount(0);
+  });
+
+  test("keeps an unknown deposit on screen until it is dismissed", async () => {
+    let broadcasts = 0;
+    await context.route(
+      (url) => url.href.startsWith(HUB_URL) && url.pathname.includes("/btc/tx"),
+      (route) => {
+        if (route.request().method() === "POST") broadcasts++;
+        // The broadcast and the lookup that would settle it both fail.
+        const message = "Indexer error 500 Bad (https://i.test): no";
+        return route.fulfill({
+          status: 502,
+          contentType: "application/json",
+          body: JSON.stringify({ statusCode: 502, error: "BadGateway", message }),
+        });
+      },
+    );
+    await open("/prime/fund");
+    await amount().fill("0.05");
+    await button("Review deposit").click();
+    await button("Confirm and sign").click();
+    const unknown = popup.getByTestId("prime-fund-unknown");
+    await expect(unknown).toContainText("may have been sent");
+
+    await button("Withdraw").click();
+    await expect(popup.getByLabel("Bitcoin address")).toBeVisible();
+    await button("Deposit").click();
+    await expect(unknown).toBeVisible();
+
+    await button("View bridge activity").click();
+    await expect(popup.getByTestId("prime-empty-state")).toBeVisible();
+    await popup.goto(`${baseUrl}#/prime/fund`);
+    await expect(unknown).toBeVisible();
+    await expect(button("Review deposit")).toHaveCount(0);
+
+    await button("I've checked, dismiss").click();
+    await expect(amount()).toBeVisible();
+    expect(broadcasts).toBe(1);
+  });
+
+  test("holds Back and the navigation while a send is in flight", async () => {
+    let answer!: () => void;
+    prime.admitReply = new Promise((resolve) => (answer = resolve));
+    await open("/prime/fund?tab=withdraw");
+    await amount().fill("0.02");
+    await popup.getByLabel("Bitcoin address").fill(DESTINATION);
+    await button("Review withdrawal").click();
+    const nav = popup.locator("nav").getByRole("button");
+    await expect(nav.first()).toBeEnabled();
+
+    await button("Confirm and sign").click();
+    await expect.poll(() => prime.admitted.length).toBe(1);
+    await expect(popup.getByRole("button", { name: "Back", exact: true }).first()).toBeDisabled();
+    for (const item of await nav.all()) await expect(item).toBeDisabled();
+
+    answer();
+    await expect(popup.getByTestId("prime-fund-sent")).toBeVisible();
+    await expect(nav.first()).toBeEnabled();
+  });
+
+  test("asks the bridge a few times and then leaves it alone", async () => {
+    await open("/settings");
+    // The toolbar badge reads the same hosts.
+    await popup.evaluate((key) => chrome.storage.local.set({ [key]: false }), PRIME_BADGE_ALERTS_KEY);
+    await popup.waitForTimeout(1_000);
+    for (const query of ["", "?tab=withdraw", "?asset=ausd"]) {
+      await popup.goto(`${baseUrl}#/settings`);
+      prime.calls.length = 0;
+      await popup.goto(`${baseUrl}#/prime/fund${query}`);
+      await popup.waitForTimeout(2_000);
+      expect(prime.calls.length, query).toBeGreaterThan(0);
+      expect(prime.calls.length, query).toBeLessThanOrEqual(4);
+    }
+  });
+
+  test("says why the bridge can't be read, and offers a retry", async () => {
+    prime.failures["/deposit/readyz"] = [451, { error: "region_restricted" }];
+    prime.failures["/ausd-bridge/config"] = [451, {}];
+    await open("/prime/fund");
+    const alert = popup.getByRole("alert");
+    for (const query of ["", "?tab=withdraw", "?asset=ausd"]) {
+      await popup.goto(`${baseUrl}#/settings`);
+      await popup.goto(`${baseUrl}#/prime/fund${query}`);
+      await expect(alert).toContainText("isn't available in your region");
+      await expect(button("Retry")).toBeVisible();
+      await expect(popup.getByText("Checking the bridge")).toHaveCount(0);
+    }
+
+    await context.route("https://app.arch.network/api/deposit/readyz", (route) => route.abort());
+    await popup.goto(`${baseUrl}#/settings`);
+    await popup.goto(`${baseUrl}#/prime/fund`);
+    await expect(alert).toContainText("Arch Prime didn't answer");
+
+    await context.unroute("https://app.arch.network/api/deposit/readyz");
+    delete prime.failures["/deposit/readyz"];
+    await button("Retry").click();
+    await expect(popup.getByText("Checking the bridge")).toHaveCount(0);
+    await expect(alert).toHaveCount(0);
   });
 
   test("shows a USDC address after signing in, and forgets the session on lock", async () => {

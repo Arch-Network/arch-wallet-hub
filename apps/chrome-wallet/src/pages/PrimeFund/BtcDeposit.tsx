@@ -97,7 +97,12 @@ export default function BtcDeposit({ account, initial, onReviewing }: FormProps)
 
   if (step.name === "unknown") {
     return (
-      <ResultStep tone="unknown" title="This deposit may have been sent" txid={step.details.txid}>
+      <ResultStep
+        tone="unknown"
+        title="This deposit may have been sent"
+        txid={step.details.txid}
+        onDismiss={() => void flow.acknowledge()}
+      >
         <p>
           The wallet didn't get a clear answer from the Bitcoin network. Check the transaction and your balance before
           you deposit again, or you may send it twice.
@@ -125,7 +130,9 @@ export default function BtcDeposit({ account, initial, onReviewing }: FormProps)
         hint={
           status
             ? `From ${formatSatsAsBtc(status.minDepositSats)} to ${formatSatsAsBtc(status.maxDepositSats)} BTC. Bridge fee ${formatSatsAsBtc(status.depositFeeSats)} BTC.`
-            : "Checking the bridge…"
+            : statusError
+              ? ""
+              : "Checking the bridge…"
         }
       />
       <p className="prime-fund-note">Your BTC becomes aBTC in your Prime Main account after 3 confirmations.</p>

@@ -99,6 +99,7 @@ export default function BtcWithdraw({ account, initial, onReviewing }: FormProps
         tone={sent ? "sent" : "unknown"}
         title={sent ? "Withdrawal submitted" : "This withdrawal may have been sent"}
         txid={tracked?.payoutTxid}
+        onDismiss={step.name === "unknown" ? () => void flow.acknowledge() : undefined}
       >
         <p>
           {sent
@@ -139,7 +140,9 @@ export default function BtcWithdraw({ account, initial, onReviewing }: FormProps
         hint={
           status
             ? `From ${formatSatsAsBtc(status.minWithdrawalSats)} to ${formatSatsAsBtc(status.maxWithdrawalSats)} BTC.`
-            : "Checking the bridge…"
+            : statusError
+              ? ""
+              : "Checking the bridge…"
         }
       />
       <div className="form-field">

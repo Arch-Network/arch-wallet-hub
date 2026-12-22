@@ -22,9 +22,11 @@ import {
   type BtcWithdrawalPreview,
   type FundingApi,
   FundingError,
+  type FundingPreview,
   type FundingReceipt,
   type FundingResponse,
 } from "./funding-types";
+import { createUnresolvedTransfers } from "./unresolved-transfers";
 import type { WithdrawalRequest } from "./withdrawal-message";
 
 const PREVIEW_TTL_MS = 2 * 60_000;
@@ -52,6 +54,7 @@ export function createFunding(deps: FundingDeps) {
   const ausd = new AusdSession();
   /** The latest preview. Asking for another one replaces it. */
   let prepared: Prepared | null = null;
+  const unresolved = createUnresolvedTransfers();
   let signing = false;
   let locks = 0;
 
@@ -59,6 +62,7 @@ export function createFunding(deps: FundingDeps) {
   function wipe(): void {
     locks++;
     prepared = null;
+    unresolved.clear();
     ausd.wipe();
   }
 
@@ -116,6 +120,7 @@ export function createFunding(deps: FundingDeps) {
     prepared = null;
     const startedAt = locks;
     const { account, address, user } = await active();
+    unresolved.refuseWhilePending(account.id, "btc-deposit");
     const status = await checkOpen(user, "deposit");
     checkAmount(amountSats, status.minDepositSats, status.maxDepositSats);
     const depositAddress = await registerDeposit(user);
@@ -147,6 +152,7 @@ export function createFunding(deps: FundingDeps) {
     prepared = null;
     const startedAt = locks;
     const { account, user } = await active();
+    unresolved.refuseWhilePending(account.id, "btc-withdrawal");
     const checked = checkBtcAddress(String(destination), "mainnet");
     if (!checked.ok) throw new FundingError("invalid_destination");
     const status = await checkOpen(user, "withdrawal");
@@ -176,6 +182,8 @@ export function createFunding(deps: FundingDeps) {
       if (!job || job.preview.id !== previewId || job.accountId !== signer.account.id || job.preview.expiresAt <= Date.now()) {
         throw new FundingError("preview_expired");
       }
+      // Previewed before an earlier send of this kind turned out unclear.
+      unresolved.refuseWhilePending(signer.account.id, job.preview.kind);
       prepared = null;
       try {
         return await signAndSend(job, signer, assertUnlocked);
@@ -185,6 +193,9 @@ export function createFunding(deps: FundingDeps) {
         if (err.code === "session_needed") {
           assertUnlocked();
           prepared ??= job;
+        }
+        if (err.code === "outcome_unknown") {
+          unresolved.add(signer.account.id, { preview: job.preview, details: err.details ?? {} });
         }
         throw err;
       }
@@ -216,11 +227,15 @@ export function createFunding(deps: FundingDeps) {
 
   const ausdUser = ({ account, publicKeyHex }: ActiveAccount) => ({ accountId: account.id, publicKeyHex });
 
+  const activeAccountId = async () => (await active()).account.id;
+
   const api: FundingApi = {
     btcStatus: async () => readBtcBridgeStatus((await active()).user),
     previewBtcDeposit,
     previewBtcWithdrawal,
     confirm,
+    unresolved: async (kind: FundingPreview["kind"]) => unresolved.get(await activeAccountId(), kind),
+    acknowledge: async (kind: FundingPreview["kind"]) => unresolved.delete(await activeAccountId(), kind),
     trackBtcWithdrawal: async (nonce) => trackWithdrawal((await active()).user, String(nonce)),
     async ausdStatus() {
       await active();
@@ -253,9 +268,10 @@ export function createFunding(deps: FundingDeps) {
     }
   }
 
-  /** Call when the stored wallet changes: a session is only good for the account that opened it. */
+  /** Call when the stored wallet changes: a session and a warning are only good for their account. */
   async function onWalletChange(): Promise<void> {
     const state = await deps.getState();
+    unresolved.keepOnlyFor(state.activeAccountId);
     ausd.keepOnlyFor(state.network === "mainnet" ? state.activeAccountId : null);
   }
 

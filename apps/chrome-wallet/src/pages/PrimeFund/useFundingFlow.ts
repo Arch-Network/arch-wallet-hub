@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useHoldNavigation } from "../../hooks/useNavigationHold";
 import { funding } from "../../prime/funding-client";
 import { fundingErrorText } from "../../prime/funding-copy";
 import { FundingError, type FundingPreview, type FundingReceipt } from "../../prime/funding-types";
@@ -20,7 +21,7 @@ export type FlowStep<P extends FundingPreview> =
  */
 export function useFundingFlow<P extends FundingPreview>(
   account: WalletAccount,
-  tab: string,
+  tab: "deposit" | "withdraw",
   onReviewing: (reviewing: boolean) => void,
 ) {
   const [step, setStep] = useState<FlowStep<P>>({ name: "form" });
@@ -28,12 +29,27 @@ export function useFundingFlow<P extends FundingPreview>(
   const [error, setError] = useState<string | null>(null);
   const running = useRef(false);
   const { gate, withSession } = useSigningSession(account);
+  const kind: FundingPreview["kind"] = tab === "deposit" ? "btc-deposit" : "btc-withdrawal";
 
   const reviewing = step.name === "review";
   useEffect(() => {
     onReviewing(reviewing);
     return () => onReviewing(false);
   }, [reviewing, onReviewing]);
+
+  // Busy on the review step means a confirmation is on its way. While an email
+  // code is being asked for, nothing is, and the user may walk away.
+  useHoldNavigation(reviewing && busy && !gate);
+
+  /** The worker's record of an unclear send outlives this form. True if there was one. */
+  const showUnresolved = useCallback(async () => {
+    const record = await funding.unresolved(kind).catch(() => null);
+    if (record) setStep({ name: "unknown", preview: record.preview as P, details: record.details });
+    return !!record;
+  }, [kind]);
+  useEffect(() => {
+    void showUnresolved();
+  }, [showUnresolved]);
 
   const run = useCallback(async (task: () => Promise<void>) => {
     if (running.current) return;
@@ -58,9 +74,14 @@ export function useFundingFlow<P extends FundingPreview>(
           const query = new URLSearchParams({ tab, ...fields });
           if (await reopenForExternalSigning(`/prime/fund?${query}`)) return;
         }
-        setStep({ name: "review", preview: await request() });
+        try {
+          setStep({ name: "review", preview: await request() });
+        } catch (err) {
+          const unclear = err instanceof FundingError && err.code === "outcome_unknown";
+          if (!unclear || !(await showUnresolved())) throw err;
+        }
       }),
-    [run, account, tab],
+    [run, account, tab, showUnresolved],
   );
 
   const confirm = useCallback(
@@ -71,7 +92,7 @@ export function useFundingFlow<P extends FundingPreview>(
           setStep({ name: "sent", preview, receipt });
         } catch (err) {
           if (err instanceof FundingError && err.code === "outcome_unknown") {
-            setStep({ name: "unknown", preview, details: err.details ?? {} });
+            if (!(await showUnresolved())) setStep({ name: "unknown", preview, details: err.details ?? {} });
             return;
           }
           // The worker drops a preview it has tried, so this one is spent.
@@ -79,7 +100,17 @@ export function useFundingFlow<P extends FundingPreview>(
           throw err;
         }
       }),
-    [run, withSession],
+    [run, withSession, showUnresolved],
+  );
+
+  /** The user has checked what happened to an unclear send. */
+  const acknowledge = useCallback(
+    () =>
+      run(async () => {
+        await funding.acknowledge(kind);
+        setStep({ name: "form" });
+      }),
+    [run, kind],
   );
 
   const back = useCallback(() => {
@@ -87,5 +118,5 @@ export function useFundingFlow<P extends FundingPreview>(
     setError(null);
   }, []);
 
-  return { step, busy, error, gate, review, confirm, back };
+  return { step, busy, error, gate, review, confirm, back, acknowledge };
 }

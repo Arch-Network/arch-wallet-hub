@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { refreshPrimeBadge, type BadgeActionApi } from "../badge";
+import { invalidatePrimeBadge, refreshPrimeBadge, type BadgeActionApi } from "../badge";
 import type { PrimePortfolioSnapshot } from "../types";
 
 function makeAction() {
@@ -172,5 +172,44 @@ describe("refreshPrimeBadge", () => {
 
     expect(badge).toBe("none");
     expect(action.setBadgeText).toHaveBeenCalledWith({ text: "" });
+  });
+});
+
+describe("a read that resolves after the wallet moved on", () => {
+  async function slowRead(meanwhile: (wallet: { unlocked: boolean; network: "mainnet" | "testnet4" }) => void) {
+    const { action } = makeAction();
+    const wallet = { unlocked: true, network: "mainnet" as "mainnet" | "testnet4" };
+    let resolve!: (snapshot: PrimePortfolioSnapshot) => void;
+    const getPortfolio = vi.fn(() => new Promise<PrimePortfolioSnapshot>((done) => (resolve = done)));
+    const refreshing = refreshPrimeBadge({
+      isUnlocked: async () => wallet.unlocked,
+      isAlertsEnabled: async () => true,
+      getState: async () => ({ ...MAINNET_STATE, network: wallet.network }),
+      client: { getPortfolio },
+      action,
+    });
+    await vi.waitFor(() => expect(getPortfolio).toHaveBeenCalled());
+    meanwhile(wallet);
+    resolve(makeSnapshot(84.2, 2.6));
+    return { badge: await refreshing, action };
+  }
+
+  it.each([
+    ["lock", (wallet: { unlocked: boolean }) => void (wallet.unlocked = false)],
+    ["a switch to testnet4", (wallet: { network: string }) => void (wallet.network = "testnet4")],
+  ])("leaves the badge cleared after %s", async (_name, change) => {
+    const { badge, action } = await slowRead((wallet) => {
+      change(wallet);
+      invalidatePrimeBadge();
+    });
+    expect(badge).toBe("none");
+    expect(action.setBadgeText).not.toHaveBeenCalledWith({ text: "!" });
+    expect(action.setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+  });
+
+  it("isn't applied after a lock and unlock, though the wallet looks the same", async () => {
+    const { badge, action } = await slowRead(() => invalidatePrimeBadge());
+    expect(badge).toBe("none");
+    expect(action.setBadgeText).not.toHaveBeenCalled();
   });
 });

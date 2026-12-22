@@ -33,14 +33,28 @@ export async function applyPrimeBadge(
     return;
   }
   try {
-    await action.setBadgeBackgroundColor({ color: BADGE_COLORS[badge] });
-    if (action.setBadgeTextColor) {
-      await action.setBadgeTextColor({ color: "#ffffff" });
-    }
-    await action.setBadgeText({ text: "!" });
+    // Issued together: a clear asked for afterwards must not land between them.
+    await Promise.all([
+      action.setBadgeBackgroundColor({ color: BADGE_COLORS[badge] }),
+      action.setBadgeTextColor?.({ color: "#ffffff" }),
+      action.setBadgeText({ text: "!" }),
+    ]);
   } catch {
     /* badge updates are best-effort */
   }
+}
+
+let epoch = 0;
+
+/** Call on lock, unlock, and any change of account or network: reads already under way are stale. */
+export function invalidatePrimeBadge(): void {
+  epoch++;
+}
+
+/** Taken before a read; says afterwards whether the wallet moved on meanwhile. */
+export function capturePrimeBadgeEpoch(): () => boolean {
+  const startedAt = epoch;
+  return () => startedAt === epoch;
 }
 
 export interface RefreshPrimeBadgeDeps {
@@ -50,6 +64,30 @@ export interface RefreshPrimeBadgeDeps {
   client: Pick<ArchPrimeClient, "getPortfolio">;
   action?: BadgeActionApi;
   force?: boolean;
+}
+
+/**
+ * Apply the badge for a portfolio read for `accountId`, if it still applies.
+ * Returns what was applied.
+ */
+export async function commitPrimeBadge(
+  badge: PrimeBadgeState,
+  read: { accountId: string | null | undefined; isCurrent: () => boolean },
+  deps: Pick<RefreshPrimeBadgeDeps, "isUnlocked" | "isAlertsEnabled" | "getState" | "action">,
+): Promise<PrimeBadgeState> {
+  const action = deps.action ?? chrome.action;
+  const alertsEnabled = await deps.isAlertsEnabled();
+  const state = await deps.getState();
+  const unlocked = await deps.isUnlocked();
+  // Nothing is awaited between these checks and the badge calls, so a lock can't slip in.
+  if (!unlocked || !alertsEnabled || state.network !== "mainnet") {
+    await clearPrimeBadge(action);
+    return "none";
+  }
+  // Overtaken: whatever changed the wallet reads again, and the badge is that read's.
+  if (!read.isCurrent() || state.activeAccountId !== read.accountId) return "none";
+  await applyPrimeBadge(badge, action);
+  return badge;
 }
 
 /**
@@ -80,6 +118,7 @@ export async function refreshPrimeBadge(deps: RefreshPrimeBadgeDeps): Promise<Pr
       return "none";
     }
 
+    const isCurrent = capturePrimeBadgeEpoch();
     const snapshot = await deps.client.getPortfolio({
       network: state.network,
       publicKeyHex: account.publicKeyHex,
@@ -87,14 +126,8 @@ export async function refreshPrimeBadge(deps: RefreshPrimeBadgeDeps): Promise<Pr
       force: deps.force,
     });
 
-    if (snapshot.status !== "ok") {
-      await clearPrimeBadge(action);
-      return "none";
-    }
-
-    const { badge } = evaluatePrimeHealth(snapshot.account);
-    await applyPrimeBadge(badge, action);
-    return badge;
+    const badge = snapshot.status === "ok" ? evaluatePrimeHealth(snapshot.account).badge : "none";
+    return await commitPrimeBadge(badge, { accountId: account.id, isCurrent }, deps);
   } catch {
     await clearPrimeBadge(action);
     return "none";

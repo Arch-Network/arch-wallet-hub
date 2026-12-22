@@ -6,10 +6,12 @@ interface ResultStepProps {
   tone: "sent" | "unknown";
   title: string;
   txid?: string | null;
+  /** Given for a send that may not have gone through: the user has checked it. */
+  onDismiss?: () => void;
   children: ReactNode;
 }
 
-export default function ResultStep({ tone, title, txid, children }: ResultStepProps) {
+export default function ResultStep({ tone, title, txid, onDismiss, children }: ResultStepProps) {
   const navigate = useNavigate();
   return (
     <div className={`card prime-fund-result ${tone}`} role="status" data-testid={`prime-fund-${tone}`}>
@@ -32,6 +34,11 @@ export default function ResultStep({ tone, title, txid, children }: ResultStepPr
       >
         View bridge activity
       </button>
+      {onDismiss && (
+        <button type="button" className="btn btn-secondary btn-full" onClick={onDismiss}>
+          I've checked, dismiss
+        </button>
+      )}
     </div>
   );
 }
