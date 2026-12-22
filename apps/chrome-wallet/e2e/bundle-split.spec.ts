@@ -110,6 +110,7 @@ test.describe("Split bundles", () => {
 
     const screens = {
       Prime: "/prime",
+      PrimeFund: "/prime/fund",
       Send: "/send",
       Receive: "/receive",
       History: "/history",

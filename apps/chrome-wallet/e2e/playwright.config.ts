@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Stands in for the build-time `define` when a test imports wallet source, as in vitest.config.ts.
+Object.assign(globalThis, { __ARCH_BUILD_HUB_API_KEY__: "", __ARCH_BUILD_INDEXER_API_KEY__: "" });
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 /**
