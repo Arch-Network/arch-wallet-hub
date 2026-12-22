@@ -22,13 +22,17 @@
  *     re-expose the tracker as a leakable wallet history.
  *
  * Failure modes:
- *   - Storage read/write failures swallow silently. The cap then
- *     fails OPEN (no enforcement) rather than FAIL CLOSED (block
- *     every dapp transfer); the latter would let a single corrupted
- *     storage blob nuke the wallet's ability to transact.
+ *   - A cap that can't be checked fails CLOSED: `getRecentSpend`
+ *     throws and Approve stays disabled for capped sites. Sites with
+ *     no cap never read the log, so they are unaffected.
+ *   - A corrupted log can't say what was spent, so it is replaced with
+ *     an empty one and capped sites stay blocked for one full window.
+ *     After that, everything the lost log held would have expired.
  */
 
 const STORAGE_KEY = "arch_wallet_spend_log";
+/** Unix-ms time until which the log is missing spends lost to corruption. */
+const INCOMPLETE_UNTIL_KEY = "arch_wallet_spend_log_incomplete_until";
 const MAX_ENTRIES = 256;
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -59,31 +63,42 @@ interface ChromeStorageAreaLike {
   ) => Promise<void> | void;
 }
 
-function getStorageLocal(): ChromeStorageAreaLike | null {
-  return (globalThis as any).chrome?.storage?.local ?? null;
+/** The log lost spends to corruption, so no total from it can be trusted yet. */
+export class SpendLogCorruptedError extends Error {
+  constructor() {
+    super("The spend log was corrupted, so recent spending is unknown");
+    this.name = "SpendLogCorruptedError";
+  }
 }
 
-async function readLog(): Promise<SpendRecord[]> {
+function getStorageLocal(): ChromeStorageAreaLike {
+  const storage = (globalThis as any).chrome?.storage?.local;
+  if (!storage) throw new Error("Spend log storage is unavailable");
+  return storage;
+}
+
+interface SpendLog {
+  records: SpendRecord[];
+  incompleteUntil: number;
+}
+
+async function readLog(now: number): Promise<SpendLog> {
   const storage = getStorageLocal();
-  if (!storage) return [];
-  try {
-    const res = (await storage.get(STORAGE_KEY)) as Record<string, unknown>;
-    const raw = res?.[STORAGE_KEY];
-    if (!Array.isArray(raw)) return [];
-    return raw.filter(isSpendRecord);
-  } catch {
-    return [];
+  const res = ((await storage.get([STORAGE_KEY, INCOMPLETE_UNTIL_KEY])) ?? {}) as Record<string, unknown>;
+  const { [STORAGE_KEY]: records = [], [INCOMPLETE_UNTIL_KEY]: incompleteUntil = 0 } = res;
+  if (Array.isArray(records) && records.every(isSpendRecord) && typeof incompleteUntil === "number") {
+    return { records, incompleteUntil };
   }
+  const restarted: SpendLog = { records: [], incompleteUntil: now + WINDOW_MS };
+  await storage.set({
+    [STORAGE_KEY]: restarted.records,
+    [INCOMPLETE_UNTIL_KEY]: restarted.incompleteUntil,
+  });
+  return restarted;
 }
 
 async function writeLog(records: SpendRecord[]): Promise<void> {
-  const storage = getStorageLocal();
-  if (!storage) return;
-  try {
-    await storage.set({ [STORAGE_KEY]: records });
-  } catch {
-    /* swallow -- enforcement fails open if storage refuses */
-  }
+  await getStorageLocal().set({ [STORAGE_KEY]: records });
 }
 
 function isSpendRecord(x: unknown): x is SpendRecord {
@@ -94,6 +109,7 @@ function isSpendRecord(x: unknown): x is SpendRecord {
     (r.asset === "arch" || r.asset === "btc") &&
     typeof r.network === "string" &&
     typeof r.amount === "string" &&
+    /^\d+$/.test(r.amount) &&
     typeof r.ts === "number"
   );
 }
@@ -114,7 +130,8 @@ function prune(records: SpendRecord[], now: number): SpendRecord[] {
 /**
  * Append a spend to the log. Called from the success branches in
  * Approve.tsx and Send.tsx after the broadcast resolves. Pruning
- * runs on every write so the log never grows unboundedly.
+ * runs on every write so the log never grows unboundedly. Rejects if
+ * the spend couldn't be saved.
  */
 export async function recordSpend(opts: {
   origin: string;
@@ -133,8 +150,8 @@ export async function recordSpend(opts: {
     amount,
     ts,
   };
-  const existing = await readLog();
-  const next = prune([...existing, record], ts);
+  const { records } = await readLog(ts);
+  const next = prune([...records, record], ts);
   await writeLog(next);
 }
 
@@ -142,8 +159,8 @@ export async function recordSpend(opts: {
  * Sum recent spend for an `(origin, asset, network)` triple within
  * the rolling window. Returns the total as a bigint so callers can
  * compare against caps (also bigint or number) without precision
- * loss. Falls back to `0n` on any read or parse failure -- callers
- * MUST treat that as "no enforcement", not "zero spent so far".
+ * loss. Rejects when the total can't be known -- callers MUST block
+ * the spend then, not treat it as "zero spent so far".
  */
 export async function getRecentSpend(opts: {
   origin: string;
@@ -153,18 +170,15 @@ export async function getRecentSpend(opts: {
 }): Promise<bigint> {
   const now = opts.now ?? Date.now();
   const cutoff = now - WINDOW_MS;
-  const records = await readLog();
+  const { records, incompleteUntil } = await readLog(now);
+  if (now < incompleteUntil) throw new SpendLogCorruptedError();
   let total = 0n;
   for (const r of records) {
     if (r.origin !== opts.origin) continue;
     if (r.asset !== opts.asset) continue;
     if (r.network !== opts.network) continue;
     if (r.ts < cutoff) continue;
-    try {
-      total += BigInt(r.amount);
-    } catch {
-      /* malformed -- skip silently rather than failing the whole sum */
-    }
+    total += BigInt(r.amount);
   }
   return total;
 }

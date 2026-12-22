@@ -1,6 +1,6 @@
 import type { ArchBalanceSnapshot, TokenBalanceSnapshot } from "./arch-rpc";
 import { isRentDust } from "./arch-fee";
-import { exceedsCap } from "./spend-tracker";
+import { exceedsCap, SpendLogCorruptedError } from "./spend-tracker";
 
 /**
  * Pre-flight balance check for `arch.transfer` (the SEND_TRANSFER
@@ -135,7 +135,7 @@ export type ArchSpendCapGate =
   | { state: "loading" }
   | { state: "ok" }
   | { state: "invalid-amount" }
-  | { state: "error" }
+  | { state: "error"; message: string }
   | { state: "cap-blocked"; capLamports: bigint; recentLamports: bigint };
 
 /**
@@ -148,8 +148,14 @@ export function spendCapGateBlocksApprove(gate: { state: string }): boolean {
   return gate.state !== "ok" && gate.state !== "n/a";
 }
 
-export const SPEND_CAP_UNAVAILABLE_MESSAGE =
-  "Couldn't check this site's daily spend cap. Close this window and try again.";
+/** Why a daily spend cap couldn't be checked, and what the user can do about it. */
+export function spendCapErrorMessage(err: unknown): string {
+  return err instanceof SpendLogCorruptedError
+    ? "The record of recent spending was damaged, so this site's daily spend cap can't be checked. " +
+        "Its transfers are blocked for up to 24 hours. To approve sooner, remove the cap in " +
+        "Settings → Connected Sites."
+    : "Couldn't check this site's daily spend cap. Close this window and try again.";
+}
 
 /**
  * Per-origin daily spend cap for SEND_TRANSFER. The cap lives in the

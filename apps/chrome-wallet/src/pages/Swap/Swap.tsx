@@ -38,6 +38,7 @@ import { useArchOnboarding } from "../../hooks/useArchOnboarding";
 import { isExternalAccount, isWatchAccount, type NetworkId, type WalletAccount } from "../../state/types";
 import { signerInfo } from "../../wallets/capabilities";
 import { getIndexer } from "../../utils/indexer";
+import { isEmptyResultError, loadFailureMessage } from "../../utils/load-failure";
 import { formatMaxAmount, formatSwapAmount, swapPrecision } from "../../utils/format";
 import { applyDisplayOverridesByMintHex, lookupKnownToken } from "../../utils/known-tokens";
 import { isDollarPegged, usdPerUnitForSymbol } from "../../utils/token-usd";
@@ -69,6 +70,7 @@ import { SubmitButton, type SwapValidation } from "./components/SubmitButton";
 import { TokenPicker } from "./components/TokenPicker";
 import { useSwapQuote } from "./useSwapQuote";
 import ErrorBanner from "../../components/ErrorBanner";
+import LoadErrorBanner from "../../components/LoadErrorBanner";
 
 const DEFAULT_SLIPPAGE_PCT = 1;
 const SWAP_LABEL = "Swap";
@@ -175,7 +177,9 @@ export default function Swap() {
 
   const [rawInput, setRawInput] = useState("");
   const [picker, setPicker] = useState<PickerState>(null);
-  const [balances, setBalances] = useState<TokenBalances>({});
+  // null while unknown (loading, or the read failed): never treat it as zero.
+  const [balances, setBalances] = useState<TokenBalances | null>(null);
+  const [balancesError, setBalancesError] = useState<string | null>(null);
   const [balancesLoading, setBalancesLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -306,6 +310,7 @@ export default function Swap() {
   //      account) and gate swaps behind funding the user's
   //      Bitcoin testnet address — which is unrelated to swaps.
   useEffect(() => {
+    setBalancesError(null);
     if (!activeAccount) {
       setBalances({});
       return;
@@ -325,7 +330,11 @@ export default function Swap() {
           return;
         }
 
-        const tokensResp = await indexer.getAccountTokens(archAddr);
+        const tokensResp = await indexer.getAccountTokens(archAddr).catch((e) => {
+          // The indexer 404s an account it has never seen: no tokens yet.
+          if (isEmptyResultError(e)) return null;
+          throw e;
+        });
         const rows = tokensResp?.tokens ?? [];
 
         const next: TokenBalances = {};
@@ -351,8 +360,11 @@ export default function Swap() {
         }
 
         if (!cancelled) setBalances(next);
-      } catch {
-        if (!cancelled) setBalances({});
+      } catch (e) {
+        if (!cancelled) {
+          setBalances(null);
+          setBalancesError(loadFailureMessage(e, "your token balances"));
+        }
       } finally {
         if (!cancelled) setBalancesLoading(false);
       }
@@ -413,8 +425,8 @@ export default function Swap() {
   const buyUsdValue = buyAmount * (usdPerUnitForSymbol(pair.buy, btcUsdPrice) ?? 0);
 
   // ── validation ────────────────────────────────────────────────────
-  const sellBalance = balances[pair.sell] ?? 0;
-  const buyBalance = balances[pair.buy] ?? 0;
+  const sellBalance = balances && (balances[pair.sell] ?? 0);
+  const buyBalance = balances && (balances[pair.buy] ?? 0);
   const validation: SwapValidation = useMemo(() => {
     if (!activeAccount) return { kind: "no-account" };
     if (isWatchAccount(activeAccount)) return { kind: "watch-only" };
@@ -426,6 +438,7 @@ export default function Swap() {
       return { kind: "needs-onboarding" };
     }
     if (sellAmount <= 0) return { kind: "empty" };
+    if (sellBalance === null) return { kind: balancesError ? "balance-unavailable" : "balance-loading" };
     if (sellAmount > sellBalance) {
       return {
         kind: "exceeds-balance",
@@ -443,6 +456,7 @@ export default function Swap() {
     onboarding.status,
     sellAmount,
     sellBalance,
+    balancesError,
     pair.sell,
     sellDisplay,
     quoteError,
@@ -459,7 +473,7 @@ export default function Swap() {
   // surface uncluttered. The faucet remains reachable via the Settings
   // page in a future follow-up.
   const totalSwappableBalance = useMemo(
-    () => availableSymbols.reduce((sum, s) => sum + (balances[s] ?? 0), 0),
+    () => balances && availableSymbols.reduce((sum, s) => sum + (balances[s] ?? 0), 0),
     [availableSymbols, balances],
   );
   const shouldShowFaucet =
@@ -476,7 +490,7 @@ export default function Swap() {
   }, []);
 
   const handleMax = useCallback(() => {
-    if (sellBalance <= 0) return;
+    if (!sellBalance) return;
     setRawInput(formatMaxAmount(sellBalance, sellPrecision.full));
   }, [sellBalance, sellPrecision.full]);
 
@@ -761,6 +775,7 @@ export default function Swap() {
           usdValue={sellUsdValue}
           walletConnected={!!activeAccount}
           balance={sellBalance}
+          balanceFailed={balancesError !== null}
           isLoadingBalance={balancesLoading}
           showUsd={showUsdSell}
           onChange={setRawInput}
@@ -780,6 +795,7 @@ export default function Swap() {
           isRefreshing={isQuoteRefreshing && sellAmount > 0}
           walletConnected={!!activeAccount}
           balance={buyBalance}
+          balanceFailed={balancesError !== null}
           onPickToken={() => setPicker({ direction: "buy" })}
         />
 
@@ -793,6 +809,10 @@ export default function Swap() {
             slippagePct={DEFAULT_SLIPPAGE_PCT}
             source={quote!.source}
           />
+        )}
+
+        {balancesError && (
+          <LoadErrorBanner message={balancesError} onRetry={refreshBalances} style={{ marginTop: 8 }} />
         )}
 
         {validation.kind === "quote-failed" && (

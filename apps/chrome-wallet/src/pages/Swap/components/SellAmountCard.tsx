@@ -5,7 +5,7 @@
 import type { ChangeEvent } from "react";
 
 import { sanitizeAmountInput } from "../../../utils/sanitize-amount-input";
-import { formatSwapBalance } from "../../../utils/format";
+import { swapBalanceLabel } from "./balance-label";
 import { TokenChip } from "./TokenChip";
 
 type Props = {
@@ -16,8 +16,9 @@ type Props = {
   iconPath?: string;
   usdValue: number;
   walletConnected: boolean;
-  /** Token balance available on the connected account (display units). */
-  balance: number;
+  /** Token balance available on the connected account (display units); null when unknown. */
+  balance: number | null;
+  balanceFailed: boolean;
   /** Whether to dim the balance text (e.g. while loading). */
   isLoadingBalance?: boolean;
   /** Whether to show USD value alongside the input. */
@@ -41,6 +42,7 @@ export function SellAmountCard({
   usdValue,
   walletConnected,
   balance,
+  balanceFailed,
   isLoadingBalance,
   showUsd,
   onChange,
@@ -60,9 +62,9 @@ export function SellAmountCard({
           {walletConnected ? (
             <>
               <span className={isLoadingBalance ? "swap-balance-loading" : undefined}>
-                Bal {formatSwapBalance(balance, symbol, decimals)}
+                {swapBalanceLabel(balance, symbol, decimals, balanceFailed)}
               </span>
-              {balance > 0 && (
+              {balance !== null && balance > 0 && (
                 <button
                   type="button"
                   className="swap-card-max"

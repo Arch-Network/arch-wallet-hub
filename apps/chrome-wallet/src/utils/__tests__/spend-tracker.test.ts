@@ -4,6 +4,7 @@ import {
   exceedsCap,
   getRecentSpend,
   recordSpend,
+  SpendLogCorruptedError,
 } from "../spend-tracker";
 
 interface FakeStorage {
@@ -16,7 +17,9 @@ function makeFakeChrome(): { storage: { local: FakeStorage } } {
   const data: Record<string, unknown> = {};
   const local: FakeStorage = {
     data,
-    get: vi.fn(async (key: string) => ({ [key]: data[key] })),
+    get: vi.fn(async (keys: string[]) =>
+      Object.fromEntries(keys.filter((key) => key in data).map((key) => [key, data[key]])),
+    ),
     set: vi.fn(async (items: Record<string, unknown>) => {
       Object.assign(data, items);
     }),
@@ -125,16 +128,6 @@ describe("spend-tracker", () => {
       expect(total).toBe(BigInt(big));
     });
 
-    it("returns 0n when chrome.storage is unavailable", async () => {
-      delete (globalThis as any).chrome;
-      const total = await getRecentSpend({
-        origin: ORIGIN_A,
-        asset: "arch",
-        network: "mainnet",
-      });
-      expect(total).toBe(0n);
-    });
-
     it("silently no-ops when origin is empty", async () => {
       await recordSpend({ origin: "", asset: "arch", network: "mainnet", amount: 1n });
       const total = await getRecentSpend({
@@ -143,6 +136,61 @@ describe("spend-tracker", () => {
         network: "mainnet",
       });
       expect(total).toBe(0n);
+    });
+  });
+
+  describe("when the log can't be trusted", () => {
+    const LOG_KEY = "arch_wallet_spend_log";
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const T = 1_700_000_000_000;
+    const target = { origin: ORIGIN_A, asset: "arch", network: "mainnet" } as const;
+    const good = { ...target, amount: "40", ts: T - 1000 };
+    const local = (): FakeStorage => (globalThis as any).chrome.storage.local;
+
+    it("rejects when chrome.storage is unavailable", async () => {
+      delete (globalThis as any).chrome;
+      await expect(getRecentSpend(target)).rejects.toThrow(/unavailable/);
+    });
+
+    it("rejects when the read fails", async () => {
+      local().get.mockRejectedValueOnce(new Error("IO error"));
+      await expect(getRecentSpend(target)).rejects.toThrow("IO error");
+    });
+
+    it("rejects recordSpend when the write fails", async () => {
+      local().set.mockRejectedValueOnce(new Error("QUOTA_BYTES exceeded"));
+      await expect(recordSpend({ ...target, amount: 1n })).rejects.toThrow("QUOTA_BYTES");
+    });
+
+    it("a log that was never written means nothing was spent", async () => {
+      delete local().data[LOG_KEY];
+      await expect(getRecentSpend(target)).resolves.toBe(0n);
+    });
+
+    it.each([
+      ["null", null],
+      ["a string", "[]"],
+      ["an object", {}],
+      ["one entry without an amount", [good, { ...good, amount: undefined }]],
+      ["a non-numeric amount", [{ ...good, amount: "lots" }]],
+      ["a negative amount", [{ ...good, amount: "-40" }]],
+      ["an unknown asset", [{ ...good, asset: "doge" }]],
+    ])("corrupted log (%s) rejects for a full window, then recovers", async (_name, log) => {
+      local().data[LOG_KEY] = log;
+
+      await expect(getRecentSpend({ ...target, now: T })).rejects.toBeInstanceOf(SpendLogCorruptedError);
+      // The restarted log is valid, but what the old one held is still unknown.
+      await expect(getRecentSpend({ ...target, now: T + DAY_MS - 1 })).rejects.toBeInstanceOf(SpendLogCorruptedError);
+      await expect(getRecentSpend({ ...target, now: T + DAY_MS })).resolves.toBe(0n);
+    });
+
+    it("keeps counting spends made while the log is incomplete", async () => {
+      local().data[LOG_KEY] = "garbage";
+      await recordSpend({ ...target, amount: 5n, now: T });
+      await recordSpend({ ...target, amount: 7n, now: T + DAY_MS - 1 });
+
+      await expect(getRecentSpend({ ...target, now: T + 1 })).rejects.toBeInstanceOf(SpendLogCorruptedError);
+      await expect(getRecentSpend({ ...target, now: T + DAY_MS + 1 })).resolves.toBe(7n);
     });
   });
 

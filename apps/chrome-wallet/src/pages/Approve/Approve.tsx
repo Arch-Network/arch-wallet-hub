@@ -27,6 +27,7 @@ import {
 } from "../../utils/arch-rpc";
 import { getIndexer } from "../../utils/indexer";
 import { deriveAssociatedTokenAddress } from "../../utils/associated-token";
+import BlindSignWarning from "../../components/Approve/BlindSignWarning";
 import DappHeader from "../../components/Approve/DappHeader";
 import TransferSummary, { AddressText } from "../../components/Approve/TransferSummary";
 import {
@@ -37,6 +38,7 @@ import {
   type TokenAmountDisplay,
 } from "../../utils/amount-display";
 import { lookupKnownToken, type KnownTokenMeta } from "../../utils/known-tokens";
+import { isBlindSignRequest } from "../../utils/blind-signing";
 import { interpretMessage } from "../../utils/sign-message";
 import { closeThisExtensionWindow } from "../../utils/wallet-autoclose";
 import {
@@ -61,7 +63,7 @@ import {
   selectPsbtInputsToSign,
 } from "../../utils/psbt-checks";
 import { signerForAccount } from "../../signers/Signer";
-import { isExternalAccount, isWatchAccount, type NetworkId, type WalletAccount } from "../../state/types";
+import { isExternalAccount, isWatchAccount, type NetworkId, type SitePermissions, type WalletAccount } from "../../state/types";
 import { getExternalWalletAdapter } from "../../wallets/external-wallets";
 import { signerInfo, supports } from "../../wallets/capabilities";
 import { signArchMessageHashWithExternalWallet } from "../../utils/external-arch-message-hash";
@@ -106,7 +108,7 @@ import {
   computeTokenTransferGate,
   computeArchSpendCapGate,
   spendCapGateBlocksApprove,
-  SPEND_CAP_UNAVAILABLE_MESSAGE,
+  spendCapErrorMessage,
   type ArchBalanceGate,
   type TokenBalanceGate,
   type ArchSpendCapGate,
@@ -159,6 +161,21 @@ async function assertDisplayHashMatches(sr: {
       `Display tamper detected: hub reported ${sr.displayHash}, local recompute ${computed}. Refusing to sign.`,
     );
   }
+}
+
+/**
+ * Only connected sites get this far, so missing permissions mean the read
+ * failed. Reading that as "no cap" would skip a cap the user set.
+ */
+async function requireSitePermissions(origin: string): Promise<SitePermissions> {
+  const permissions = await walletStore.getSitePermissions(origin);
+  if (!permissions) throw new Error("Couldn't read this site's permissions");
+  return permissions;
+}
+
+/** The transaction has already gone out, so this can only be logged. */
+function reportSpendNotRecorded(err: unknown): void {
+  console.warn("[arch-wallet] spend not recorded against the daily cap", err);
 }
 
 // Returns the Hub's outcome; a transfer whose broadcast reply was lost
@@ -226,7 +243,7 @@ function MessageSummary({ payload, origin }: { payload: any; origin: string }) {
       {summary.kind === "binary" && (
         <>
           <div className="approve-risk approve-risk-warn" style={{ marginBottom: 8 }}>
-            Binary payload — you are blind-signing raw bytes. {summary.reason}.
+            Raw bytes, not text: {summary.reason}.
           </div>
           <div className="input-label">Hex</div>
           <div className="mono" style={{ wordBreak: "break-all", fontSize: 11 }}>
@@ -393,7 +410,6 @@ function ArchMessageHashSummary({
       </div>
 
       <div className="approve-risk approve-risk-warn" style={{ marginBottom: 8 }}>
-        Blind sign — the wallet cannot decode this transaction's effects.
         Verify the hash matches the preview shown by the dapp before approving.
       </div>
 
@@ -886,6 +902,8 @@ export default function Approve() {
   const [switchingNetwork, setSwitchingNetwork] = useState(false);
   const [confirmingMainnet, setConfirmingMainnet] = useState(false);
   const [psbtLargeOutflowAck, setPsbtLargeOutflowAck] = useState(false);
+  const [blindSignAck, setBlindSignAck] = useState(false);
+  const [connectFailure, setConnectFailure] = useState<string | null>(null);
   const [archBalance, setArchBalance] = useState<ArchBalanceSnapshot | null>(null);
   const [tokenBalance, setTokenBalance] = useState<TokenBalanceSnapshot | null>(null);
   const [recipientArchBalance, setRecipientArchBalance] = useState<ArchBalanceSnapshot | null>(null);
@@ -1015,6 +1033,11 @@ export default function Approve() {
   useEffect(() => {
     setPsbtLargeOutflowAck(false);
   }, [requestId, selectedAccountId, psbtDecode.summary?.netUserSats]);
+
+  const blindSign = useMemo(() => request !== null && isBlindSignRequest(request), [request]);
+  useEffect(() => {
+    setBlindSignAck(false);
+  }, [requestId, selectedAccount?.id, state.network]);
 
   // Pre-flight Arch balance check for SEND_TRANSFER. Re-fetches
   // whenever the active account changes; cancellation guard avoids
@@ -1205,13 +1228,9 @@ export default function Approve() {
     setArchSpendCapGate({ state: "loading" });
     computeArchSpendCapGate({
       requestedLamports: requestedArchLamports,
-      // Cap lives in the site's permissions; absent permissions or
-      // an undefined cap mean "no enforcement". We do an explicit
-      // lookup rather than relying on a hook because the popup may
-      // be opened with no connectedSites entry for this origin yet
-      // (first-touch SEND_TRANSFER from a brand-new site).
+      // An undefined cap means "no enforcement".
       readCapLamports: async () =>
-        (await walletStore.getSitePermissions(request.origin))?.spendingLimitSatsPerDay,
+        (await requireSitePermissions(request.origin)).spendingLimitSatsPerDay,
       readRecentLamports: () =>
         getRecentSpend({
           origin: request.origin,
@@ -1220,10 +1239,10 @@ export default function Approve() {
         }),
     }).then((gate) => {
       if (!cancelled) setArchSpendCapGate(gate);
-    }).catch(() => {
+    }).catch((err) => {
       // Fail closed: the user opted into a cap, so a failed read
       // blocks Approve rather than skipping enforcement.
-      if (!cancelled) setArchSpendCapGate({ state: "error" });
+      if (!cancelled) setArchSpendCapGate({ state: "error", message: spendCapErrorMessage(err) });
     });
     return () => {
       cancelled = true;
@@ -1246,7 +1265,7 @@ export default function Approve() {
     | { state: "n/a" }
     | { state: "loading" }
     | { state: "ok" }
-    | { state: "error" }
+    | { state: "error"; message: string }
     | { state: "cap-blocked"; capSats: bigint; recentSats: bigint }
   >({ state: "n/a" });
 
@@ -1262,8 +1281,7 @@ export default function Approve() {
     let cancelled = false;
     setBtcSpendCapGate({ state: "loading" });
     (async () => {
-      const capRaw = (await walletStore.getSitePermissions(request.origin))
-        ?.btcSpendingLimitSatsPerDay;
+      const capRaw = (await requireSitePermissions(request.origin)).btcSpendingLimitSatsPerDay;
       if (capRaw === undefined || capRaw === null) {
         if (!cancelled) setBtcSpendCapGate({ state: "ok" });
         return;
@@ -1280,9 +1298,9 @@ export default function Approve() {
       } else {
         setBtcSpendCapGate({ state: "ok" });
       }
-    })().catch(() => {
+    })().catch((err) => {
       // Fail closed, same as the ARCH cap above.
-      if (!cancelled) setBtcSpendCapGate({ state: "error" });
+      if (!cancelled) setBtcSpendCapGate({ state: "error", message: spendCapErrorMessage(err) });
     });
     return () => {
       cancelled = true;
@@ -1408,6 +1426,10 @@ export default function Approve() {
       setError("Watch-only wallet — cannot sign or send transactions.");
       return;
     }
+    if (blindSign && !blindSignAck) {
+      setError("Tick the box to accept the risk of signing something the wallet can't read.");
+      return;
+    }
     if (request.type === "SEND_TOKEN_TRANSFER" && tokenTransferGate?.state === "blocked") {
       setError("Insufficient token balance. Refusing to sign.");
       return;
@@ -1438,14 +1460,13 @@ export default function Approve() {
       (request.type === "SEND_TRANSFER" && spendCapGateBlocksApprove(effectiveArchSpendCapGate)) ||
       (request.type === "SIGN_PSBT" && spendCapGateBlocksApprove(effectiveBtcSpendCapGate))
     ) {
-      const gateState =
-        request.type === "SEND_TRANSFER" ? effectiveArchSpendCapGate.state : effectiveBtcSpendCapGate.state;
+      const gate = request.type === "SEND_TRANSFER" ? effectiveArchSpendCapGate : effectiveBtcSpendCapGate;
       setError(
-        gateState === "cap-blocked"
+        gate.state === "cap-blocked"
           ? "Daily spend cap exceeded for this site. Refusing to send."
-          : gateState === "loading"
-            ? "Still checking this site's daily spend cap. Please wait a moment."
-            : SPEND_CAP_UNAVAILABLE_MESSAGE,
+          : gate.state === "error"
+            ? gate.message
+            : "Still checking this site's daily spend cap. Please wait a moment.",
       );
       return;
     }
@@ -1507,7 +1528,7 @@ export default function Approve() {
         if (!connectAddress) {
           throw new Error(`${selectedAccount.label} has no address on this network. Switch networks or reconnect it.`);
         }
-        await chrome.runtime.sendMessage({
+        const saved = await chrome.runtime.sendMessage({
           type: "APPROVE_CONNECT",
           requestId,
           origin: request.origin,
@@ -1528,12 +1549,14 @@ export default function Approve() {
             kind: selectedAccount.kind,
           },
         });
-        sendApproved({
-          address: connectAddress,
-          publicKey: selectedAccount.publicKeyHex,
-          archAddress: selectedAccount.archAddress,
-          kind: selectedAccount.kind,
-        });
+        // The service worker has answered the site either way, so a failed
+        // connection can't be retried from this window.
+        if (!saved?.ok) {
+          setConnectFailure(saved?.error ?? "The wallet didn't confirm the connection");
+          return;
+        }
+        setSuccess(true);
+        setTimeout(() => void closeThisExtensionWindow(), 1500);
         return;
       }
 
@@ -1613,12 +1636,12 @@ export default function Approve() {
         // mint-specific (different decimals) and need ATA-level
         // accounting to be comparable to the ARCH cap.
         if (request.type === "SEND_TRANSFER") {
-          void recordSpend({
+          recordSpend({
             origin: request.origin,
             asset: "arch",
             network: submitNetwork,
             amount: String(request.payload.lamports),
-          });
+          }).catch(reportSpendNotRecorded);
         }
 
         // Fire a system notification for dapp-initiated transfers
@@ -1711,12 +1734,12 @@ export default function Approve() {
         const signedHex = await signPsbtLocally(parsePsbt(psbtPayload).toHex(), psbtPolicy.inputsToSign);
         sendApproved({ psbt: encodePsbtAs(signedHex, psbtEncoding(psbtPayload)) });
         if (deterministicPsbtSpend !== null) {
-          void recordSpend({
+          recordSpend({
             origin: request.origin,
             asset: "btc",
             network: state.network,
             amount: deterministicPsbtSpend,
-          });
+          }).catch(reportSpendNotRecorded);
         }
         return;
       }
@@ -1754,7 +1777,7 @@ export default function Approve() {
       approvingRef.current = false;
       setLoading(false);
     }
-  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, deterministicPsbtSpend, tokenTransferGate, archTransferGate, archBalance, archFee, effectiveArchSpendCapGate, effectiveBtcSpendCapGate, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state]);
+  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, blindSign, blindSignAck, deterministicPsbtSpend, tokenTransferGate, archTransferGate, archBalance, archFee, effectiveArchSpendCapGate, effectiveBtcSpendCapGate, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state]);
 
   const handleOtpReady = useCallback(() => {
     // Session is now open. Drop the bootstrapper and re-attempt the
@@ -1800,6 +1823,27 @@ export default function Approve() {
             </svg>
           </div>
           <div style={{ fontWeight: 600 }}>Approved</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (connectFailure) {
+    return (
+      <div className="approve-page">
+        <div className="approve-body">
+          <div className="empty-state" role="alert">
+            <div className="empty-state-title">Couldn&apos;t connect this site</div>
+            <div className="empty-state-sub">
+              The connection wasn&apos;t saved. Close this window and connect again from the site.
+            </div>
+            <div className="empty-state-sub" style={{ overflowWrap: "anywhere" }}>{connectFailure}</div>
+          </div>
+        </div>
+        <div className="approve-footer">
+          <button className="btn btn-primary" onClick={() => void closeThisExtensionWindow()} autoFocus>
+            Close
+          </button>
         </div>
       </div>
     );
@@ -1888,6 +1932,14 @@ export default function Approve() {
   const tokenDisplay =
     requestedTokenAmount === null ? null : formatTokenAmountDisplay(requestedTokenAmount, tokenMeta);
 
+  const signer = selectedAccount && signerInfo(selectedAccount);
+  const approveLabel =
+    !signer || (request.type === "CONNECT" && signer.canSign)
+      ? "Approve"
+      : blindSign && signer.canSign && !signer.external
+        ? "Sign anyway"
+        : signer.approveLabel;
+
   return (
     <div className="approve-page" data-network={state.network}>
       <DappHeader
@@ -1970,7 +2022,7 @@ export default function Approve() {
             )}
             {archSpendCapGate.state === "error" && (
               <div className="approve-risk approve-risk-danger" style={{ marginTop: 8 }}>
-                {SPEND_CAP_UNAVAILABLE_MESSAGE}
+                {archSpendCapGate.message}
               </div>
             )}
             {archSpendCapGate.state === "cap-blocked" && (
@@ -2036,6 +2088,10 @@ export default function Approve() {
           </>
         )}
 
+        {blindSign && (
+          <BlindSignWarning network={state.network} acknowledged={blindSignAck} onAcknowledge={setBlindSignAck} />
+        )}
+
         {request.type === "SIGN_MESSAGE" && request.payload && (
           <MessageSummary payload={request.payload} origin={request.origin} />
         )}
@@ -2084,7 +2140,7 @@ export default function Approve() {
             )}
             {deterministicPsbtSpend !== null && btcSpendCapGate.state === "error" && (
               <div className="approve-risk approve-risk-danger" style={{ marginTop: 8 }}>
-                {SPEND_CAP_UNAVAILABLE_MESSAGE}
+                {btcSpendCapGate.message}
               </div>
             )}
             {deterministicPsbtSpend !== null && btcSpendCapGate.state === "cap-blocked" && (
@@ -2126,6 +2182,7 @@ export default function Approve() {
             // banner (rendered above) tells the user why.
             isWatchAccount(selectedAccount) ||
             !!signerRefusal ||
+            (blindSign && !blindSignAck) ||
             // Phishing: a `danger` verdict (blocklist hit or close
             // lookalike of a trusted host) hard-blocks Approve. The
             // risk banner above explains why; the user must navigate to
@@ -2164,9 +2221,7 @@ export default function Approve() {
         >
           {loading
             ? "Processing..."
-            : selectedAccount && (isWatchAccount(selectedAccount) || request.type !== "CONNECT")
-              ? signerInfo(selectedAccount).approveLabel
-              : "Approve"}
+            : approveLabel}
         </button>
       </div>
     </div>

@@ -11,9 +11,11 @@
  * Policy:
  *   - On 5xx: exponential backoff with +0..25% jitter (respecting `Retry-After`),
  *     capped at `INDEXER_ROUTE_MAX_RETRIES` (3) retries (4 total attempts).
- *     Calls arriving during backoff or after the cap fail fast locally with
- *     the last `HubIndexerError` without hitting the network.
- *   - On 4xx: stop retrying immediately (0 retries).
+ *   - On 4xx, or once the retries run out: cool down for
+ *     `INDEXER_ROUTE_COOLDOWN_MS`, then let one call through. If that fails
+ *     too, cool down again.
+ *   - Calls arriving during a backoff or cooldown fail fast locally with the
+ *     last `HubIndexerError` without hitting the network.
  *   - On 2xx: clear failure state so future calls start fresh.
  */
 
@@ -22,13 +24,13 @@ import { HubIndexerError } from "./hub-error";
 export const INDEXER_ROUTE_MAX_RETRIES = 3;
 export const INDEXER_ROUTE_BASE_BACKOFF_MS = 5_000;
 export const INDEXER_ROUTE_MAX_BACKOFF_MS = 300_000;
+export const INDEXER_ROUTE_COOLDOWN_MS = INDEXER_ROUTE_MAX_BACKOFF_MS;
 export const INDEXER_ROUTE_JITTER_RATIO = 0.25;
 const MAX_TRACKED_KEYS = 500;
 
 export interface RouteFailureRecord {
   failures: number;
   blockedUntil: number;
-  stopped: boolean;
   lastError: {
     message: string;
     status: number;
@@ -121,7 +123,7 @@ export function createRouteBackoffTracker(): RouteBackoffTracker {
     assertAllowed(key: string, now = Date.now()): void {
       const state = failuresByKey.get(key);
       if (!state) return;
-      if (state.stopped || state.blockedUntil > now) {
+      if (state.blockedUntil > now) {
         throw new HubIndexerError(state.lastError.message, {
           status: state.lastError.status,
           upstreamStatus: state.lastError.upstreamStatus,
@@ -145,8 +147,7 @@ export function createRouteBackoffTracker(): RouteBackoffTracker {
       if (isPermanentClientError(info.status, info.upstreamStatus)) {
         setEntry(key, {
           failures: 1,
-          blockedUntil: Infinity,
-          stopped: true,
+          blockedUntil: now + INDEXER_ROUTE_COOLDOWN_MS,
           lastError,
         });
         return;
@@ -160,7 +161,7 @@ export function createRouteBackoffTracker(): RouteBackoffTracker {
       const prev = failuresByKey.get(key);
       // Do not escalate for concurrent requests that were already in flight
       // when a backoff window started.
-      if (prev && (prev.stopped || now < prev.blockedUntil)) {
+      if (prev && now < prev.blockedUntil) {
         return;
       }
 
@@ -169,8 +170,7 @@ export function createRouteBackoffTracker(): RouteBackoffTracker {
       if (failures > INDEXER_ROUTE_MAX_RETRIES) {
         setEntry(key, {
           failures,
-          blockedUntil: Infinity,
-          stopped: true,
+          blockedUntil: now + INDEXER_ROUTE_COOLDOWN_MS,
           lastError,
         });
         return;
@@ -180,7 +180,6 @@ export function createRouteBackoffTracker(): RouteBackoffTracker {
       setEntry(key, {
         failures,
         blockedUntil: now + waitMs,
-        stopped: false,
         lastError,
       });
     },

@@ -3,7 +3,8 @@
  * amount, the matching USD value, and a refreshing-shimmer when the
  * engine is fetching a new quote.
  */
-import { formatSwapAmount, formatSwapBalance } from "../../../utils/format";
+import { formatSwapAmount } from "../../../utils/format";
+import { swapBalanceLabel } from "./balance-label";
 import { TokenChip } from "./TokenChip";
 
 type Props = {
@@ -16,7 +17,9 @@ type Props = {
   showUsd: boolean;
   isRefreshing: boolean;
   walletConnected: boolean;
-  balance: number;
+  /** Display units; null when unknown. */
+  balance: number | null;
+  balanceFailed: boolean;
   onPickToken?: () => void;
 };
 
@@ -36,6 +39,7 @@ export function ReceiveAmountCard({
   isRefreshing,
   walletConnected,
   balance,
+  balanceFailed,
   onPickToken,
 }: Props) {
   const usdLabel = showUsd ? formatUsd(usdValue) : null;
@@ -45,7 +49,7 @@ export function ReceiveAmountCard({
         <span className="swap-card-label">You receive</span>
         {walletConnected && (
           <span className="swap-card-balance">
-            Bal {formatSwapBalance(balance, symbol, decimals)}
+            {swapBalanceLabel(balance, symbol, decimals, balanceFailed)}
           </span>
         )}
       </div>

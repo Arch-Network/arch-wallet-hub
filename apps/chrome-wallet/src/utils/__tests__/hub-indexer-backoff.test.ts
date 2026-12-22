@@ -3,6 +3,7 @@ import { ArchHubIndexerClient } from "../hub-indexer";
 import { HubIndexerError } from "../hub-error";
 import {
   INDEXER_ROUTE_BASE_BACKOFF_MS,
+  INDEXER_ROUTE_COOLDOWN_MS,
   INDEXER_ROUTE_JITTER_RATIO,
   INDEXER_ROUTE_MAX_RETRIES,
   computeRouteBackoffMs,
@@ -33,7 +34,7 @@ describe("computeRouteBackoffMs", () => {
 });
 
 describe("createRouteBackoffTracker", () => {
-  it("backs off exponentially with jitter and stops after 3 retries (4 total attempts)", () => {
+  it("backs off exponentially with jitter, then cools down after 3 retries (4 total attempts)", () => {
     let now = 100_000;
     const halfJitter = () => 0.5; // +12.5% jitter
     const tracker = createRouteBackoffTracker();
@@ -87,12 +88,27 @@ describe("createRouteBackoffTracker", () => {
       halfJitter,
     );
 
-    // Retry cap reached: stays stopped even far in the future.
-    now += 10 * 60 * 60_000;
-    expect(() => tracker.assertAllowed(key, now)).toThrow(HubIndexerError);
+    // Retry cap reached: one call per cooldown until the route recovers.
+    for (let probe = 0; probe < 2; probe++) {
+      now += INDEXER_ROUTE_COOLDOWN_MS - 1;
+      expect(() => tracker.assertAllowed(key, now)).toThrow(HubIndexerError);
+      now += 1;
+      tracker.assertAllowed(key, now);
+      tracker.recordFailure(
+        key,
+        { status: 502, upstreamStatus: 500, retryAfterMs: null, message: "502 again" },
+        now,
+        halfJitter,
+      );
+    }
+
+    now += INDEXER_ROUTE_COOLDOWN_MS;
+    tracker.recordSuccess(key);
+    expect(tracker.getState(key)).toBeUndefined();
+    expect(() => tracker.assertAllowed(key, now)).not.toThrow();
   });
 
-  it("stops retrying immediately on 4xx responses (0 retries)", () => {
+  it("cools down immediately on 4xx responses (0 retries), then lets a call through", () => {
     let now = 100_000;
     const tracker = createRouteBackoffTracker();
     const key = 'POST:/arch/rpc:read_account_info:["bad"]';
@@ -105,11 +121,13 @@ describe("createRouteBackoffTracker", () => {
       () => 0,
     );
 
-    now += 10 * 60 * 60_000;
+    now += INDEXER_ROUTE_COOLDOWN_MS - 1;
     expect(() => tracker.assertAllowed(key, now)).toThrow(HubIndexerError);
+    now += 1;
+    expect(() => tracker.assertAllowed(key, now)).not.toThrow();
   });
 
-  it("stops retrying immediately on Hub 502 wrapping an upstream 4xx (other than 404/429)", () => {
+  it("cools down immediately on Hub 502 wrapping an upstream 4xx (other than 404/429)", () => {
     let now = 100_000;
     const tracker = createRouteBackoffTracker();
     const key = "GET:/btc/address/bad-addr/runes";
@@ -127,11 +145,13 @@ describe("createRouteBackoffTracker", () => {
       () => 0,
     );
 
-    now += 10 * 60 * 60_000;
+    now += INDEXER_ROUTE_COOLDOWN_MS - 1;
     expect(() => tracker.assertAllowed(key, now)).toThrow(HubIndexerError);
+    now += 1;
+    expect(() => tracker.assertAllowed(key, now)).not.toThrow();
   });
 
-  it("does not permanently stop on Hub 502 wrapping upstream 404", () => {
+  it("does not cool down on Hub 502 wrapping upstream 404", () => {
     const now = 100_000;
     const tracker = createRouteBackoffTracker();
     const key = "GET:/btc/address/unseen/runes";
@@ -240,18 +260,28 @@ describe("ArchHubIndexerClient route backoff integration", () => {
     );
   }
 
-  it("caps retries at 3 (4 total fetches) and respects Retry-After on getBtcAddressRunes", async () => {
+  it("caps retries at 3 (4 total fetches), then recovers after the cooldown on getBtcAddressRunes", async () => {
     const fetchMock = vi.fn().mockImplementation(async () => make502Response(45));
     const client = makeClient(fetchMock);
 
-    // 1 initial + 3 retries = 4 network calls total, even if the caller polls 20 times.
-    // Note backoff doubles from Retry-After: 45s -> 90s -> 180s, so advance 200s per step.
-    for (let i = 0; i < 20; i++) {
+    // Backoff doubles from Retry-After: 45s -> 90s -> 180s, so advance 200s per step.
+    for (let i = 0; i <= INDEXER_ROUTE_MAX_RETRIES; i++) {
       await expect(client.getBtcAddressRunes("bc1pnoisy")).rejects.toThrow(HubIndexerError);
       vi.advanceTimersByTime(200_000);
     }
-
     expect(fetchMock).toHaveBeenCalledTimes(1 + INDEXER_ROUTE_MAX_RETRIES);
+
+    // 200s into the cooldown: polling stays local.
+    for (let i = 0; i < 20; i++) {
+      await expect(client.getBtcAddressRunes("bc1pnoisy")).rejects.toThrow(HubIndexerError);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(1 + INDEXER_ROUTE_MAX_RETRIES);
+
+    // Once the cooldown is over the route recovers without a reload.
+    vi.advanceTimersByTime(INDEXER_ROUTE_COOLDOWN_MS - 200_000);
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ balances: [] }), { status: 200 }));
+    await expect(client.getBtcAddressRunes("bc1pnoisy")).resolves.toEqual({ balances: [] });
+    await expect(client.getBtcAddressRunes("bc1pnoisy")).resolves.toEqual({ balances: [] });
   });
 
   it("stops immediately on 4xx for rpc and getBtcAddressInscriptions without retrying", async () => {
@@ -272,7 +302,7 @@ describe("ArchHubIndexerClient route backoff integration", () => {
       await expect(client.getBtcAddressInscriptions("bad-btc-addr")).rejects.toThrow(
         HubIndexerError,
       );
-      vi.advanceTimersByTime(120_000);
+      vi.advanceTimersByTime(INDEXER_ROUTE_COOLDOWN_MS / 10);
     }
 
     // Exactly 1 fetch per failing route, 0 retries.
