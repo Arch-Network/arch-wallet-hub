@@ -893,17 +893,16 @@ export const walletStore = {
   },
 
   async lock(): Promise<void> {
-    // Tear the session down first so the IndexedDB key is gone the
-    // moment the user (or the auto-lock alarm) locks the wallet.
-    // keystore.lock() drops the in-memory plaintext but not the
-    // session credential; without this step a stolen device with
-    // an extracted IndexedDB blob could still stamp activities for
-    // the remaining server-side expiration window.
-    await sessionManager.close();
-    // Drop any cached Hub session tokens so a re-unlock re-mints rather
-    // than reusing a bearer minted for a now-locked wallet.
-    await clearAllHubTokens();
-    await keystore.lock();
+    // The keystore key goes first, and nothing waits for anything else:
+    // session cleanup that is slow, hangs or fails must not leave the
+    // wallet unlocked. `keystore.lock()` and `sessionManager.close()`
+    // drop their in-memory copies before their first await.
+    //
+    // The session goes too, since it isn't covered by the keystore key:
+    // with its IndexedDB blob a stolen device could still stamp
+    // activities for the remaining server-side expiration window. So do
+    // cached Hub session tokens, so a re-unlock mints new ones.
+    await Promise.allSettled([keystore.lock(), sessionManager.close(), clearAllHubTokens()]);
   },
 
   async unlock(password: string): Promise<AppState> {
