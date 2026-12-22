@@ -120,6 +120,9 @@ const DESIGN_CAPTURES: ReviewCapture[] = DESIGN_SCREENS.flatMap(({ screen, ...ta
 
 const REVIEW_CAPTURES: ReviewCapture[] = [
   ...DESIGN_CAPTURES,
+  ...THEMES.map((theme): ReviewCapture => (
+    { name: `collectibles-empty-${theme}`, account: "native-email", route: "/collectibles", theme, viewport: POPUP_400, surface: "popup" }
+  )),
   ...ACCOUNT_IDS.flatMap((account): ReviewCapture[] => [
     { name: `dashboard-${account}`, account, route: "/dashboard", theme: "dark", viewport: POPUP_400, surface: "popup" },
     { name: `receive-${account}`, account, route: "/receive", theme: "dark", viewport: POPUP_400, surface: "popup" },
