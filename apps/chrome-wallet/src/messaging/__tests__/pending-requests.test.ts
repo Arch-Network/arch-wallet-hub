@@ -145,8 +145,15 @@ describe("pendingRequestsStore", () => {
       await pendingRequestsStore.set(req("a"));
       await claim("one");
       expect(await claim("two", true)).toEqual({ ok: false, reason: "in-flight" });
+      expect(await pendingRequestsStore.authorize("a", "two", { refundable: true })).toBe(false);
+      expect(await claim("one", true)).toEqual({ ok: false, reason: "unauthorized" });
+      expect(await pendingRequestsStore.authorize("a", "one", { refundable: true })).toBe(true);
       expect(await claim("one", true)).toEqual({ ok: true });
-      expect((await pendingRequestsStore.get("a"))?.inFlight).toEqual({ claimId: "one", submitting: true });
+      expect((await pendingRequestsStore.get("a"))?.inFlight).toEqual({
+        claimId: "one",
+        submitting: true,
+        authorized: true,
+      });
       expect(await claim("two")).toEqual({ ok: false, reason: "in-flight" });
     });
 
@@ -175,6 +182,19 @@ describe("pendingRequestsStore", () => {
       await pendingRequestsStore.release("a", "one");
       expect(await pendingRequestsStore.get("a")).not.toHaveProperty("inFlight");
       expect(await claim("two")).toEqual({ ok: true });
+    });
+
+    it("can be refunded until something is signed for it", async () => {
+      await pendingRequestsStore.set(req("a"));
+      await claim("one");
+      expect(await pendingRequestsStore.markSigned("a", "one")).toBe(false);
+      await pendingRequestsStore.authorize("a", "one", { refundable: true });
+      expect(await pendingRequestsStore.release("a", "one")).toMatchObject({ claimId: "one", refundable: true });
+
+      await claim("two");
+      await pendingRequestsStore.authorize("a", "two", { refundable: true });
+      expect(await pendingRequestsStore.markSigned("a", "two")).toBe(true);
+      expect(await pendingRequestsStore.release("a", "two")).not.toHaveProperty("refundable");
     });
 
     it("isn't granted when it can't be stored", async () => {

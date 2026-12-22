@@ -2,8 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   computeArchTransferGate,
   computeTokenTransferGate,
-  computeArchSpendCapGate,
-  spendCapGateBlocksApprove,
 } from "../transfer-gates";
 import { parseU64DecimalString } from "../u64-amount";
 
@@ -53,21 +51,7 @@ describe("gates fail closed on unparseable dapp amounts", () => {
     expect(missing.state).toBe("invalid-amount");
   });
 
-  it.each(INVALID_AMOUNT_STRINGS)("spend-cap gate refuses %j without consulting the cap", async (raw) => {
-    let capReads = 0;
-    const gate = await computeArchSpendCapGate({
-      requestedLamports: parseU64DecimalString(raw),
-      readCapLamports: async () => {
-        capReads++;
-        return undefined;
-      },
-      readRecentLamports: async () => 0n,
-    });
-    expect(gate.state).toBe("invalid-amount");
-    expect(capReads).toBe(0);
-  });
-
-  it("accepts 2^64-1 and gates it on balance like any other amount", async () => {
+  it("accepts 2^64-1 and gates it on balance like any other amount", () => {
     const max = parseU64DecimalString("18446744073709551615");
     expect(computeArchTransferGate({ kind: "found", lamports: BIG_BALANCE }, max, 5_000n).state).toBe(
       "blocked",
@@ -76,12 +60,6 @@ describe("gates fail closed on unparseable dapp amounts", () => {
       computeTokenTransferGate({ kind: "found", amount: BIG_BALANCE }, max)
         .state,
     ).toBe("blocked");
-    const cap = await computeArchSpendCapGate({
-      requestedLamports: max,
-      readCapLamports: async () => 1_000_000,
-      readRecentLamports: async () => 0n,
-    });
-    expect(cap.state).toBe("cap-blocked");
   });
 });
 
@@ -98,35 +76,5 @@ describe("computeTokenTransferGate", () => {
   it("blocks when requested exceeds the token balance", () => {
     const gate = computeTokenTransferGate({ kind: "found", amount: 5n }, 6n);
     expect(gate.state).toBe("blocked");
-  });
-});
-
-describe("computeArchSpendCapGate", () => {
-  it("does not enforce when no cap is configured", async () => {
-    const gate = await computeArchSpendCapGate({
-      requestedLamports: 10n,
-      readCapLamports: async () => undefined,
-      readRecentLamports: async () => 0n,
-    });
-    expect(gate.state).toBe("ok");
-  });
-
-  it("blocks when recent + pending exceeds the cap", async () => {
-    const gate = await computeArchSpendCapGate({
-      requestedLamports: 600n,
-      readCapLamports: async () => 1_000,
-      readRecentLamports: async () => 500n,
-    });
-    expect(gate).toEqual({ state: "cap-blocked", capLamports: 1_000n, recentLamports: 500n });
-  });
-});
-
-describe("spendCapGateBlocksApprove fails closed", () => {
-  it.each(["loading", "error", "cap-blocked", "invalid-amount"])("blocks while %s", (state) => {
-    expect(spendCapGateBlocksApprove({ state })).toBe(true);
-  });
-
-  it.each(["ok", "n/a"])("allows %s", (state) => {
-    expect(spendCapGateBlocksApprove({ state })).toBe(false);
   });
 });

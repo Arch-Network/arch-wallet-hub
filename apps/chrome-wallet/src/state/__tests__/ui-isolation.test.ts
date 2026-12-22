@@ -8,7 +8,13 @@ import { dirname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const ROOT = resolve(__dirname, "../../..");
-const WORKER_ONLY = ["src/crypto/keystore.ts", "src/state/wallet-vault.ts", "src/messaging/vault-host.ts"];
+const WORKER_ONLY = [
+  "src/crypto/keystore.ts",
+  "src/state/wallet-vault.ts",
+  "src/state/spend-ledger.ts",
+  "src/state/spend-policy.ts",
+  "src/messaging/vault-host.ts",
+];
 
 function resolveImport(from: string, specifier: string): string | null {
   const base = specifier.startsWith("@/")

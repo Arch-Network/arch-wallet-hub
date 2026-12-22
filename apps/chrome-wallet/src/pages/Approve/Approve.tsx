@@ -14,7 +14,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams } from "react-router-dom";
 import { computeDisplayHash } from "@arch-network/wallet-hub-sdk";
 import { useWallet } from "../../hooks/useWallet";
-import { KeystoreLockedError } from "../../crypto/keystore-public";
+import { KeystoreLockedError, WrongPasswordError } from "../../crypto/keystore-public";
 import { walletStore } from "../../state/wallet-store";
 import { identityAddress, resolveAccountAddresses } from "../../state/account-addresses";
 import { hasConfirmedMainnet, markMainnetConfirmed } from "../../utils/mainnet-confirm";
@@ -30,6 +30,7 @@ import { getIndexer } from "../../utils/indexer";
 import { deriveAssociatedTokenAddress } from "../../utils/associated-token";
 import BlindSignWarning from "../../components/Approve/BlindSignWarning";
 import DappHeader from "../../components/Approve/DappHeader";
+import SpendCapNotice from "../../components/Approve/SpendCapNotice";
 import TransferSummary, { AddressText } from "../../components/Approve/TransferSummary";
 import {
   ARCH_DECIMALS,
@@ -52,7 +53,6 @@ import {
   psbtEncoding,
   encodePsbtAs,
   summarizePsbt,
-  formatSats,
   evaluatePsbtGate,
   deterministicPsbtSpendSats,
   type PsbtGate,
@@ -64,7 +64,7 @@ import {
   selectPsbtInputsToSign,
 } from "../../utils/psbt-checks";
 import { signerForAccount } from "../../signers/Signer";
-import { isExternalAccount, isWatchAccount, type NetworkId, type SitePermissions, type WalletAccount } from "../../state/types";
+import { isExternalAccount, isWatchAccount, type NetworkId, type WalletAccount } from "../../state/types";
 import { getExternalWalletAdapter } from "../../wallets/external-wallets";
 import { signerInfo, supports } from "../../wallets/capabilities";
 import { signArchMessageHashWithExternalWallet } from "../../utils/external-arch-message-hash";
@@ -85,11 +85,6 @@ import {
   notifyTxBroadcast,
   notifyTxFailed,
 } from "../../utils/notifications";
-import {
-  exceedsCap,
-  getRecentSpend,
-  recordSpend,
-} from "../../utils/spend-tracker";
 import { parseU64DecimalString } from "../../utils/u64-amount";
 import { resolveOriginSigningAccount } from "../../utils/origin-account";
 import {
@@ -107,16 +102,13 @@ import {
 import {
   computeArchTransferGate,
   computeTokenTransferGate,
-  computeArchSpendCapGate,
-  spendCapGateBlocksApprove,
-  spendCapErrorMessage,
   type ArchBalanceGate,
   type TokenBalanceGate,
-  type ArchSpendCapGate,
 } from "../../utils/transfer-gates";
 import ErrorBanner from "../../components/ErrorBanner";
 import { submitSigningRequestSafely, type HubSubmitOutcome } from "../../utils/hub-submit-outcome";
 import SubmittedTransfer from "./SubmittedTransfer";
+import { useSpendCheck } from "./useSpendCheck";
 
 interface RequestDetails {
   type: string;
@@ -162,21 +154,6 @@ async function assertDisplayHashMatches(sr: {
       `Display tamper detected: hub reported ${sr.displayHash}, local recompute ${computed}. Refusing to sign.`,
     );
   }
-}
-
-/**
- * Only connected sites get this far, so missing permissions mean the read
- * failed. Reading that as "no cap" would skip a cap the user set.
- */
-async function requireSitePermissions(origin: string): Promise<SitePermissions> {
-  const permissions = await walletStore.getSitePermissions(origin);
-  if (!permissions) throw new Error("Couldn't read this site's permissions");
-  return permissions;
-}
-
-/** The transaction has already gone out, so this can only be logged. */
-function reportSpendNotRecorded(err: unknown): void {
-  console.warn("[arch-wallet] spend not recorded against the daily cap", err);
 }
 
 // Returns the Hub's outcome; a transfer whose broadcast reply was lost
@@ -1212,106 +1189,21 @@ export default function Approve() {
     return computeTokenTransferGate(tokenBalance, requestedTokenAmount);
   }, [request, tokenBalance, requestedTokenAmount]);
 
-  // Per-origin daily spend cap. State is { state: "loading" | "ok"
-  // | "cap-blocked" }; the gate refuses ARCH transfers whose
-  // recent24h + pending exceeds the user-configured cap stored in
-  // SitePermissions.spendingLimitSatsPerDay (in lamports). Reads
-  // are async (chrome.storage.local lookup) so we materialize the
-  // result via a useEffect rather than a useMemo.
-  const [archSpendCapGate, setArchSpendCapGate] = useState<ArchSpendCapGate>({ state: "n/a" });
-
-  useEffect(() => {
-    if (request?.type !== "SEND_TRANSFER" || !request.origin) {
-      setArchSpendCapGate({ state: "n/a" });
-      return;
-    }
-    let cancelled = false;
-    setArchSpendCapGate({ state: "loading" });
-    computeArchSpendCapGate({
-      requestedLamports: requestedArchLamports,
-      // An undefined cap means "no enforcement".
-      readCapLamports: async () =>
-        (await requireSitePermissions(request.origin)).spendingLimitSatsPerDay,
-      readRecentLamports: () =>
-        getRecentSpend({
-          origin: request.origin,
-          asset: "arch",
-          network: state.network,
-        }),
-    }).then((gate) => {
-      if (!cancelled) setArchSpendCapGate(gate);
-    }).catch((err) => {
-      // Fail closed: the user opted into a cap, so a failed read
-      // blocks Approve rather than skipping enforcement.
-      if (!cancelled) setArchSpendCapGate({ state: "error", message: spendCapErrorMessage(err) });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [request, requestedArchLamports, state.network]);
-
-  const archSpendCapApplies = request?.type === "SEND_TRANSFER" && Boolean(request.origin);
-  const effectiveArchSpendCapGate: ArchSpendCapGate =
-    archSpendCapApplies && archSpendCapGate.state === "n/a" ? { state: "loading" } : archSpendCapGate;
-
-  // BTC is only quota-gated for PSBTs whose exact wallet outflow can be
-  // established. Collaborative or partially-described PSBTs remain subject
-  // to their normal confirmation safeguards, but cannot be safely charged to
-  // a numeric limit.
-  const deterministicPsbtSpend = useMemo(
-    () => (psbtDecode.summary ? deterministicPsbtSpendSats(psbtDecode.summary) : null),
+  const [spendDecision, setSpendDecision] = useSpendCheck(
+    request && request.type !== "CONNECT" && requestId ? requestId : null,
+    state,
+  );
+  // Confirms a request the site's spend caps can't measure.
+  const [spendCapPassword, setSpendCapPassword] = useState("");
+  const spendCapBlocks =
+    !!request &&
+    request.type !== "CONNECT" &&
+    !spendDecision?.ok &&
+    !(spendDecision?.code === "PASSWORD_REQUIRED" && spendCapPassword);
+  const psbtSpendIsAmbiguous = useMemo(
+    () => psbtDecode.summary !== null && deterministicPsbtSpendSats(psbtDecode.summary) === null,
     [psbtDecode.summary],
   );
-  const [btcSpendCapGate, setBtcSpendCapGate] = useState<
-    | { state: "n/a" }
-    | { state: "loading" }
-    | { state: "ok" }
-    | { state: "error"; message: string }
-    | { state: "cap-blocked"; capSats: bigint; recentSats: bigint }
-  >({ state: "n/a" });
-
-  useEffect(() => {
-    if (
-      request?.type !== "SIGN_PSBT" ||
-      !request.origin ||
-      deterministicPsbtSpend === null
-    ) {
-      setBtcSpendCapGate({ state: "n/a" });
-      return;
-    }
-    let cancelled = false;
-    setBtcSpendCapGate({ state: "loading" });
-    (async () => {
-      const capRaw = (await requireSitePermissions(request.origin)).btcSpendingLimitSatsPerDay;
-      if (capRaw === undefined || capRaw === null) {
-        if (!cancelled) setBtcSpendCapGate({ state: "ok" });
-        return;
-      }
-      const cap = BigInt(capRaw);
-      const recent = await getRecentSpend({
-        origin: request.origin,
-        asset: "btc",
-        network: state.network,
-      });
-      if (cancelled) return;
-      if (exceedsCap({ pending: BigInt(deterministicPsbtSpend), recent, cap })) {
-        setBtcSpendCapGate({ state: "cap-blocked", capSats: cap, recentSats: recent });
-      } else {
-        setBtcSpendCapGate({ state: "ok" });
-      }
-    })().catch((err) => {
-      // Fail closed, same as the ARCH cap above.
-      if (!cancelled) setBtcSpendCapGate({ state: "error", message: spendCapErrorMessage(err) });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [request, deterministicPsbtSpend, state.network]);
-
-  const btcSpendCapApplies =
-    request?.type === "SIGN_PSBT" && Boolean(request.origin) && deterministicPsbtSpend !== null;
-  const effectiveBtcSpendCapGate =
-    btcSpendCapApplies && btcSpendCapGate.state === "n/a" ? ({ state: "loading" } as const) : btcSpendCapGate;
 
   useEffect(() => {
     let cancelled = false;
@@ -1453,24 +1345,6 @@ export default function Approve() {
       setError(INVALID_AMOUNT_MESSAGE);
       return;
     }
-    if (request.type === "SIGN_PSBT" && effectiveBtcSpendCapGate.state === "cap-blocked") {
-      setError("Daily Bitcoin spend cap exceeded for this site. Refusing to sign.");
-      return;
-    }
-    if (
-      (request.type === "SEND_TRANSFER" && spendCapGateBlocksApprove(effectiveArchSpendCapGate)) ||
-      (request.type === "SIGN_PSBT" && spendCapGateBlocksApprove(effectiveBtcSpendCapGate))
-    ) {
-      const gate = request.type === "SEND_TRANSFER" ? effectiveArchSpendCapGate : effectiveBtcSpendCapGate;
-      setError(
-        gate.state === "cap-blocked"
-          ? "Daily spend cap exceeded for this site. Refusing to send."
-          : gate.state === "error"
-            ? gate.message
-            : "Still checking this site's daily spend cap. Please wait a moment.",
-      );
-      return;
-    }
     if (approvingRef.current) return;
     approvingRef.current = true;
     setLoading(true);
@@ -1495,35 +1369,6 @@ export default function Approve() {
 
       const client = await getClient();
       const externalUserId = await hubUserIdForAccount(selectedAccount);
-
-      // Session enforcement is ON for the Hub money/signing routes
-      // (signing-requests.create / .submit). Only these request types
-      // reach them; SIGN_PSBT and SIGN_ARCH_MESSAGE_HASH sign locally
-      // with no Hub round-trip, so we don't mint (and don't prompt an
-      // external wallet) for them.
-      const needsHubSession =
-        request.type === "SEND_TRANSFER" ||
-        request.type === "SEND_TOKEN_TRANSFER" ||
-        request.type === "SIGN_MESSAGE";
-
-      // Ensure a valid Hub session token for the EXACT account we're
-      // about to sign with (not whichever account happens to be
-      // "active" in the store) and attach it to THIS client before the
-      // enforced createSigningRequest/submit calls. We await it (no
-      // fire-and-forget race) and don't rely on the unlock-time mint,
-      // which the signing-session fast path can skip. Also register the
-      // signer so the SDK can transparently re-mint if the token
-      // expires mid-flight.
-      if (needsHubSession) {
-        // Recovery used to store Turnkey's wallet id here. Signing
-        // looks up a Hub resource id, so correct it before the
-        // session signer snapshots the value.
-        await reconcileHubResourceId(selectedAccount);
-        client.setSessionSigner(
-          buildSessionSigner(selectedAccount, externalUserId, state.network),
-        );
-        await mintHubSessionWithRecovery(selectedAccount, state.network);
-      }
 
       if (request.type === "CONNECT") {
         // Hand the dapp the address for the active network: re-encoded
@@ -1568,6 +1413,47 @@ export default function Approve() {
 
       const claim = await claimRequest(requestId, (message) => chrome.runtime.sendMessage(message));
       claimRef.current = claim;
+
+      // The worker checks the site's daily spend caps and counts this
+      // request. It signs nothing for this window until it has.
+      const authorization = walletStore.authorizeRequest(requestId, claim.claimId, spendCapPassword || undefined);
+      setSpendCapPassword("");
+      const decision = await authorization;
+      if (!decision.ok) {
+        setSpendDecision(decision);
+        await claim.release();
+        claimRef.current = null;
+        return;
+      }
+
+      // Session enforcement is ON for the Hub money/signing routes
+      // (signing-requests.create / .submit). Only these request types
+      // reach them; SIGN_PSBT and SIGN_ARCH_MESSAGE_HASH sign locally
+      // with no Hub round-trip, so we don't mint (and don't prompt an
+      // external wallet) for them.
+      const needsHubSession =
+        request.type === "SEND_TRANSFER" ||
+        request.type === "SEND_TOKEN_TRANSFER" ||
+        request.type === "SIGN_MESSAGE";
+
+      // Ensure a valid Hub session token for the EXACT account we're
+      // about to sign with (not whichever account happens to be
+      // "active" in the store) and attach it to THIS client before the
+      // enforced createSigningRequest/submit calls. We await it (no
+      // fire-and-forget race) and don't rely on the unlock-time mint,
+      // which the signing-session fast path can skip. Also register the
+      // signer so the SDK can transparently re-mint if the token
+      // expires mid-flight.
+      if (needsHubSession) {
+        // Recovery used to store Turnkey's wallet id here. Signing
+        // looks up a Hub resource id, so correct it before the
+        // session signer snapshots the value.
+        await reconcileHubResourceId(selectedAccount);
+        client.setSessionSigner(
+          buildSessionSigner(selectedAccount, externalUserId, state.network),
+        );
+        await mintHubSessionWithRecovery(selectedAccount, state.network);
+      }
 
       if (request.type === "SEND_TRANSFER" || request.type === "SEND_TOKEN_TRANSFER") {
         const action =
@@ -1631,23 +1517,6 @@ export default function Approve() {
               "Transfer status unknown: Wallet Hub did not answer, so it may have been sent. Check the wallet before retrying.",
           });
           setSubmittedTransfer({ outcome, network: submitNetwork });
-        }
-
-        // Permission Center: record the spend so the per-origin
-        // daily cap is honored on subsequent requests. We do this
-        // BEFORE the notification call because failing to record
-        // would silently widen the cap on the next request -- the
-        // notification is a UI nicety, recording is correctness.
-        // SEND_TOKEN_TRANSFER skips this for now: APL amounts are
-        // mint-specific (different decimals) and need ATA-level
-        // accounting to be comparable to the ARCH cap.
-        if (request.type === "SEND_TRANSFER") {
-          recordSpend({
-            origin: request.origin,
-            asset: "arch",
-            network: submitNetwork,
-            amount: String(request.payload.lamports),
-          }).catch(reportSpendNotRecorded);
         }
 
         // Fire a system notification for dapp-initiated transfers
@@ -1739,14 +1608,6 @@ export default function Approve() {
         // so sign the same PSBT and answer in the dapp's encoding.
         const signedHex = await signPsbtLocally(parsePsbt(psbtPayload).toHex(), psbtPolicy.inputsToSign);
         sendApproved({ psbt: encodePsbtAs(signedHex, psbtEncoding(psbtPayload)) });
-        if (deterministicPsbtSpend !== null) {
-          recordSpend({
-            origin: request.origin,
-            asset: "btc",
-            network: state.network,
-            amount: deterministicPsbtSpend,
-          }).catch(reportSpendNotRecorded);
-        }
         return;
       }
 
@@ -1769,6 +1630,7 @@ export default function Approve() {
         if (
           !(e instanceof RequestClaimError) &&
           !(e instanceof KeystoreLockedError) &&
+          !(e instanceof WrongPasswordError) &&
           (request?.type === "SEND_TRANSFER" || request?.type === "SEND_TOKEN_TRANSFER")
         ) {
           void notifyTxFailed({
@@ -1784,7 +1646,7 @@ export default function Approve() {
       approvingRef.current = false;
       setLoading(false);
     }
-  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, blindSign, blindSignAck, deterministicPsbtSpend, tokenTransferGate, archTransferGate, archBalance, archFee, effectiveArchSpendCapGate, effectiveBtcSpendCapGate, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state]);
+  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, blindSign, blindSignAck, tokenTransferGate, archTransferGate, archBalance, archFee, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state, spendCapPassword, setSpendDecision]);
 
   const handleOtpReady = useCallback(() => {
     // Session is now open. Drop the bootstrapper and re-attempt the
@@ -2027,20 +1889,6 @@ export default function Approve() {
             {archTransferGate && (
               <ArchBalanceCard gate={archTransferGate} requestedLamports={requestedArchLamports} />
             )}
-            {archSpendCapGate.state === "error" && (
-              <div className="approve-risk approve-risk-danger" style={{ marginTop: 8 }}>
-                {archSpendCapGate.message}
-              </div>
-            )}
-            {archSpendCapGate.state === "cap-blocked" && (
-              <div className="approve-risk approve-risk-danger" style={{ marginTop: 8 }}>
-                Daily spend cap exceeded for this site.{" "}
-                {formatArch(archSpendCapGate.recentLamports.toString())} ARCH already
-                used in the last 24h; this request would push you past the{" "}
-                {formatArch(archSpendCapGate.capLamports.toString())} ARCH cap. Raise
-                or remove the cap in Settings → Connected Sites.
-              </div>
-            )}
           </>
         )}
 
@@ -2145,25 +1993,21 @@ export default function Approve() {
                 </label>
               </div>
             )}
-            {deterministicPsbtSpend !== null && btcSpendCapGate.state === "error" && (
-              <div className="approve-risk approve-risk-danger" style={{ marginTop: 8 }}>
-                {btcSpendCapGate.message}
-              </div>
-            )}
-            {deterministicPsbtSpend !== null && btcSpendCapGate.state === "cap-blocked" && (
-              <div className="approve-risk approve-risk-danger" style={{ marginTop: 8 }}>
-                Daily Bitcoin spend cap exceeded for this site. {formatSats(Number(btcSpendCapGate.recentSats))} already
-                authorized in the last 24h; this PSBT would push the total past the{" "}
-                {formatSats(Number(btcSpendCapGate.capSats))} cap.
-              </div>
-            )}
-            {deterministicPsbtSpend === null && (
+            {psbtSpendIsAmbiguous && (
               <div className="approve-risk approve-risk-warn" style={{ marginTop: 8 }}>
-                This PSBT has an ambiguous spend amount, so the site&apos;s Bitcoin cap is not applied.
+                The wallet can&apos;t tell exactly how much this PSBT spends.
                 Review the inputs and outputs before approving.
               </div>
             )}
           </>
+        )}
+
+        {!originRefusal && (
+          <SpendCapNotice
+            decision={spendDecision}
+            password={spendCapPassword}
+            onPasswordChange={setSpendCapPassword}
+          />
         )}
       </div>
 
@@ -2215,15 +2059,11 @@ export default function Approve() {
             // insufficient associated-token balance.
             (request.type === "SEND_TOKEN_TRANSFER" && tokenTransferGate?.state === "blocked") ||
             (request.type === "SEND_TRANSFER" &&
-              (archTransferGate?.state === "invalid-amount" || archSpendCapGate.state === "invalid-amount")) ||
+              archTransferGate?.state === "invalid-amount") ||
             (request.type === "SEND_TOKEN_TRANSFER" && tokenTransferGate?.state === "invalid-amount") ||
-            // Per-origin daily spend cap (Permission Center). Fails
-            // closed: disabled while the check loads, when it's over
-            // the cap, and when the cap or spend log couldn't be read.
-            (request.type === "SEND_TRANSFER" && spendCapGateBlocksApprove(effectiveArchSpendCapGate)) ||
-            // BTC is capped only when the PSBT has a deterministic,
-            // user-understandable wallet outflow.
-            (request.type === "SIGN_PSBT" && spendCapGateBlocksApprove(effectiveBtcSpendCapGate))
+            // The site's daily spend caps. Disabled until the service
+            // worker has answered, and while it refuses.
+            spendCapBlocks
           }
         >
           {loading

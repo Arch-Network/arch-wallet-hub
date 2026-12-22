@@ -7,6 +7,7 @@ import { keystore } from "../crypto/keystore";
 import { UNLOCKED_MARKER_KEY } from "../crypto/keystore-public";
 import { provideVault } from "../state/vault-client";
 import { walletVault } from "../state/wallet-vault";
+import { isSigningVaultMethod, signFromWindow } from "./signing-gate";
 import {
   type VaultResponse,
   decodeFromMessage,
@@ -53,16 +54,22 @@ export function startVaultHost(opts: { onUnlock: () => void }): void {
   });
 }
 
-/** `fromWalletPage`: the sender is one of our own pages, not a content script. */
+/**
+ * `fromWalletPage`: the sender is one of our own pages, not a content
+ * script. `windowId`: the window that page is in, when it's in a tab.
+ */
 export async function answerVaultRequest(
   message: { method?: unknown; args?: unknown },
   fromWalletPage: boolean,
+  windowId?: number,
 ): Promise<VaultResponse> {
   try {
     const { method, args } = message;
     if (!fromWalletPage || !isVaultMethod(method) || !Array.isArray(args)) throw new Error("Not authorized");
     const run = walletVault[method] as (...args: unknown[]) => Promise<unknown>;
-    return { ok: true, value: encodeForMessage(await run.apply(walletVault, args.map(decodeFromMessage))) };
+    const call = () => run.apply(walletVault, args.map(decodeFromMessage));
+    const value = await (isSigningVaultMethod(method) ? signFromWindow(windowId, call) : call());
+    return { ok: true, value: encodeForMessage(value) };
   } catch (err) {
     return { ok: false, error: errorToMessage(err) };
   }

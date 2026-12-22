@@ -70,7 +70,29 @@ function serialized<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-export type ClaimResult = { ok: true } | { ok: false; reason: "unavailable" | "expired" | "in-flight" };
+export type ClaimResult =
+  | { ok: true }
+  | { ok: false; reason: "unavailable" | "expired" | "in-flight" | "unauthorized" };
+
+/** Change the claim `claimId` holds on a request. False when it no longer holds it, or the change can't be stored. */
+function updateClaim(
+  id: string,
+  claimId: string,
+  change: (inFlight: NonNullable<PendingRequest["inFlight"]>) => PendingRequest["inFlight"] | null,
+): Promise<boolean> {
+  return serialized(async () => {
+    const current = await readOne(id);
+    if (current?.inFlight?.claimId !== claimId) return false;
+    const inFlight = change(current.inFlight);
+    if (!inFlight) return false;
+    try {
+      await sessionArea()!.set({ [keyFor(id)]: { ...current, inFlight } });
+    } catch {
+      return false;
+    }
+    return true;
+  });
+}
 
 export const pendingRequestsStore = {
   get(id: string): Promise<PendingRequest | null> {
@@ -119,8 +141,9 @@ export const pendingRequestsStore = {
   /**
    * Mark a request as being handled by `claimId`. Only one of several
    * concurrent claims succeeds; its holder claims again with
-   * `submitting` right before it submits. An expired request is refused
-   * either way, and so is one whose mark couldn't be stored.
+   * `submitting` right before it submits, once the request is authorized.
+   * An expired request is refused either way, and so is one whose mark
+   * couldn't be stored.
    */
   claim(id: string, claimId: string, submitting: boolean, now = Date.now()): Promise<ClaimResult> {
     return serialized(async () => {
@@ -128,7 +151,12 @@ export const pendingRequestsStore = {
       if (!current) return { ok: false, reason: "unavailable" };
       if (current.inFlight && current.inFlight.claimId !== claimId) return { ok: false, reason: "in-flight" };
       if (isPendingRequestExpired(current, now)) return { ok: false, reason: "expired" };
-      const next: PendingRequest = { ...current, inFlight: { claimId, submitting } };
+      if (submitting && !current.inFlight?.authorized) return { ok: false, reason: "unauthorized" };
+      const { refundable: _refundable, ...held } = current.inFlight ?? {};
+      const next: PendingRequest = {
+        ...current,
+        inFlight: submitting ? { ...held, claimId, submitting } : { ...current.inFlight, claimId, submitting },
+      };
       try {
         await sessionArea()!.set({ [keyFor(id)]: next });
       } catch {
@@ -138,17 +166,37 @@ export const pendingRequestsStore = {
     });
   },
 
-  /** Undo `claim` after nothing was sent. Other holders' claims stay. */
-  release(id: string, claimId: string): Promise<void> {
+  /** The claimed request fits its site's spend caps. False: treat it as refused. */
+  authorize(id: string, claimId: string, opts: { refundable: boolean }): Promise<boolean> {
+    return updateClaim(id, claimId, (inFlight) => ({
+      ...inFlight,
+      authorized: true,
+      ...(opts.refundable && { refundable: true }),
+    }));
+  },
+
+  /** Something was signed for the request. False: the signature must not be handed out. */
+  markSigned(id: string, claimId: string): Promise<boolean> {
+    return updateClaim(id, claimId, ({ refundable: _refundable, ...inFlight }) =>
+      inFlight.authorized ? inFlight : null,
+    );
+  },
+
+  /**
+   * Undo `claim` after nothing was sent. Other holders' claims stay.
+   * Resolves to the released claim.
+   */
+  release(id: string, claimId: string): Promise<PendingRequest["inFlight"]> {
     return serialized(async () => {
       const current = await readOne(id);
-      if (current?.inFlight?.claimId !== claimId) return;
-      const { inFlight: _released, ...next } = current;
+      if (current?.inFlight?.claimId !== claimId) return undefined;
+      const { inFlight, ...next } = current;
       try {
         await sessionArea()?.set({ [keyFor(id)]: next });
       } catch {
-        /* stays claimed until it expires */
+        return undefined; // stays claimed until it expires
       }
+      return inFlight;
     });
   },
 

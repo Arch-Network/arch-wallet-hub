@@ -3,12 +3,14 @@
 // module init when used from the service worker context.
 import "../src/utils/buffer-polyfill";
 import { walletStore } from "../src/state/wallet-store";
+import { refundRequestSpend } from "../src/state/wallet-vault";
 import { OPEN_AS_KEY, readOpenAsPreference } from "../src/state/open-as-preference";
 import { pendingRequestsStore } from "../src/messaging/pending-requests";
 import { isPendingRequestOverdue } from "../src/messaging/request-timing";
 import { keystore } from "../src/crypto/keystore";
 import { answerVaultRequest, startVaultHost } from "../src/messaging/vault-host";
 import { VAULT_MESSAGE } from "../src/messaging/vault-rpc";
+import { isSigningBridgeMethod, signFromWindow } from "../src/messaging/signing-gate";
 import { createConnectRequests } from "../src/messaging/connect-requests";
 import { startProviderEvents } from "../src/messaging/provider-events";
 import { toProviderAccount } from "../src/messaging/provider-view";
@@ -483,6 +485,12 @@ function transferMayBeSent(req: PendingRequest, claimId: string | undefined): bo
   return req.inFlight?.submitting === true && req.inFlight.claimId !== claimId;
 }
 
+/** Nothing was signed for this claim, so what it counted against the spend cap is free again. */
+async function refundUnsigned(claim: PendingRequest["inFlight"]): Promise<void> {
+  // Stays counted when the wallet is locked: too much, never too little.
+  if (claim?.refundable) await refundRequestSpend(claim.claimId).catch(() => undefined);
+}
+
 async function rejectAndCleanup(
   requestId: string,
   reason: string,
@@ -512,6 +520,7 @@ async function rejectAndCleanup(
   // Pending is gone before the window closes, so onRemoved does not
   // deliver a second rejection.
   if (opts.closeWindow !== false) closeOwnedWindow(pending.windowId);
+  await refundUnsigned(pending.inFlight);
   return true;
 }
 
@@ -675,7 +684,7 @@ export default defineBackground(() => {
       // from a content script. `isInternalUiSender` enforces that.
 
       if (message?.type === VAULT_MESSAGE) {
-        void answerVaultRequest(message, isInternalUiSender(sender)).then(sendResponse);
+        void answerVaultRequest(message, isInternalUiSender(sender), sender.tab?.windowId).then(sendResponse);
         return true;
       }
 
@@ -711,7 +720,7 @@ export default defineBackground(() => {
         const { requestId, claimId } = message;
         (message.type === "CLAIM_REQUEST"
           ? pendingRequestsStore.claim(requestId, claimId, message.submitting === true)
-          : pendingRequestsStore.release(requestId, claimId).then(() => ({ ok: true }))
+          : pendingRequestsStore.release(requestId, claimId).then(refundUnsigned).then(() => ({ ok: true }))
         ).then(sendResponse);
         return true;
       }
@@ -737,7 +746,11 @@ export default defineBackground(() => {
           sendResponse({ success: false, error: "Not authorized" });
           return false;
         }
-        requestExternalWalletViaConnector(message)
+        const run = () => requestExternalWalletViaConnector(message);
+        (isSigningBridgeMethod(message.request?.method)
+          ? signFromWindow(sender.tab?.windowId, run, (response) => response.success)
+          : run()
+        )
           .then(sendResponse)
           .catch((err) => {
             sendResponse({
@@ -854,7 +867,7 @@ export default defineBackground(() => {
               accountId,
               // Undefined unless the approval explicitly set permissions:
               // connectSite then keeps the origin's stored permissions
-              // (incl. daily spending caps) instead of resetting them.
+              // instead of resetting them. The caps it keeps either way.
               permissions: message.permissions,
             });
             const { network } = await walletStore.getState();
@@ -885,10 +898,11 @@ export default defineBackground(() => {
           // SECURITY: only deliver a result for a request that is
           // actually pending. Claim atomically via `take()` so concurrent
           // approve/reject/window-close/GC can only answer the dapp once.
-          // The result must come from the page that claimed the request.
+          // The result must come from the page that claimed the request,
+          // and only for one that passed the site's spend caps.
           const pending = await pendingRequestsStore.take(
             message.requestId,
-            (req) => req.inFlight?.claimId === message.claimId,
+            (req) => req.inFlight?.authorized === true && req.inFlight.claimId === message.claimId,
           );
           if (!pending) {
             sendResponse({ ok: false, error: "No matching pending request" });
@@ -1084,9 +1098,7 @@ export default defineBackground(() => {
       }
 
       case "DISCONNECT": {
-        // Dapp-initiated: keep its daily caps so disconnect + connect
-        // can't reset them. Settings' "remove site" forgets them.
-        await walletStore.disconnectSite(origin, { retainSpendingCaps: true });
+        await walletStore.disconnectSite(origin);
         return { id: msg.id, success: true };
       }
 
