@@ -27,7 +27,12 @@ Covered flows:
   request rejection;
 - a page left open while the extension reloads: its waiting request is failed
   by name and its next one is answered without a page reload; and a page whose
-  extension was turned off, which is told to reload.
+  extension was turned off, which is told to reload;
+- several windows sharing one wallet: a change in the popup and one in the
+  service worker both kept; a dapp transfer approved in two windows sent once,
+  not reported as rejected when its window closes mid-send, answered after more
+  than two minutes, and refused once expired; and Lock taking effect while the
+  session cleanup hangs.
 
 A passkey sign-in that succeeds, email OTP, and transaction broadcast are
 deliberately outside this suite: they require a live credential or

@@ -15,10 +15,10 @@
  * first.
  */
 
+import { isPendingRequestExpired } from "./request-timing";
 import type { PendingRequest } from "./types";
 
-/** Unanswered requests are rejected as expired after this long. */
-export const PENDING_REQUEST_TTL_MS = 5 * 60 * 1000;
+export { PENDING_REQUEST_TTL_MS } from "./request-timing";
 
 export const PENDING_REQUEST_KEY_PREFIX = "arch_wallet_pending_request:";
 /** Older builds kept every request in one map under this key. */
@@ -70,6 +70,8 @@ function serialized<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+export type ClaimResult = { ok: true } | { ok: false; reason: "unavailable" | "expired" | "in-flight" };
+
 export const pendingRequestsStore = {
   get(id: string): Promise<PendingRequest | null> {
     // Reads wait for queued writes so a caller never sees a request
@@ -111,6 +113,42 @@ export const pendingRequestsStore = {
         return null;
       }
       return next;
+    });
+  },
+
+  /**
+   * Mark a request as being handled by `claimId`. Only one of several
+   * concurrent claims succeeds; its holder claims again with
+   * `submitting` right before it submits. An expired request is refused
+   * either way, and so is one whose mark couldn't be stored.
+   */
+  claim(id: string, claimId: string, submitting: boolean, now = Date.now()): Promise<ClaimResult> {
+    return serialized(async () => {
+      const current = await readOne(id);
+      if (!current) return { ok: false, reason: "unavailable" };
+      if (current.inFlight && current.inFlight.claimId !== claimId) return { ok: false, reason: "in-flight" };
+      if (isPendingRequestExpired(current, now)) return { ok: false, reason: "expired" };
+      const next: PendingRequest = { ...current, inFlight: { claimId, submitting } };
+      try {
+        await sessionArea()!.set({ [keyFor(id)]: next });
+      } catch {
+        return { ok: false, reason: "unavailable" };
+      }
+      return { ok: true };
+    });
+  },
+
+  /** Undo `claim` after nothing was sent. Other holders' claims stay. */
+  release(id: string, claimId: string): Promise<void> {
+    return serialized(async () => {
+      const current = await readOne(id);
+      if (current?.inFlight?.claimId !== claimId) return;
+      const { inFlight: _released, ...next } = current;
+      try {
+        await sessionArea()?.set({ [keyFor(id)]: next });
+      } catch {
+        /* stays claimed until it expires */
+      }
     });
   },
 
