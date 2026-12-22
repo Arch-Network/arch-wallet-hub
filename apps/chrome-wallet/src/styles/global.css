@@ -33,7 +33,7 @@
 
    Orange is picked by role, because no one hue passes WCAG AA in all of
    them:
-   - --color-brand        Arch mark and icon badges only
+   - --color-brand        Arch mark, Home's Receive badge, active nav bar
    - --color-primary      focus rings, borders, tints
    - --color-primary-text accent text and links
    Primary CTAs are not orange: they use the near-black / white ink of
@@ -531,32 +531,14 @@ a {
     width: 100%;
   }
 
-  /* Quick actions row -- pill-style buttons feel less cramped */
   html[data-layout="fluid"] .action-bar {
     gap: 12px;
-    padding: 0 0 28px;
-    /* Allow pill buttons to wrap to a second row when the main column
-       isn't wide enough for all four side-by-side. The flex-basis on
-       each button below means we get 4-per-row at >= ~580px content
-       width and a 2x2 grid below that. */
-    flex-wrap: wrap;
+    padding: 0 0 20px;
   }
 
   html[data-layout="fluid"] .action-btn {
-    flex-direction: row;
-    justify-content: center;
-    gap: 10px;
-    padding: 16px 14px;
-    font-size: 15px;
-    border-radius: var(--radius-field);
-    /* basis 130px is just above the natural pill content width so the
-       buttons fit four-up at wide widths and wrap to 2-up at narrow
-       widths, distributing leftover space evenly via flex-grow. */
-    flex: 1 1 130px;
-  }
-
-  html[data-layout="fluid"] .action-btn-icon {
-    font-size: 22px;
+    padding: 16px 14px 14px;
+    font-size: 14px;
   }
 
   /* Portfolio asset rows (Dashboard). The Send asset picker reuses
@@ -684,8 +666,9 @@ a {
 }
 
 .side-nav-item.active {
-  background: var(--accent-glow);
-  color: var(--color-primary-text);
+  background: color-mix(in srgb, var(--color-brand) 10%, transparent);
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
 .side-nav-item .side-nav-icon {
@@ -769,7 +752,7 @@ a {
   border-radius: 10px;
   background: var(--surface-card);
   border: 1px solid var(--border-card);
-  color: var(--color-primary-text);
+  color: var(--text-secondary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -945,7 +928,8 @@ html[data-layout="fluid"] .account-switcher-label {
 }
 
 .app-nav button.active {
-  color: var(--color-primary-text);
+  color: var(--text-primary);
+  font-weight: 700;
 }
 
 @media (max-width: 380px) {
@@ -965,7 +949,7 @@ html[data-layout="fluid"] .account-switcher-label {
   width: 22px;
   height: 3px;
   border-radius: 0 0 2px 2px;
-  background: var(--color-primary);
+  background: var(--color-brand);
 }
 
 .app-nav button:hover {
@@ -1285,10 +1269,7 @@ html[data-layout="fluid"] .account-switcher-label {
 .action-bar {
   display: flex;
   gap: 8px;
-  /* Space between the action pills and the first section title.
-     Trimmed from 22px -- now that the dashboard is grouped into
-     titled sections the pills don't need such a wide moat. */
-  padding: 0 0 14px;
+  padding: 0 0 12px;
 }
 
 .action-btn {
@@ -1296,20 +1277,21 @@ html[data-layout="fluid"] .account-switcher-label {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 14px 6px;
+  gap: 8px;
+  padding: 12px 6px 10px;
   background: var(--surface-card);
   border: 1px solid var(--border-card);
   border-radius: var(--radius-tile);
+  box-shadow: var(--shadow-card);
   color: var(--text-primary);
   font-size: 12px;
   font-weight: 600;
-  transition: border-color 0.15s, background 0.15s;
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
-.action-btn:hover {
+.action-btn:hover:not(:disabled) {
   border-color: var(--border-field);
-  background: var(--surface-subtle);
+  box-shadow: var(--shadow-pop);
 }
 
 .action-btn:disabled {
@@ -1318,16 +1300,25 @@ html[data-layout="fluid"] .account-switcher-label {
 }
 
 .action-btn-icon {
-  font-size: 22px;
-  line-height: 1;
-  color: var(--color-primary-text);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--surface-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .action-btn-icon svg {
-  stroke: var(--accent);
+  width: 18px;
+  height: 18px;
+  stroke-width: 2;
+}
+
+/* One solid brand badge per screen: Receive, as on app.arch.network. */
+.action-btn-primary .action-btn-icon {
+  background: var(--color-brand);
+  color: #ffffff;
 }
 
 /* Secondary destinations (test funding, names, token list) kept out of
@@ -1346,13 +1337,15 @@ html[data-layout="fluid"] .account-switcher-label {
   background: var(--surface-card);
   border: 1px solid var(--border-card);
   border-radius: 999px;
-  transition: border-color 0.15s, background 0.15s;
+  color: var(--text-secondary);
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
 }
 
 .dashboard-links .link-btn:hover:not(:disabled) {
   text-decoration: none;
   border-color: var(--border-field);
   background: var(--surface-subtle);
+  color: var(--text-primary);
 }
 
 .link-btn {
@@ -1408,7 +1401,7 @@ html[data-layout="fluid"] .account-switcher-label {
   align-items: center;
   gap: 12px;
   padding: 12px 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--color-primary) 8%, transparent);
+  border-bottom: 1px solid var(--border-divider);
 }
 
 .asset-row:last-child {
@@ -1424,16 +1417,15 @@ html[data-layout="fluid"] .account-switcher-label {
 }
 
 .asset-row.clickable:hover {
-  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
 }
 
 /* Unified holdings list -- reuses the base .card chrome; every child
    is a shared .asset-row (or .token-more-row) so the dashboard reads
-   as one continuous list rather than a stack of per-asset boxes.
-   It's now the primary tap surface, so its clickable rows get a touch
-   more hover presence than the default subtle tint. */
-.card.holdings .asset-row.clickable:hover {
-  background: color-mix(in srgb, var(--color-primary) 9%, transparent);
+   as one continuous list rather than a stack of per-asset boxes. The
+   rows supply the vertical rhythm, so the card adds little of its own. */
+.card.holdings {
+  padding: 2px 14px;
 }
 
 /* Keep the collectibles thumbnail strip clear of the trailing chevron. */
@@ -1775,8 +1767,8 @@ html[data-layout="fluid"] .account-switcher-label {
   font-weight: 600;
   font-family: var(--font-body);
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  color: var(--color-primary-text);
+  font-size: 14px;
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1807,7 +1799,7 @@ html[data-layout="fluid"] .account-switcher-label {
   gap: 7px;
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid color-mix(in srgb, var(--color-primary) 8%, transparent);
+  border-top: 1px solid var(--border-divider);
 }
 
 .btc-breakdown-row {
@@ -4206,9 +4198,9 @@ button.address-chip-link:hover {
 }
 
 .skeleton-action {
-  height: 64px;
+  height: 88px;
   flex: 1;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-tile);
 }
 
 @keyframes shimmer {
@@ -4421,7 +4413,7 @@ button.address-chip-link:hover {
   cursor: pointer;
   transition: background 0.15s;
   color: var(--text-muted);
-  border-bottom: 1px solid color-mix(in srgb, var(--color-primary) 8%, transparent);
+  border-bottom: 1px solid var(--border-divider);
 }
 
 .token-more-row:last-child {

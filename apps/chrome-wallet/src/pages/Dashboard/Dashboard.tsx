@@ -846,7 +846,7 @@ export default function Dashboard() {
               </span>
               Send
             </button>
-            <button className="action-btn" onClick={() => navigate("/receive")}>
+            <button className="action-btn action-btn-primary" onClick={() => navigate("/receive")}>
               <span className="action-btn-icon">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M12 3v13" /><path d="M5 12l7 7 7-7" /><path d="M3 21h18" />
