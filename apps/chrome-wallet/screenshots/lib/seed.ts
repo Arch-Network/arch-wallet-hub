@@ -1,9 +1,8 @@
-// Shape of the data we inject into the extension's storage areas before
-// capturing a screen. `local` → chrome.storage.local, `session` →
-// chrome.storage.session.
+// What we put in chrome.storage.local before capturing a screen. With
+// `password`, the wallet is then unlocked with it.
 export interface StorageSeed {
   local?: Record<string, unknown>;
-  session?: Record<string, unknown>;
+  password?: string;
 }
 
 // Must mirror src/crypto/keystore.ts so the app recognizes the blob.
@@ -13,16 +12,12 @@ const PBKDF2_ITERATIONS = 600_000;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const KEYSTORE_PASSWORD = "screenshot-harness";
-const SESSION_KEY_KEY = "arch_wallet_session_key";
 
 function toBase64(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("base64");
 }
 
-async function sealState(state: Record<string, unknown>): Promise<{
-  keystore: Record<string, unknown>;
-  sessionKey: string;
-}> {
+async function sealState(state: Record<string, unknown>): Promise<Record<string, unknown>> {
   const subtle = globalThis.crypto.subtle;
   const salt = globalThis.crypto.getRandomValues(new Uint8Array(SALT_BYTES));
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_BYTES));
@@ -38,7 +33,7 @@ async function sealState(state: Record<string, unknown>): Promise<{
     { name: "PBKDF2", salt, iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
     baseKey,
     { name: "AES-GCM", length: 256 },
-    true,
+    false,
     ["encrypt", "decrypt"],
   );
   const ciphertext = new Uint8Array(
@@ -49,19 +44,15 @@ async function sealState(state: Record<string, unknown>): Promise<{
     ),
   );
   const now = Date.now();
-  const rawKey = new Uint8Array(await subtle.exportKey("raw", key));
 
   return {
-    keystore: {
-      schema: KEYSTORE_SCHEMA,
-      salt: toBase64(salt),
-      iv: toBase64(iv),
-      ciphertext: toBase64(ciphertext),
-      iterations: PBKDF2_ITERATIONS,
-      createdAt: now,
-      updatedAt: now,
-    },
-    sessionKey: toBase64(rawKey),
+    schema: KEYSTORE_SCHEMA,
+    salt: toBase64(salt),
+    iv: toBase64(iv),
+    ciphertext: toBase64(ciphertext),
+    iterations: PBKDF2_ITERATIONS,
+    createdAt: now,
+    updatedAt: now,
   };
 }
 
@@ -71,12 +62,12 @@ async function sealState(state: Record<string, unknown>): Promise<{
  *
  * We seal a throwaway, empty state under a throwaway password using the exact
  * same crypto as the in-app keystore (AES-GCM + PBKDF2-SHA256). The result is
- * a structurally valid `arch_wallet_keystore` blob with NO session key, which
+ * a structurally valid `arch_wallet_keystore` blob that nothing has unlocked, which
  * the App router renders as `<Unlock/>`. Nothing here is sensitive: there is
  * no mnemonic, no account, and the password is a constant.
  */
 export async function makeLockedKeystoreSeed(): Promise<StorageSeed> {
-  const { keystore } = await sealState({});
+  const keystore = await sealState({});
   return {
     local: {
       [KEYSTORE_KEY]: keystore,
@@ -94,7 +85,7 @@ export async function makeDeterministicWalletSeed(
   accounts: Array<Record<string, unknown>>,
   activeAccountId: string,
 ): Promise<StorageSeed> {
-  const { keystore, sessionKey } = await sealState({
+  const keystore = await sealState({
     schemaVersion: 5,
     initialized: true,
     locked: false,
@@ -119,7 +110,7 @@ export async function makeDeterministicWalletSeed(
       [KEYSTORE_KEY]: keystore,
       arch_wallet_install_id: "screenshot-install",
     },
-    session: { [SESSION_KEY_KEY]: sessionKey },
+    password: KEYSTORE_PASSWORD,
   };
 }
 
