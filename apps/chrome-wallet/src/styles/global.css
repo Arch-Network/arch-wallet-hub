@@ -55,14 +55,14 @@
   --color-primary: #e8590c;
   --color-primary-hover: #cf4f0a;
   --color-primary-tint: #fcefe7; /* MAX tag / accent fill on light */
-  --color-positive: #15803d;
+  --color-positive: #147538;
   --color-negative: #dc2626;
   --color-warning: #e6a817; /* icons, borders, tints only; never text */
   --color-btc: #f7931a;
   --color-usd: #4f46e5;
 
   /* ---- Status + brand as text / fills (AA 4.5:1 on app and card) ---- */
-  --color-primary-text: #bd3f0b;
+  --color-primary-text: #b93e0b;
   --color-warning-text: #854d0e;
   --color-info-text: #2b6a8f;
   --color-negative-text: #b91c1c;
@@ -75,13 +75,13 @@
   --surface-app: #f2f2f2;
   --surface-card: #ffffff;
   --surface-header: #ffffff;
-  --surface-subtle: #f1f1f3;
+  --surface-subtle: #e8e8ec;
   --surface-input: #f4f4f6;
 
   /* ---- Text (light) ---- */
   --text-primary: #16161a;
   --text-secondary: #5c5c64;
-  --text-muted: #6b6b73;
+  --text-muted: #67676f;
   --text-placeholder: #b0b0b8;
   --text-disabled: #c4c4cb;
   --text-mono: #3a3a40;
