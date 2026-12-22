@@ -180,7 +180,7 @@ async function primePage(
   seed: StorageSeed | undefined,
 ): Promise<void> {
   await page.goto(url, { waitUntil: "domcontentloaded" });
-  await page.evaluate(async ({ local, password }) => {
+  await page.evaluate(async ({ local, session, password }) => {
     const callVault = (method: string, ...args: string[]) =>
       chrome.runtime.sendMessage({ type: "WALLET_VAULT", method, args });
     // The service worker may still hold the previous screen's key.
@@ -188,8 +188,9 @@ async function primePage(
     await chrome.storage.local.clear();
     if (chrome.storage.session) await chrome.storage.session.clear();
     await chrome.storage.local.set(local);
+    if (session) await chrome.storage.session.set(session);
     if (password) await callVault("unlock", password);
-  }, { local: { [THEME_STORAGE_KEY]: theme, ...seed?.local }, password: seed?.password });
+  }, { local: { [THEME_STORAGE_KEY]: theme, ...seed?.local }, session: seed?.session, password: seed?.password });
   await page.emulateMedia({ colorScheme: theme });
 }
 

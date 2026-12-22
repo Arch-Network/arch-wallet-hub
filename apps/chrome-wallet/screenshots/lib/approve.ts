@@ -43,7 +43,7 @@ export function withPendingRequest(seed: StorageSeed, id: ApproveFixtureId): Sto
     ...REQUESTS[id],
   };
   return {
-    local: seed.local,
+    ...seed,
     session: { ...seed.session, [`${PENDING_REQUEST_KEY_PREFIX}${id}`]: request },
   };
 }

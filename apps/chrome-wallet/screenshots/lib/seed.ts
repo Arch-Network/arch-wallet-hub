@@ -3,6 +3,8 @@
 export interface StorageSeed {
   local?: Record<string, unknown>;
   password?: string;
+  /** Entries for `chrome.storage.session`, such as a pending request. */
+  session?: Record<string, unknown>;
 }
 
 // Must mirror src/crypto/keystore.ts so the app recognizes the blob.
