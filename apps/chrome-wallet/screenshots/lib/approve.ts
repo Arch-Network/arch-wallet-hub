@@ -16,13 +16,22 @@ export const APPROVE_CONNECTED_SITES = {
 
 export const APPROVE_BALANCE_LAMPORTS = 1_000_000_000;
 
-export type ApproveFixtureId = "transfer" | "blind-sign";
+export type ApproveFixtureId = "transfer" | "token" | "blind-sign";
 
 const REQUESTS: Record<ApproveFixtureId, Pick<PendingRequest, "type" | "payload">> = {
   // More than APPROVE_BALANCE_LAMPORTS, so the danger notice renders.
   transfer: {
     type: "SEND_TRANSFER",
     payload: { to: "4Cbs147dJEke8u1QBPdCkgZLmsCnXZvPpzN2sAbQhBUo", lamports: "2500000000" },
+  },
+  // A mint the wallet doesn't know, so the "raw units" tag renders.
+  token: {
+    type: "SEND_TOKEN_TRANSFER",
+    payload: {
+      mint: "8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR",
+      to: "4Cbs147dJEke8u1QBPdCkgZLmsCnXZvPpzN2sAbQhBUo",
+      amount: "1500000",
+    },
   },
   "blind-sign": {
     type: "SIGN_ARCH_MESSAGE_HASH",

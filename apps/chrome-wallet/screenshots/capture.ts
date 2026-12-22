@@ -13,6 +13,7 @@ import {
   type ApproveFixtureId,
 } from "./lib/approve";
 import { compositeToCanvas, type CanvasTheme } from "./lib/composite";
+import { primePage } from "./lib/prime";
 import {
   makeDeterministicWalletSeed,
   makeLockedKeystoreSeed,
@@ -31,7 +32,6 @@ const APP_ROOT = path.join(HERE, "..");
 const EXTENSION_DIR = path.join(APP_ROOT, ".output", "chrome-mv3");
 const OUTPUT_DIR = path.join(APP_ROOT, ".screenshots");
 const REVIEW_DIR = path.join(OUTPUT_DIR, "review");
-const THEME_STORAGE_KEY = "arch_wallet_theme"; // src/utils/theme.ts
 const THEMES: CanvasTheme[] = ["light", "dark"];
 
 const HEADED = process.env.HEADED === "1";
@@ -170,28 +170,6 @@ async function installDeterministicFixtures(
     const { status, body } = coingeckoResponse();
     await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
   });
-}
-
-/** Reset extension storage and inject the seed for this screen. */
-async function primePage(
-  page: Page,
-  url: string,
-  theme: CanvasTheme,
-  seed: StorageSeed | undefined,
-): Promise<void> {
-  await page.goto(url, { waitUntil: "domcontentloaded" });
-  await page.evaluate(async ({ local, session, password }) => {
-    const callVault = (method: string, ...args: string[]) =>
-      chrome.runtime.sendMessage({ type: "WALLET_VAULT", method, args });
-    // The service worker may still hold the previous screen's key.
-    await callVault("lock");
-    await chrome.storage.local.clear();
-    if (chrome.storage.session) await chrome.storage.session.clear();
-    await chrome.storage.local.set(local);
-    if (session) await chrome.storage.session.set(session);
-    if (password) await callVault("unlock", password);
-  }, { local: { [THEME_STORAGE_KEY]: theme, ...seed?.local }, session: seed?.session, password: seed?.password });
-  await page.emulateMedia({ colorScheme: theme });
 }
 
 /** True once the unlocked app shell (not Onboarding/Unlock) is mounted. */

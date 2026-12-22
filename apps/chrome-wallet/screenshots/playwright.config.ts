@@ -5,13 +5,13 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 // Scoped Playwright config for the Chrome Web Store screenshot harness.
-// The capture logic lives in a single spec (capture.ts) that drives a
-// persistent Chromium context with the built MV3 extension loaded. We run
+// The capture logic drives persistent Chromium contexts with the built MV3
+// extension loaded (capture.ts, and capture-security.ts for review). We run
 // serially with a single worker because the harness mutates a shared
 // extension storage state (theme / seeded wallet) between captures.
 export default defineConfig({
   testDir: HERE,
-  testMatch: ["capture.ts"],
+  testMatch: ["capture.ts", "capture-security.ts"],
   // Loading + onboarding an MV3 extension and compositing PNGs is slow.
   timeout: 360_000,
   expect: { timeout: 15_000 },
