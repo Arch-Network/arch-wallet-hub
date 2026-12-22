@@ -5,7 +5,7 @@ import { FakeHub, HUB_URL } from "./fake-hub";
 import { EXTENSION_DIR, extensionId, launchExtension, writeKeystore } from "./harness";
 
 const TAPROOT = "bc1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqlqt9zj";
-const PUBKEY_HEX = "0255355ca83c973f1d97ce0e3843c85d78905af16b4dc531bc488e57212d230116";
+const PUBKEY_HEX = "aa".repeat(32);
 const ARCH_ADDRESS = "6jcrBGv1Nie81u3CoH3E2qYxrw7KCuAsdsyY5oitqou7";
 
 type PrimeMockScenario = "active" | "critical" | "empty";
