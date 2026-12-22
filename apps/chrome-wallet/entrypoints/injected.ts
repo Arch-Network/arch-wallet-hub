@@ -14,18 +14,14 @@
  * Backwards compatibility: a `window.bitcoin` shim is still installed
  * if (and only if) no other extension has claimed it.
  *
- * The external-wallet bridge (src/wallets/bridge) also runs here, so
- * that on the Hub connector page it can reach Xverse and UniSat. It
- * only reads their globals; it never defines or replaces them.
+ * This runs on every page, so it holds only the providers. Keep wallet
+ * SDKs out of its imports (the external-wallet bridge is `connector.ts`);
+ * scripts/check-bundle-size.mjs fails the build if it grows.
  */
 
 import { archProvider } from "../src/provider/arch-provider";
 import { bitcoinProvider } from "../src/provider/bitcoin-provider";
 import { registerWalletStandard } from "../src/provider/wallet-standard";
-import { handleBridgeRequest } from "../src/wallets/bridge/handle";
-import { BRIDGE_CHANNEL } from "../src/wallets/bridge/protocol";
-
-const externalInFlight = new Set<string>();
 
 export default defineUnlistedScript({
   main() {
@@ -45,26 +41,6 @@ export default defineUnlistedScript({
     }
 
     registerWalletStandard({ arch: archProvider, bitcoin: bitcoinProvider });
-
-    if (!(window as any).__ARCH_WALLET_EXTERNAL_BRIDGE_INSTALLED) {
-      (window as any).__ARCH_WALLET_EXTERNAL_BRIDGE_INSTALLED = true;
-      window.addEventListener("message", (event) => {
-        if (event.source !== window) return;
-        if (event.origin !== window.location.origin) return;
-        if (event.data?.channel !== BRIDGE_CHANNEL) return;
-        if (event.data?.direction !== "to-page") return;
-        const id = event.data.id;
-        if (!id || externalInFlight.has(id)) return;
-        externalInFlight.add(id);
-        void handleBridgeRequest(event.data.request).then((response) => {
-          externalInFlight.delete(id);
-          window.postMessage(
-            { channel: BRIDGE_CHANNEL, direction: "to-content", id, response },
-            window.location.origin,
-          );
-        });
-      });
-    }
 
     window.dispatchEvent(new CustomEvent("arch-wallet#initialized"));
   },

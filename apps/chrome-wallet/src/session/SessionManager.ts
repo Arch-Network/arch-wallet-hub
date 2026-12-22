@@ -47,6 +47,13 @@ import {
   MAX_SESSION_TTL_SECONDS,
   SESSION_EXPIRY_SLACK_SECONDS,
 } from "./constants";
+import {
+  SHARED_SESSION_KEY,
+  clearSharedSnapshot,
+  registerSessionCloser,
+  revokeStoredKeyPair,
+  sessionStorage,
+} from "./close-session";
 import type { SessionBootstrap, SessionStatus } from "./types";
 
 export interface OpenSessionArgs {
@@ -57,8 +64,7 @@ export interface OpenSessionArgs {
 }
 
 /**
- * Key under `chrome.storage.session` where we record the liveness
- * pointer for the current Turnkey session. Three fields, all already
+ * What `chrome.storage.session` records about the current Turnkey session. Three fields, all already
  * non-secret: which account the session belongs to, when it expires,
  * and the PUBLIC half of the IndexedDB keypair it was registered
  * with. The actual signing material stays in IndexedDB (origin-
@@ -74,56 +80,11 @@ export interface OpenSessionArgs {
  * stamp requests with a key Turnkey has registered under a different
  * session (or account) and every sign would fail upstream.
  */
-const SHARED_SESSION_KEY = "arch-wallet:session-snapshot";
-
 interface SessionSnapshot {
   accountId: string;
   expiresAt: number;
   /** Public key of the IndexedDB keypair this snapshot was written for. */
   publicKeyHex: string;
-}
-
-/**
- * `chrome.storage.session` shim. Returns `null` when the API isn't
- * available (e.g. vitest, plain browser tabs) so the rest of this
- * file can stay synchronous-by-default and not pretend it has
- * storage when it doesn't. Within the wallet extension itself the
- * API is always present.
- */
-function sessionStorage(): chrome.storage.StorageArea | null {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const c: any = typeof chrome !== "undefined" ? chrome : undefined;
-  return c?.storage?.session ?? null;
-}
-
-/**
- * Delete the IndexedDB session key pair without an `IndexedDbStamper`,
- * whose constructor throws when `window` is undefined (the service
- * worker). DB, store and key names are @turnkey/indexed-db-stamper 1.x's.
- */
-function clearStamperKeyPair(idb: IDBFactory): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const request = idb.open("TurnkeyStamperDB", 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore("KeyStore");
-    };
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const db = request.result;
-      const tx = db.transaction("KeyStore", "readwrite");
-      const store = tx.objectStore("KeyStore");
-      store.delete("turnkeyKeyPair-pub");
-      store.delete("turnkeyKeyPair-priv");
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        reject(tx.error);
-      };
-    };
-  });
 }
 
 export class SessionManager {
@@ -330,7 +291,7 @@ export class SessionManager {
     if (snapshot.expiresAt - SESSION_EXPIRY_SLACK_SECONDS * 1000 <= Date.now()) {
       // Another context's session has expired; clean up so we don't
       // keep handing out stale rehydration attempts.
-      await this.clearSharedSnapshot();
+      await clearSharedSnapshot();
       return null;
     }
 
@@ -347,7 +308,7 @@ export class SessionManager {
     if (!pub) {
       // No on-disk key found: the snapshot is lying. Treat it as a
       // stale session that needs a fresh `open()`.
-      await this.clearSharedSnapshot();
+      await clearSharedSnapshot();
       return null;
     }
     if (pub !== snapshot.publicKeyHex) {
@@ -357,7 +318,7 @@ export class SessionManager {
       // different session, so refuse and drop the stale snapshot.
       // We deliberately leave the IndexedDB key alone -- it may be
       // mid-registration by the context that rotated it.
-      await this.clearSharedSnapshot();
+      await clearSharedSnapshot();
       return null;
     }
 
@@ -398,7 +359,7 @@ export class SessionManager {
     this.stamper = null;
     this.currentAccountId = null;
     this.expiresAt = 0;
-    await this.clearSharedSnapshot();
+    await clearSharedSnapshot();
     if (wasActive) this.notify();
   }
 
@@ -436,7 +397,7 @@ export class SessionManager {
     // context didn't hold an in-memory stamper, another document
     // might still observe the snapshot and try to rehydrate. The
     // call is cheap and idempotent.
-    await this.clearSharedSnapshot();
+    await clearSharedSnapshot();
     if (wasActive) this.notify();
     if (stamper) {
       try {
@@ -447,13 +408,7 @@ export class SessionManager {
       }
       return;
     }
-    if (typeof globalThis.indexedDB === "undefined") return;
-    try {
-      await clearStamperKeyPair(globalThis.indexedDB);
-    } catch {
-      // Worst case the session simply ages out via its server-side
-      // expirationSeconds; we don't want lock() to throw.
-    }
+    await revokeStoredKeyPair();
   }
 
   private buildClient(stamper: IndexedDbStamper): TurnkeyClient {
@@ -499,16 +454,6 @@ export class SessionManager {
       // truth in this context; we'll fail closed in others.
     }
   }
-
-  private async clearSharedSnapshot(): Promise<void> {
-    const storage = sessionStorage();
-    if (!storage) return;
-    try {
-      await storage.remove(SHARED_SESSION_KEY);
-    } catch {
-      // Same rationale as writeSharedSnapshot.
-    }
-  }
 }
 
 function clampTtl(seconds: number): number {
@@ -524,3 +469,4 @@ function clampTtl(seconds: number): number {
  * import the class directly to construct fresh instances.
  */
 export const sessionManager = new SessionManager();
+registerSessionCloser(() => sessionManager.close());

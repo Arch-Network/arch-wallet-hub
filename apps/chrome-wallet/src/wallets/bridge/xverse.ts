@@ -30,9 +30,8 @@ import {
   type GetAddressResponse,
   type SignTransactionResponse,
 } from "sats-connect";
-import { addressTypeOf } from "../../state/account-addresses";
 import type { BtcAddressType } from "../../state/types";
-import { detectBtcNetwork } from "../../utils/addressNetwork";
+import { addressTypeOf, detectBtcNetwork } from "../../utils/addressNetwork";
 import { BridgeError, bridgeErrors } from "./errors";
 import { waitForProvider, within } from "./detect";
 import type { BridgeAddress, BridgeConnectResult, BridgeNetwork, BtcBridgeSignRequest } from "./protocol";

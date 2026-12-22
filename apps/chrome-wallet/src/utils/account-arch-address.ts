@@ -1,5 +1,5 @@
 import type { WalletAccount } from "../state/types";
-import { deriveArchAccountAddress } from "./sdk";
+import { deriveArchAccountAddress } from "./arch-address";
 
 type ArchKeyFields = Pick<WalletAccount, "archAddress" | "publicKeyHex">;
 

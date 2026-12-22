@@ -43,20 +43,11 @@ export default defineContentScript({
 
     window.dispatchEvent(new CustomEvent(BRIDGE_REPLACED_EVENT));
 
-    const injectedReady = new Promise<void>((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = chrome.runtime.getURL("/injected.js");
-      script.type = "module";
-      script.onload = () => {
-        script.remove();
-        resolve();
-      };
-      script.onerror = () => {
-        script.remove();
-        reject(new Error("Failed to load Arch Wallet page bridge"));
-      };
-      (document.head || document.documentElement).appendChild(script);
-    });
+    const script = document.createElement("script");
+    script.src = chrome.runtime.getURL("/injected.js");
+    script.type = "module";
+    script.onload = script.onerror = () => script.remove();
+    (document.head || document.documentElement).appendChild(script);
 
     /** Page message ids waiting on each request; several `connect()` calls can share one. */
     const pendingByRequestId = new Map<string, string[]>();
@@ -155,7 +146,6 @@ export default defineContentScript({
       if (message?.type !== "EXTERNAL_WALLET_PAGE_REQUEST") return false;
       (async () => {
         try {
-          await injectedReady;
           const id =
             typeof message.requestId === "string" && message.requestId
               ? message.requestId

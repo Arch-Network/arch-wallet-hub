@@ -4,7 +4,7 @@
  * ordinals. The chain and the current account are checked before every
  * signature because the user can change either in UniSat at any time.
  */
-import { addressTypeOf } from "../../state/account-addresses";
+import { addressTypeOf } from "../../utils/addressNetwork";
 import { BridgeError, bridgeErrors, networkName } from "./errors";
 import { waitForProvider } from "./detect";
 import type { BridgeConnectResult, BridgeNetwork, BtcBridgeSignRequest } from "./protocol";

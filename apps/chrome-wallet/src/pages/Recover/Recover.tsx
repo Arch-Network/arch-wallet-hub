@@ -77,6 +77,7 @@ import { keystore, scorePasswordStrength } from "../../crypto/keystore";
 import { createStandaloneHubClient, deriveArchAccountAddress } from "../../utils/sdk";
 import { generateRecoveryKeypair } from "../../crypto/turnkey-bundle";
 import { sessionManager } from "../../session/SessionManager";
+import { walletSessions } from "../../session/wallet-sessions";
 import {
   createEmailSessionKey,
   installEmailSessionKey,
@@ -906,7 +907,7 @@ export default function Recover({ onRecovered }: RecoverProps) {
       if (verifyResult.authMethod === "email") {
         try {
           const stamper = await loadEmailSessionKey(verifyResult.sessionPublicKeyHex);
-          await walletStore.openEmailSession({ stamper });
+          await walletSessions.openEmailSession({ stamper });
         } catch (e) {
           // Non-fatal: the session bootstrapper will pick this up
           // on the next route render and re-init OTP.
