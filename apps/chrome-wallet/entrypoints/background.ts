@@ -6,6 +6,7 @@ import { walletStore } from "../src/state/wallet-store";
 import { OPEN_AS_KEY, readOpenAsPreference } from "../src/state/open-as-preference";
 import { PENDING_REQUEST_TTL_MS, pendingRequestsStore } from "../src/messaging/pending-requests";
 import { keystore } from "../src/crypto/keystore";
+import { readProviderBalance } from "../src/messaging/get-balance";
 import { isOriginInConnectedIndex } from "../src/state/connected-origins-index";
 import {
   recheckDeferredSiteAccess,
@@ -20,6 +21,7 @@ import { relinkedAddresses } from "../src/wallets/relink";
 import { isInternalUiSenderFor } from "../src/utils/internal-sender";
 import { DEFAULT_HUB_BASE_URL } from "../src/state/types";
 import { identityAddress } from "../src/state/account-addresses";
+import { getIndexer } from "../src/utils/indexer";
 import { parseU64DecimalString } from "../src/utils/u64-amount";
 import {
   applyDiagnosticsRuntime,
@@ -949,6 +951,23 @@ export default defineBackground(() => {
             kind: account.kind,
           },
         };
+      }
+
+      case "GET_BALANCE": {
+        // Same consent as GET_ACCOUNT, plus the site's "Read state" toggle.
+        if (!(await keystore.isUnlocked())) {
+          return { id: msg.id, success: false, error: "Wallet locked" };
+        }
+        if (!(await walletStore.isSiteConnected(origin))) {
+          return { id: msg.id, success: false, error: "Site not connected" };
+        }
+        const permissions = await walletStore.getSitePermissions(origin);
+        if (!permissions || permissions.readState === false) {
+          return { id: msg.id, success: false, error: "This site isn't allowed to read the balance" };
+        }
+        const account = await walletStore.getAccountForOrigin(origin);
+        if (!account) return { id: msg.id, success: false, error: "No active account" };
+        return { id: msg.id, success: true, data: await readProviderBalance(account, getIndexer) };
       }
 
       case "CONNECT": {
