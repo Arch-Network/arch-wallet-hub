@@ -39,6 +39,7 @@ import {
 } from "../../utils/enrich-token";
 import { AplCollectibleDetail } from "./AplCollectibleDetail";
 import ErrorBanner from "../../components/ErrorBanner";
+import { usePointerGlow } from "../../components/motion/usePointerGlow";
 import { rememberShownError } from "../../utils/hub-error";
 import { signerInfo } from "../../wallets/capabilities";
 import { WATCH_ONLY_SEND_HINT } from "./watch-only";
@@ -153,6 +154,7 @@ export default function Collectibles() {
   const { activeAccount, state } = useWallet();
   const navigate = useNavigate();
   const wide = useWideMode(880);
+  const pointerGlow = usePointerGlow();
 
   const [indexer, setIndexer] = useState<IndexerClient | null>(null);
   const [items, setItems] = useState<BtcInscriptionSummary[] | null>(null);
@@ -378,6 +380,7 @@ export default function Collectibles() {
               key={`apl-${token.mint}`}
               onClick={() => setSelection({ kind: "apl", mint: token.mint })}
               title={token.name}
+              {...pointerGlow}
             >
               <div className="collectible-card-thumb">
                 <NftArtwork
@@ -396,6 +399,7 @@ export default function Collectibles() {
               key={insc.id}
               onClick={() => setSelection({ kind: "inscription", id: insc.id })}
               title={inscriptionTitle(insc)}
+              {...pointerGlow}
             >
               <div className="collectible-card-thumb">
                 <InscriptionThumb indexer={indexer} summary={insc} size={wide ? 104 : 92} />
