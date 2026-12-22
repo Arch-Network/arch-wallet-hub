@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 
 import { FakeHub, HUB_URL } from "./fake-hub";
 import { EXTENSION_DIR, PASSWORD, extensionId, launchExtension, writeKeystore } from "./harness";
+import { PENDING_REQUEST_KEY_PREFIX } from "../src/messaging/pending-requests";
 
 const ACCOUNT = {
   id: "seed-account",
@@ -84,6 +85,15 @@ test.describe("Motion", () => {
     });
   }
 
+  /** View transitions invoked since the last call. */
+  async function takeViewTransitions(): Promise<Array<{ vt: string | null; hash: string }>> {
+    return popup.evaluate(() => {
+      const seen = [...((window as any).__viewTransitions ?? [])];
+      if ((window as any).__viewTransitions) (window as any).__viewTransitions.length = 0;
+      return seen;
+    });
+  }
+
   async function openWallet(route: string, { unlocked = true, state = STATE as object } = {}): Promise<void> {
     await popup.goto(`${baseUrl}#${route}`);
     await writeKeystore(popup, state, unlocked);
@@ -128,6 +138,43 @@ test.describe("Motion", () => {
     await openWallet("/export?material=seed", { state: EMAIL_STATE });
     await popup.getByRole("checkbox").check();
     expect(await takeMotion()).toEqual([]);
+    expect(await takeViewTransitions()).toEqual([]);
+
+    // Blind-sign approval stays completely still with zero view transitions.
+    await openWallet("/dashboard", {
+      state: {
+        ...STATE,
+        connectedSites: {
+          "https://dex.example.com": {
+            origin: "https://dex.example.com",
+            connectedAt: 0,
+            accountId: ACCOUNT.id,
+          },
+        },
+      },
+    });
+    await popup.evaluate(
+      ({ key, request }) => chrome.storage.session.set({ [key]: request }),
+      {
+        key: `${PENDING_REQUEST_KEY_PREFIX}blind-motion`,
+        request: {
+          id: "blind-motion",
+          origin: "https://dex.example.com",
+          createdAt: Date.now(),
+          type: "SIGN_ARCH_MESSAGE_HASH",
+          payload: { messageHashHex: "5f".repeat(32) },
+        },
+      },
+    );
+    await popup.goto("about:blank");
+    await popup.goto(`${baseUrl}#/approve/blind-motion`);
+    await expect(popup.locator(".approve-shell")).toBeVisible();
+    await expect(popup.getByRole("group", { name: "Blind signing warning" })).toBeVisible();
+    await takeMotion();
+    await takeViewTransitions();
+    await popup.getByRole("checkbox").check();
+    expect(await takeMotion()).toEqual([]);
+    expect(await takeViewTransitions()).toEqual([]);
   });
 
   test("reduced motion stills every screen", async () => {
@@ -137,6 +184,8 @@ test.describe("Motion", () => {
     await expect(popup.locator(".arch-hero-pixels")).toHaveCSS("opacity", "0");
     await popup.locator("#unlock-password").fill(PASSWORD);
     await popup.getByRole("button", { name: "Unlock", exact: true }).click();
+    await expect(popup.locator(".app-container")).toBeVisible();
+    expect(await takeViewTransitions()).toEqual([]);
 
     await popup.locator(".action-btn", { hasText: "Receive" }).hover();
     await popup.locator(".action-btn", { hasText: "Receive" }).click();
@@ -145,6 +194,85 @@ test.describe("Motion", () => {
     await popup.locator(".app-nav").getByRole("button", { name: "Settings" }).click();
     await expect(popup.locator(".segmented").first()).toBeVisible();
     expect(await takeMotion()).toEqual([]);
+    expect(await takeViewTransitions()).toEqual([]);
+  });
+
+  test("unlock triggers the arch-brand-mark view transition", async () => {
+    await openWallet("/dashboard", { unlocked: false });
+    await takeViewTransitions();
+    await popup.locator("#unlock-password").fill(PASSWORD);
+    await popup.getByRole("button", { name: "Unlock", exact: true }).click();
+    await expect(popup.locator(".app-container")).toBeVisible();
+    const transitions = await takeViewTransitions();
+    expect(transitions.some((t) => t.vt === "unlock")).toBe(true);
+  });
+
+  test("history uses SegmentedControl with sliding indicator and theme-native SVG empty state", async () => {
+    await context.route(`${HUB_URL}/v1/indexer/**`, async (route) => {
+      const url = route.request().url();
+      if (url.includes("/txs")) {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) });
+      }
+      if (url.includes("/tokens")) {
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ tokens: [] }) });
+      }
+      if (url.includes("/transactions")) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ transactions: [] }),
+        });
+      }
+      if (url.includes("/inscriptions")) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ inscriptions: [] }),
+        });
+      }
+      if (url.includes("/runes")) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ balances: [], transactions: [] }),
+        });
+      }
+      return route.fallback();
+    });
+
+    await openWallet("/history");
+    const filter = popup.locator(".segmented.history-filter");
+    await expect(filter).toBeVisible();
+    await expect(filter).toHaveAttribute("aria-label", "Filter activity by chain");
+    await expect(filter.locator("button")).toHaveCount(3);
+    await expect(popup.locator(".empty-state-art.activity-art svg").first()).toBeVisible();
+    await expect(popup.locator('img[src*="activity.webp"]')).toHaveCount(0);
+
+    await takeMotion();
+    await filter.getByRole("button", { name: /Arch/ }).click();
+    await expect(filter.getByRole("button", { name: /Arch/ })).toHaveAttribute("aria-pressed", "true");
+    const motion = await takeMotion();
+    expect(motion).toContain("left on ::before");
+  });
+
+  test("RollingNumber renders accessible figures and Swap flip uses view transition", async () => {
+    await openWallet("/dashboard");
+    const heroRolling = popup.locator(".balance-amount .rolling-number");
+    await expect(heroRolling).toBeVisible();
+    await expect(heroRolling.locator(".sr-only")).toContainText("BTC");
+    await expect(heroRolling.locator(".rolling-number-reels")).toHaveAttribute("aria-hidden", "true");
+    expect(await heroRolling.locator(".rolling-digit-track").count()).toBeGreaterThan(0);
+
+    await popup.goto(`${baseUrl}#/swap`);
+    const swapRolling = popup.locator(".swap-card-output .rolling-number");
+    await expect(swapRolling).toBeVisible();
+    await expect(swapRolling.locator(".sr-only")).toContainText("0");
+    await expect(swapRolling.locator(".rolling-number-reels")).toHaveAttribute("aria-hidden", "true");
+
+    await takeViewTransitions();
+    await popup.getByRole("button", { name: "Flip swap direction" }).click();
+    const transitions = await takeViewTransitions();
+    expect(transitions.some((t) => t.vt === "swap-flip")).toBe(true);
   });
 
   test("unlock shows the signal field and shakes the vault card on wrong password", async () => {
@@ -167,6 +295,18 @@ test.describe("Motion", () => {
 function recordMotion(): void {
   const seen = new Set<string>();
   (window as any).__motion = seen;
+  const vtCalls: Array<{ vt: string | null; hash: string }> = [];
+  (window as any).__viewTransitions = vtCalls;
+  const nativeStartVt = (document as any).startViewTransition;
+  if (typeof nativeStartVt === "function") {
+    (document as any).startViewTransition = function (cb: () => void | Promise<void>) {
+      vtCalls.push({
+        vt: document.documentElement.dataset.vt ?? null,
+        hash: window.location.hash,
+      });
+      return nativeStartVt.call(this, cb);
+    };
+  }
   // Spinners and the header's "checking the network" dot report work in progress.
   const busy = new Set(["spin", "pulse-pending"]);
   const moving = /^(top|left|width|height|opacity|transform)$/;
