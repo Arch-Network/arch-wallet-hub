@@ -1,13 +1,12 @@
 /** Answers of the Arch Prime bridges, in the shape the live services give them. */
 import bs58 from "bs58";
 import { deriveLocalTaprootAccounts } from "../../crypto/local-derivation";
-import { toXOnlyHex } from "../client";
 import { hexToBytes } from "../../utils/hex";
 import { type ArchMessage, littleEndian, programAddress } from "../arch-message";
 
 export const MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 export const SEED_KEYS = deriveLocalTaprootAccounts(MNEMONIC);
-export const USER_HEX = toXOnlyHex(SEED_KEYS.mainnet.publicKeyHex)!;
+export const USER_HEX = SEED_KEYS.mainnet.publicKeyHex.slice(-64);
 export const USER = hexToBytes(USER_HEX);
 
 export const PROGRAM = "9zvxchMMyBKYzmt4JTeGNFuU9SANUWU1v2UMU9pAkE5n";

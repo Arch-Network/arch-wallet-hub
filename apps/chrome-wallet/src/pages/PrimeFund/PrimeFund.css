@@ -1,0 +1,125 @@
+.prime-fund-page {
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+.prime-fund-asset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.prime-fund-asset .segmented {
+  width: 160px;
+}
+
+.prime-fund-page .segmented button {
+  white-space: nowrap;
+  padding-inline: 6px;
+}
+
+.prime-fund-step {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.prime-fund-step .prime-bridge-notice {
+  margin-bottom: 0;
+}
+
+.prime-fund-note {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.prime-fund-buttons {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 8px;
+}
+
+.prime-fund-card-title,
+.prime-fund-result-title {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.prime-fund-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 16px;
+}
+
+.prime-fund-result.unknown {
+  border-color: color-mix(in srgb, var(--color-warning) 36%, transparent);
+}
+
+.prime-fund-result.unknown .prime-fund-result-title {
+  color: var(--color-warning-text);
+}
+
+.prime-fund-result-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--text-secondary);
+}
+
+.prime-fund-result-body strong {
+  color: var(--text-primary);
+}
+
+.prime-fund-address {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.prime-fund-address-text {
+  font-size: 12px;
+  line-height: 1.55;
+  word-break: break-all;
+  color: var(--text-primary);
+}
+
+.prime-fund-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.prime-fund-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border-divider);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.prime-fund-list strong {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.prime-fund-inline {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-primary-text);
+  text-decoration: underline;
+  cursor: pointer;
+}

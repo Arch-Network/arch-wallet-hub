@@ -8,6 +8,8 @@ import {
   healthToneClass,
 } from "./format";
 import { usePrimePortfolio } from "./usePrimePortfolio";
+import { useWallet } from "../hooks/useWallet";
+import { isWatchAccount } from "../state/types";
 import "./PrimeSummaryCard.css";
 
 function ChevronRight() {
@@ -30,13 +32,28 @@ function ChevronRight() {
 }
 
 /**
- * Compact read-only Arch Prime summary mounted on Dashboard.
+ * Compact Arch Prime summary mounted on Dashboard.
  * Shows full equity/health metrics when active on Mainnet; falls back to
  * a slim 1-line link to /prime when flat, on Testnet, loading, or errored.
+ * A signing wallet on Mainnet also gets a shortcut to /prime/fund.
  */
 export default function PrimeSummaryCard() {
   const navigate = useNavigate();
   const { snapshot, loading } = usePrimePortfolio();
+  const { activeAccount } = useWallet();
+
+  const canFund =
+    (snapshot?.status === "ok" || snapshot?.status === "empty") && activeAccount !== null && !isWatchAccount(activeAccount);
+  const fundButton = canFund && (
+    <button
+      type="button"
+      className="btn btn-secondary btn-sm prime-summary-fund"
+      onClick={() => navigate("/prime/fund")}
+      data-testid="prime-summary-fund"
+    >
+      Deposit / Fund
+    </button>
+  );
 
   const account = snapshot?.account ?? null;
   const hasRichSummary =
@@ -70,6 +87,7 @@ export default function PrimeSummaryCard() {
             <ChevronRight />
           </div>
         </button>
+        {fundButton}
       </div>
     );
   }
@@ -129,6 +147,7 @@ export default function PrimeSummaryCard() {
           )}
         </div>
       </button>
+      {fundButton}
     </div>
   );
 }

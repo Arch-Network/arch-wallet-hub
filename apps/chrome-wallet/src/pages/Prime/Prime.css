@@ -24,17 +24,6 @@
   color: var(--text-primary);
 }
 
-.prime-readonly-tag {
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  padding: 2px 7px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-subtle);
-  color: var(--text-secondary);
-}
-
 .prime-refresh-btn {
   width: 28px;
   height: 28px;
@@ -467,6 +456,24 @@
   font-weight: 700;
   text-decoration: none;
   cursor: pointer;
+}
+
+.prime-external-cta.secondary {
+  background: transparent;
+  border: 1px solid var(--border-field);
+  color: var(--text-primary);
+}
+
+.prime-fund-actions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.prime-fund-actions .btn {
+  padding: 10px 12px;
+  font-size: 13px;
 }
 
 .prime-external-cta:hover {

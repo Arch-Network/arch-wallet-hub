@@ -25,3 +25,4 @@ export const ImportWallet = lazy(() => import("../../src/pages/ImportWallet/Impo
 export const Recover = lazy(() => import("../../src/pages/Recover/Recover"));
 export const Swap = lazy(() => import("../../src/pages/Swap/Swap"));
 export const Prime = lazy(() => import("../../src/pages/Prime/Prime"));
+export const PrimeFund = lazy(() => import("../../src/pages/PrimeFund/PrimeFund"));
