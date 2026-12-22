@@ -1,7 +1,7 @@
 import { p256 } from "@noble/curves/p256";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WalletAccount } from "../../state/types";
-import { bytesToHex } from "../../utils/hex";
+import { bytesToHex, hexToBytes } from "../../utils/hex";
 import { derSignatureHex, signWithTurnkey } from "../turnkey-stamp";
 
 const account = { id: "a", organizationId: "org", btcAddress: "bc1pexample" } as WalletAccount;
@@ -61,7 +61,7 @@ describe("signWithTurnkey", () => {
     expect(stamp).toMatchObject({ publicKey: publicKeyHex, scheme: "SIGNATURE_SCHEME_TK_API_P256" });
     const signature = p256.Signature.fromDER(stamp.signature).toCompactRawBytes();
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(init.body)));
-    expect(p256.verify(signature, hash, publicKeyHex, { lowS: false })).toBe(true);
+    expect(p256.verify(signature, hash, hexToBytes(publicKeyHex), { lowS: false })).toBe(true);
   });
 
   it.each([
