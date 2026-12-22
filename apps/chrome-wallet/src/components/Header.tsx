@@ -181,7 +181,9 @@ export default function Header({
     <header className="app-header">
       <div className="header-inner">
         <div className="header-brand">
-          <ArchIcon size={20} color="var(--color-brand)" />
+          <span className="header-brand-mark">
+            <ArchIcon size={20} color="var(--color-brand)" />
+          </span>
           <span className="header-wordmark">Arch Prime</span>
         </div>
 

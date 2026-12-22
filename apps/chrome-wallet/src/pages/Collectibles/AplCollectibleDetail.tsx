@@ -20,7 +20,7 @@ export function AplCollectibleDetail({ token, onSend, canSend }: AplCollectibleD
 
   return (
     <div className="collectible-detail">
-      <div className="collectible-detail-preview">
+      <div className="collectible-detail-preview" data-vt-collectible="active">
         <NftImagePreview image={token.image} name={token.name} />
       </div>
       <h2 className="collectible-detail-title">{token.name}</h2>

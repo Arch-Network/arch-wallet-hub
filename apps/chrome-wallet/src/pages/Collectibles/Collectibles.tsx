@@ -40,6 +40,7 @@ import {
 import { AplCollectibleDetail } from "./AplCollectibleDetail";
 import ErrorBanner from "../../components/ErrorBanner";
 import { usePointerGlow } from "../../components/motion/usePointerGlow";
+import { runViewTransition } from "../../components/motion/viewTransition";
 import { rememberShownError } from "../../utils/hub-error";
 import { signerInfo } from "../../wallets/capabilities";
 import { WATCH_ONLY_SEND_HINT } from "./watch-only";
@@ -89,7 +90,7 @@ function InscriptionDetail({ indexer, summary, btcExplorerBase, onSend, canSend 
   const txid = txidFromSatpoint(summary.satpoint);
   return (
     <div className="collectible-detail">
-      <div className="collectible-detail-preview">
+      <div className="collectible-detail-preview" data-vt-collectible="active">
         <InscriptionThumb indexer={indexer} summary={summary} size={200} />
       </div>
       <h2 className="collectible-detail-title">{inscriptionTitle(summary)}</h2>
@@ -165,6 +166,7 @@ export default function Collectibles() {
   const [reloadKey, setReloadKey] = useState(0);
   const canSend = activeAccount ? signerInfo(activeAccount).canSign : false;
   const [selection, setSelection] = useState<CollectibleSelection | null>(null);
+  const [morphKey, setMorphKey] = useState<string | null>(null);
   const [visibleNftCount, setVisibleNftCount] = useState(NFT_BATCH_SIZE);
   // Inscriptions are held at the ordinals address.
   const ordinalsAddress = activeAccount
@@ -291,9 +293,30 @@ export default function Collectibles() {
   // detail view, so the single sticky back control steps back to the
   // gallery first, then out to the dashboard -- one affordance, no
   // stacked "Back" + "Back to gallery" buttons.
+  const selectCollectible = (next: CollectibleSelection, tileEl?: HTMLElement | null) => {
+    const key = next.kind === "apl" ? `apl:${next.mint}` : `insc:${next.id}`;
+    if (!wide && tileEl) {
+      tileEl
+        .closest(".collectibles-grid")
+        ?.querySelectorAll("[data-vt-collectible]")
+        .forEach((node) => node.removeAttribute("data-vt-collectible"));
+      tileEl.querySelector(".collectible-card-thumb")?.setAttribute("data-vt-collectible", "active");
+    }
+    runViewTransition(
+      () => {
+        setMorphKey(key);
+        setSelection(next);
+      },
+      { type: "collectible", from: "/collectibles", to: "/collectibles" },
+    );
+  };
+
   const onPageBack = () => {
     if (!wide && selection) {
-      setSelection(null);
+      runViewTransition(
+        () => setSelection(null),
+        { type: "collectible", from: "/collectibles", to: "/collectibles" },
+      );
     } else {
       navigate("/dashboard");
     }
@@ -374,39 +397,51 @@ export default function Collectibles() {
     const grid = (
       <div className="collectibles-gallery">
         <div className="collectibles-grid">
-          {visibleAplNfts.map((token) => (
-            <button
-              className={`collectible-card ${selection?.kind === "apl" && selection.mint === token.mint ? "selected" : ""}`}
-              key={`apl-${token.mint}`}
-              onClick={() => setSelection({ kind: "apl", mint: token.mint })}
-              title={token.name}
-              {...pointerGlow}
-            >
-              <div className="collectible-card-thumb">
-                <NftArtwork
-                  className="apl-collectible-thumb"
-                  image={token.image}
-                  name={token.name}
-                  decorative
-                />
-              </div>
-              <div className="collectible-card-label">{token.name}</div>
-            </button>
-          ))}
-          {items.map((insc) => (
-            <button
-              className={`collectible-card ${selection?.kind === "inscription" && selection.id === insc.id ? "selected" : ""}`}
-              key={insc.id}
-              onClick={() => setSelection({ kind: "inscription", id: insc.id })}
-              title={inscriptionTitle(insc)}
-              {...pointerGlow}
-            >
-              <div className="collectible-card-thumb">
-                <InscriptionThumb indexer={indexer} summary={insc} size={wide ? 104 : 92} />
-              </div>
-              <div className="collectible-card-label">{inscriptionTitle(insc)}</div>
-            </button>
-          ))}
+          {visibleAplNfts.map((token) => {
+            const tileKey = `apl:${token.mint}`;
+            return (
+              <button
+                className={`collectible-card ${selection?.kind === "apl" && selection.mint === token.mint ? "selected" : ""}`}
+                key={`apl-${token.mint}`}
+                onClick={(e) => selectCollectible({ kind: "apl", mint: token.mint }, e.currentTarget)}
+                title={token.name}
+                {...pointerGlow}
+              >
+                <div
+                  className="collectible-card-thumb"
+                  data-vt-collectible={!wide && morphKey === tileKey ? "active" : undefined}
+                >
+                  <NftArtwork
+                    className="apl-collectible-thumb"
+                    image={token.image}
+                    name={token.name}
+                    decorative
+                  />
+                </div>
+                <div className="collectible-card-label">{token.name}</div>
+              </button>
+            );
+          })}
+          {items.map((insc) => {
+            const tileKey = `insc:${insc.id}`;
+            return (
+              <button
+                className={`collectible-card ${selection?.kind === "inscription" && selection.id === insc.id ? "selected" : ""}`}
+                key={insc.id}
+                onClick={(e) => selectCollectible({ kind: "inscription", id: insc.id }, e.currentTarget)}
+                title={inscriptionTitle(insc)}
+                {...pointerGlow}
+              >
+                <div
+                  className="collectible-card-thumb"
+                  data-vt-collectible={!wide && morphKey === tileKey ? "active" : undefined}
+                >
+                  <InscriptionThumb indexer={indexer} summary={insc} size={wide ? 104 : 92} />
+                </div>
+                <div className="collectible-card-label">{inscriptionTitle(insc)}</div>
+              </button>
+            );
+          })}
         </div>
         {aplNfts.length > visibleAplNfts.length && (
           <button

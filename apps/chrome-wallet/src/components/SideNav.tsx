@@ -20,7 +20,9 @@ export default function SideNav({ network }: SideNavProps) {
   return (
     <aside className="app-sidebar" aria-label="Primary navigation">
       <div className="side-nav-brand">
-        <ArchIcon size={26} color="var(--color-brand)" />
+        <span className="side-nav-brand-mark">
+          <ArchIcon size={26} color="var(--color-brand)" />
+        </span>
         <div className="side-nav-brand-text">
           <span className="side-nav-brand-name">Arch Prime</span>
           <span className="side-nav-brand-network">{NETWORK_LABELS[network]}</span>

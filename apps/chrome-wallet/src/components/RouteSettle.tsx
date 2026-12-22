@@ -19,6 +19,7 @@ export default function RouteSettle({ target }: { target: RefObject<HTMLElement>
 
   useLayoutEffect(() => {
     if (!settlesOnEntry(pathname)) return;
+    if (document.documentElement.dataset.vt) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const animation = target.current?.animate(
       [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }],

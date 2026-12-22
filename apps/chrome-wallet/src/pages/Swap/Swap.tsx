@@ -71,6 +71,7 @@ import { TokenPicker } from "./components/TokenPicker";
 import { useSwapQuote } from "./useSwapQuote";
 import ErrorBanner from "../../components/ErrorBanner";
 import LoadErrorBanner from "../../components/LoadErrorBanner";
+import { runViewTransition } from "../../components/motion/viewTransition";
 
 const DEFAULT_SLIPPAGE_PCT = 1;
 const SWAP_LABEL = "Swap";
@@ -176,6 +177,7 @@ export default function Swap() {
   );
 
   const [rawInput, setRawInput] = useState("");
+  const [flipParity, setFlipParity] = useState(false);
   const [picker, setPicker] = useState<PickerState>(null);
   // null while unknown (loading, or the read failed): never treat it as zero.
   const [balances, setBalances] = useState<TokenBalances | null>(null);
@@ -484,9 +486,15 @@ export default function Swap() {
 
   // ── handlers ──────────────────────────────────────────────────────
   const handleFlip = useCallback(() => {
-    setPair((prev) => ({ sell: prev.buy, buy: prev.sell }));
-    setRawInput("");
-    setSuccessTxid(null);
+    runViewTransition(
+      () => {
+        setFlipParity((p) => !p);
+        setPair((prev) => ({ sell: prev.buy, buy: prev.sell }));
+        setRawInput("");
+        setSuccessTxid(null);
+      },
+      { type: "swap-flip", from: "/swap", to: "/swap" },
+    );
   }, []);
 
   const handleMax = useCallback(() => {
@@ -778,6 +786,7 @@ export default function Swap() {
           balanceFailed={balancesError !== null}
           isLoadingBalance={balancesLoading}
           showUsd={showUsdSell}
+          swapSlot={flipParity ? "b" : "a"}
           onChange={setRawInput}
           onMax={handleMax}
           onPickToken={() => setPicker({ direction: "sell" })}
@@ -796,6 +805,7 @@ export default function Swap() {
           walletConnected={!!activeAccount}
           balance={buyBalance}
           balanceFailed={balancesError !== null}
+          swapSlot={flipParity ? "a" : "b"}
           onPickToken={() => setPicker({ direction: "buy" })}
         />
 
