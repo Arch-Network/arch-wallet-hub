@@ -40,6 +40,8 @@ import RecoveryDisclosure from "../../components/RecoveryDisclosure";
 import RecoveryPhraseGrid from "../../components/RecoveryPhraseGrid";
 import { keepWalletWindowOpen } from "../../utils/wallet-autoclose";
 import ArchLogoAnimated from "../../components/ArchLogoAnimated";
+import SignalFieldCanvas from "../../components/motion/SignalFieldCanvas";
+import { usePointerGlow } from "../../components/motion/usePointerGlow";
 import { externalWalletAdapters, getExternalWalletAdapter } from "../../wallets/external-wallets";
 import { BridgeError } from "../../wallets/bridge/errors";
 import { BRIDGE_TIMEOUT_MS } from "../../wallets/bridge/protocol";
@@ -1234,6 +1236,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   if (step === "email-code") {
     return (
       <div className="onboarding">
+        <SignalFieldCanvas />
         <div className="onboarding-logo">
           <ArchLogoAnimated />
         </div>
@@ -1348,6 +1351,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     const secureDisabled = !password || password !== confirmPassword;
     return (
       <div className="onboarding">
+        <SignalFieldCanvas />
         <div className="onboarding-logo">
           <ArchLogoAnimated />
         </div>
@@ -1422,8 +1426,11 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     return "This unlocks Arch Wallet on this device. Transactions still need your approval.";
   })();
 
+  const onSeedStep = wizardStep > 0 && wizardMethod === "seed";
+
   return (
     <div className="onboarding">
+      {!onSeedStep && <SignalFieldCanvas />}
       <div className="onboarding-logo">
         <ArchLogoAnimated />
       </div>
@@ -1712,6 +1719,7 @@ function ExternalProviderStep({
   onWalletName,
   onSelect,
 }: ExternalProviderStepProps) {
+  const pointerGlow = usePointerGlow();
   return (
     <div className="onboarding-card">
       <div className="onboarding-field">
@@ -1746,6 +1754,7 @@ function ExternalProviderStep({
               aria-pressed={selected === provider}
               data-selected={selected === provider ? "true" : "false"}
               onClick={() => onSelect(provider)}
+              {...pointerGlow}
             >
               <span className="onboarding-choice-card-icon" aria-hidden="true">
                 {adapter.label.slice(0, 1)}

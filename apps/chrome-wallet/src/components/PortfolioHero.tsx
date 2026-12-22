@@ -8,6 +8,43 @@
 import { useEffect, useState } from "react";
 import { valuatePortfolio, type PortfolioValuation } from "../utils/prices";
 import { describePortfolio, type HoldingsSnapshot } from "../utils/portfolio-summary";
+import { formatUsd } from "../utils/format";
+
+export interface AllocationSegment {
+  id: "btc" | "arch" | "apl";
+  label: string;
+  usd: number;
+  percent: number;
+}
+
+/**
+ * Splits a positive mainnet USD portfolio valuation into BTC, ARCH, and APL
+ * allocation segments for the 3px hairline breakdown bar under the hero label.
+ */
+export function computeAllocationSegments(valuation: PortfolioValuation | null): AllocationSegment[] {
+  if (!valuation || !Number.isFinite(valuation.totalUsd) || valuation.totalUsd <= 0) {
+    return [];
+  }
+  const raw: Array<{ id: AllocationSegment["id"]; label: string; usd: number }> = [
+    { id: "btc", label: "BTC", usd: Math.max(0, valuation.btcUsd) },
+    { id: "arch", label: "ARCH", usd: Math.max(0, valuation.archUsd) },
+    { id: "apl", label: "APL", usd: Math.max(0, valuation.tokenUsd) },
+  ];
+  const sum = raw.reduce((acc, item) => acc + item.usd, 0);
+  if (sum <= 0) return [];
+  return raw
+    .filter((item) => item.usd > 0)
+    .map((item) => ({
+      ...item,
+      percent: (item.usd / sum) * 100,
+    }));
+}
+
+export function formatAllocationSummary(segments: AllocationSegment[]): string {
+  return segments
+    .map((seg) => `${seg.label} ${seg.percent.toFixed(1)}% (${formatUsd(seg.usd)})`)
+    .join(" · ");
+}
 
 interface PortfolioHeroProps {
   snapshot: HoldingsSnapshot;
@@ -41,6 +78,9 @@ export default function PortfolioHero({ snapshot, tokens, refreshing, onRefresh 
   }, [btcSats, archLamports, tokens, network]);
 
   const headline = describePortfolio(snapshot, valuation);
+  const showUsdValuation = network === "mainnet" && headline.primary.startsWith("$");
+  const allocationSegments = showUsdValuation ? computeAllocationSegments(valuation) : [];
+  const allocationSummary = allocationSegments.length > 0 ? formatAllocationSummary(allocationSegments) : "";
 
   return (
     <div
@@ -77,6 +117,24 @@ export default function PortfolioHero({ snapshot, tokens, refreshing, onRefresh 
           </span>
         </button>
       </div>
+      {allocationSegments.length > 0 && (
+        <div
+          className="balance-allocation"
+          role="img"
+          aria-label={`Holdings allocation: ${allocationSummary}`}
+          title={allocationSummary}
+        >
+          {allocationSegments.map((seg) => (
+            <span
+              key={seg.id}
+              className="balance-allocation-segment"
+              data-asset={seg.id}
+              style={{ width: `${seg.percent}%` }}
+              title={`${seg.label}: ${seg.percent.toFixed(1)}% (${formatUsd(seg.usd)})`}
+            />
+          ))}
+        </div>
+      )}
       {headline.notes.length > 0 && (
         <ul className="balance-notes">
           {headline.notes.map((note) => (

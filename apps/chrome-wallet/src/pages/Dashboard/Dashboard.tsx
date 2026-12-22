@@ -41,6 +41,7 @@ import { BtcAddressBreakdown } from "./BtcAddressBreakdown";
 import { TokenIcon } from "../../components/TokenIcon";
 import { ActivityRow, type ActivityRowTx } from "../../components/ActivityRow";
 import ErrorBanner from "../../components/ErrorBanner";
+import { usePointerGlow } from "../../components/motion/usePointerGlow";
 import PrimeSummaryCard from "../../prime/PrimeSummaryCard";
 import { createFetchSequence } from "../../utils/fetch-sequence";
 
@@ -347,29 +348,7 @@ export default function Dashboard() {
     setTxsLoaded(true);
   }, []);
 
-  // Parallax: drive a CSS variable on .app-body so the hero's city
-  // background pans slower than the foreground as you scroll.
-  // rAF-throttled to keep scrolling buttery even on cheap devices.
-  useEffect(() => {
-    const body = document.querySelector(".app-body") as HTMLElement | null;
-    if (!body) return;
-    let raf = 0;
-    const apply = () => {
-      raf = 0;
-      body.style.setProperty("--parallax-y", `${body.scrollTop * 0.35}px`);
-    };
-    const onScroll = () => {
-      if (raf) return;
-      raf = requestAnimationFrame(apply);
-    };
-    apply();
-    body.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      body.removeEventListener("scroll", onScroll);
-      body.style.removeProperty("--parallax-y");
-      if (raf) cancelAnimationFrame(raf);
-    };
-  }, []);
+  const pointerGlow = usePointerGlow();
 
   // A relink can add addresses without changing any other account field.
   const btcAddressKey = activeAccount
@@ -839,7 +818,7 @@ export default function Dashboard() {
       {balancesReady ? (
         <>
           <div className="action-bar">
-            <button className="action-btn" onClick={() => navigate("/send")} disabled={!canSign} title={canSign ? undefined : "Watch-only wallet"}>
+            <button className="action-btn" onClick={() => navigate("/send")} disabled={!canSign} title={canSign ? undefined : "Watch-only wallet"} {...pointerGlow}>
               <span className="action-btn-icon">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M22 2L11 13" /><path d="M22 2L15 22l-4-9-9-4 20-7z" />
@@ -847,7 +826,7 @@ export default function Dashboard() {
               </span>
               Send
             </button>
-            <button className="action-btn action-btn-primary" onClick={() => navigate("/receive")}>
+            <button className="action-btn action-btn-primary" onClick={() => navigate("/receive")} {...pointerGlow}>
               <span className="action-btn-icon">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M12 3v13" /><path d="M5 12l7 7 7-7" /><path d="M3 21h18" />
@@ -855,7 +834,7 @@ export default function Dashboard() {
               </span>
               Receive
             </button>
-            <button className="action-btn" onClick={() => navigate("/swap")} disabled={!canSign} title={canSign ? undefined : "Watch-only wallet"}>
+            <button className="action-btn" onClick={() => navigate("/swap")} disabled={!canSign} title={canSign ? undefined : "Watch-only wallet"} {...pointerGlow}>
               <span className="action-btn-icon">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M7 4v16" /><path d="M3 8l4-4 4 4" /><path d="M17 20V4" /><path d="M21 16l-4 4-4-4" />

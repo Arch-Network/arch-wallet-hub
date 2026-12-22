@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { usePointerGlow } from "../../components/motion/usePointerGlow";
 
 export type CreateMethod = "passkey" | "email" | "wallet" | "seed";
 
@@ -26,8 +27,9 @@ function ChoiceCard({
   sub: string;
   onClick: () => void;
 }) {
+  const pointerGlow = usePointerGlow();
   return (
-    <button type="button" className="onboarding-choice-card" onClick={onClick}>
+    <button type="button" className="onboarding-choice-card" onClick={onClick} {...pointerGlow}>
       <span className="onboarding-choice-card-icon" aria-hidden="true">
         {icon}
       </span>
@@ -52,7 +54,7 @@ interface IntentStepProps {
 /** First question: what the user is here to do, before how they sign. */
 export function IntentStep({ onCreate, onConnect, onRestore }: IntentStepProps) {
   return (
-    <div className="onboarding-choice">
+    <div className="onboarding-choice onboarding-choice-stagger">
       <ChoiceCard
         icon={
           <svg {...ICON_PROPS}>
@@ -103,7 +105,7 @@ interface CreateMethodStepProps {
 export function CreateMethodStep({ onPick, onBack }: CreateMethodStepProps) {
   return (
     <>
-      <div className="onboarding-choice">
+      <div className="onboarding-choice onboarding-choice-stagger">
         <ChoiceCard
           icon={
             <svg {...ICON_PROPS}>
