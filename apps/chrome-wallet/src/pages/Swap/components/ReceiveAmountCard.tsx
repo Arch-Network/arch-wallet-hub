@@ -4,6 +4,7 @@
  * engine is fetching a new quote.
  */
 import { formatSwapAmount } from "../../../utils/format";
+import RollingNumber from "../../../components/motion/RollingNumber";
 import { swapBalanceLabel } from "./balance-label";
 import { TokenChip } from "./TokenChip";
 
@@ -20,6 +21,8 @@ type Props = {
   /** Display units; null when unknown. */
   balance: number | null;
   balanceFailed: boolean;
+  /** View-transition slot identity toggled when flipping sell/buy cards. */
+  swapSlot?: "a" | "b";
   onPickToken?: () => void;
 };
 
@@ -40,11 +43,13 @@ export function ReceiveAmountCard({
   walletConnected,
   balance,
   balanceFailed,
+  swapSlot,
   onPickToken,
 }: Props) {
   const usdLabel = showUsd ? formatUsd(usdValue) : null;
+  const formattedAmount = formatSwapAmount(amount, decimals);
   return (
-    <div className="swap-card swap-card-receive">
+    <div className="swap-card swap-card-receive" data-swap-slot={swapSlot}>
       <div className="swap-card-header">
         <span className="swap-card-label">You receive</span>
         {walletConnected && (
@@ -59,7 +64,7 @@ export function ReceiveAmountCard({
             isRefreshing ? "swap-card-output-refreshing" : ""
           }`}
         >
-          {formatSwapAmount(amount, decimals)}
+          <RollingNumber value={formattedAmount} />
         </span>
         <TokenChip symbol={symbol} iconPath={iconPath} onClick={onPickToken} />
       </div>

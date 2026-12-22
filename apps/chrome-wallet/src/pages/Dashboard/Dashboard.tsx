@@ -42,6 +42,11 @@ import { TokenIcon } from "../../components/TokenIcon";
 import { ActivityRow, type ActivityRowTx } from "../../components/ActivityRow";
 import ErrorBanner from "../../components/ErrorBanner";
 import { usePointerGlow } from "../../components/motion/usePointerGlow";
+import {
+  getActiveTokenMorphMint,
+  runViewTransition,
+  setActiveTokenMorphMint,
+} from "../../components/motion/viewTransition";
 import PrimeSummaryCard from "../../prime/PrimeSummaryCard";
 import { createFetchSequence } from "../../utils/fetch-sequence";
 
@@ -65,16 +70,16 @@ const RATE_LIMIT_RETRY_FALLBACK_MS = 30_000;
  * Props that make a non-button row behave like one: reachable by Tab
  * and activated by Enter or Space, keeping the row's own layout.
  */
-function rowButtonProps(onActivate: () => void) {
+function rowButtonProps(onActivate: (el?: HTMLElement | null) => void) {
   return {
     role: "button" as const,
     tabIndex: 0,
-    onClick: onActivate,
+    onClick: (e: { currentTarget: HTMLElement }) => onActivate(e.currentTarget),
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
       if (e.target !== e.currentTarget) return;
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        onActivate();
+        onActivate(e.currentTarget);
       }
     },
   };
@@ -978,20 +983,47 @@ export default function Dashboard() {
                         tk.decimals,
                         usdPerUnitForMint(tk.mint, state.network, btcUsd),
                       );
+                      const isMorphActive = getActiveTokenMorphMint() === tk.mint;
                       return (
                         <div
                           className="asset-row clickable"
                           key={tk.mint}
-                          {...rowButtonProps(() => navigate(`/tokens/${encodeURIComponent(tk.mint)}`))}
+                          {...rowButtonProps((rowEl) => {
+                            const to = `/tokens/${encodeURIComponent(tk.mint)}`;
+                            rowEl
+                              ?.closest(".card")
+                              ?.querySelectorAll("[data-vt-token-icon], [data-vt-token-name]")
+                              .forEach((node) => {
+                                node.removeAttribute("data-vt-token-icon");
+                                node.removeAttribute("data-vt-token-name");
+                              });
+                            rowEl?.querySelector(".asset-icon")?.setAttribute("data-vt-token-icon", "active");
+                            rowEl?.querySelector(".token-name-text")?.setAttribute("data-vt-token-name", "active");
+                            setActiveTokenMorphMint(tk.mint);
+                            void import("../TokenDetail/TokenDetail").then(() => {
+                              runViewTransition(
+                                () => navigate(to, { state: { tokenPreview: { ...tk, tokenAccount: "" } } }),
+                                { type: "token", from: "/dashboard", to },
+                              );
+                            });
+                          })}
                         >
                           <TokenIcon
                             image={tk.image}
                             symbol={tk.symbol}
                             size={28}
                             wrapperClassName="asset-icon apl"
+                            vtTokenIconActive={isMorphActive}
                           />
                           <div className="asset-info">
-                            <div className="asset-name">{tk.name}</div>
+                            <div className="asset-name">
+                              <span
+                                className="token-name-text"
+                                data-vt-token-name={isMorphActive ? "active" : undefined}
+                              >
+                                {tk.name}
+                              </span>
+                            </div>
                             <div className="asset-sub">{tk.symbol}</div>
                           </div>
                           <div className="asset-balance-group">

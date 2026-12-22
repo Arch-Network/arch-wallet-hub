@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { walletStore } from "../state/wallet-store";
 import { invalidateClientCache } from "../utils/sdk";
 import { keystoreStatus, UNLOCKED_MARKER_KEY, type MigrationStatus } from "../crypto/keystore-public";
@@ -7,6 +7,7 @@ import { DEFAULT_STATE } from "../state/types";
 import { OPEN_AS_KEY } from "../state/open-as-preference";
 import { openSigningSessionAfterUnlock } from "../session/unlock-signing-session";
 import { reportUserActive } from "../utils/user-activity";
+import { runViewTransition } from "../components/motion/viewTransition";
 
 export interface WalletStateBundle {
   state: AppState;
@@ -32,15 +33,26 @@ export function useWallet() {
   const [state, setState] = useState<AppState>(DEFAULT_STATE);
   const [migration, setMigration] = useState<MigrationStatus>({ kind: "fresh" });
   const [loading, setLoading] = useState(true);
+  const wasLockedRef = useRef(false);
 
   const refresh = useCallback(async () => {
     const [s, m] = await Promise.all([
       walletStore.getState(),
       keystoreStatus.getMigrationStatus(),
     ]);
-    setState((prev) => reuseUnchanged(prev, s));
-    setMigration(m);
-    setLoading(false);
+    const isUnlocking =
+      wasLockedRef.current && !s.locked && s.initialized && s.accounts.length > 0;
+    wasLockedRef.current = s.locked;
+    const apply = () => {
+      setState((prev) => reuseUnchanged(prev, s));
+      setMigration(m);
+      setLoading(false);
+    };
+    if (isUnlocking) {
+      runViewTransition(apply, { type: "unlock", from: "/unlock" });
+    } else {
+      apply();
+    }
   }, []);
 
   useEffect(() => {

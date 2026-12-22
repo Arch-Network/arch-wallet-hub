@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { valuatePortfolio, type PortfolioValuation } from "../utils/prices";
 import { describePortfolio, type HoldingsSnapshot } from "../utils/portfolio-summary";
 import { formatUsd } from "../utils/format";
+import RollingNumber from "./motion/RollingNumber";
 
 export interface AllocationSegment {
   id: "btc" | "arch" | "apl";
@@ -88,7 +89,9 @@ export default function PortfolioHero({ snapshot, tokens, refreshing, onRefresh 
       data-tone={headline.tone}
       data-unit={headline.primary.startsWith("$") ? "usd" : "text"}
     >
-      <div className="balance-amount">{headline.primary}</div>
+      <div className="balance-amount">
+        <RollingNumber value={headline.primary} />
+      </div>
       <div className="balance-label">
         <span>{headline.secondary}</span>
         <button
