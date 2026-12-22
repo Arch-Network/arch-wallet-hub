@@ -18,6 +18,12 @@ describe("funding client", () => {
     });
   });
 
+  it("keeps one function per method, as pages depend on it", () => {
+    expect(funding.btcStatus).toBe(funding.btcStatus);
+    expect(funding.ausdStatus).toBe(funding.ausdStatus);
+    expect(funding.btcStatus).not.toBe(funding.ausdStatus);
+  });
+
   it.each([
     ["rejects", () => Promise.reject(new Error("channel closed"))],
     ["answers nothing", () => Promise.resolve(undefined)],

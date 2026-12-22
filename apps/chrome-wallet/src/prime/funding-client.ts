@@ -6,9 +6,18 @@ import {
   PRIME_FUND_MESSAGE,
 } from "./funding-types";
 
-/** Prime funding as wallet pages see it. The work happens in the service worker. */
+const methods = new Map<FundingMethod, (...args: unknown[]) => Promise<unknown>>();
+
+/**
+ * Prime funding as wallet pages see it. The work happens in the service worker.
+ * Each method is one function for good: pages list them as effect dependencies.
+ */
 export const funding = new Proxy({} as FundingApi, {
-  get: (_, method: FundingMethod) => (...args: unknown[]) => call(method, args),
+  get: (_, method: FundingMethod) => {
+    let run = methods.get(method);
+    if (!run) methods.set(method, (run = (...args) => call(method, args)));
+    return run;
+  },
 });
 
 async function call(method: FundingMethod, args: unknown[]): Promise<unknown> {

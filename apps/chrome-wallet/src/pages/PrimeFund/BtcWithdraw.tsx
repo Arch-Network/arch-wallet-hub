@@ -139,7 +139,9 @@ export default function BtcWithdraw({ account, initial, onReviewing }: FormProps
         hint={
           status
             ? `From ${formatSatsAsBtc(status.minWithdrawalSats)} to ${formatSatsAsBtc(status.maxWithdrawalSats)} BTC.`
-            : "Checking the bridge…"
+            : statusError
+              ? ""
+              : "Checking the bridge…"
         }
       />
       <div className="form-field">

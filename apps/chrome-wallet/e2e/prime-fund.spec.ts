@@ -3,6 +3,7 @@ import * as bitcoin from "bitcoinjs-lib";
 import { existsSync } from "node:fs";
 
 import { MNEMONIC, SEED_KEYS, USER } from "../src/prime/__tests__/bridge-fixtures";
+import { PRIME_BADGE_ALERTS_KEY } from "../src/prime/types";
 import bs58 from "bs58";
 import { FakeHub, HUB_URL } from "./fake-hub";
 import { ADDRESS, AUSD_ADDRESS, AUSD_TOKEN, FakePrime, PAYOUT_TXID, VAULT_ADDRESS } from "./fake-prime";
@@ -158,6 +159,46 @@ test.describe("Arch Prime funding", () => {
 
     await expect(popup.getByTestId("prime-fund-unknown")).toContainText("Don't withdraw again");
     await expect(button(/try again|retry|confirm/i)).toHaveCount(0);
+  });
+
+  test("asks the bridge a few times and then leaves it alone", async () => {
+    await open("/settings");
+    // The toolbar badge reads the same hosts.
+    await popup.evaluate((key) => chrome.storage.local.set({ [key]: false }), PRIME_BADGE_ALERTS_KEY);
+    await popup.waitForTimeout(1_000);
+    for (const query of ["", "?tab=withdraw", "?asset=ausd"]) {
+      await popup.goto(`${baseUrl}#/settings`);
+      prime.calls.length = 0;
+      await popup.goto(`${baseUrl}#/prime/fund${query}`);
+      await popup.waitForTimeout(2_000);
+      expect(prime.calls.length, query).toBeGreaterThan(0);
+      expect(prime.calls.length, query).toBeLessThanOrEqual(4);
+    }
+  });
+
+  test("says why the bridge can't be read, and offers a retry", async () => {
+    prime.failures["/deposit/readyz"] = [451, { error: "region_restricted" }];
+    prime.failures["/ausd-bridge/config"] = [451, {}];
+    await open("/prime/fund");
+    const alert = popup.getByRole("alert");
+    for (const query of ["", "?tab=withdraw", "?asset=ausd"]) {
+      await popup.goto(`${baseUrl}#/settings`);
+      await popup.goto(`${baseUrl}#/prime/fund${query}`);
+      await expect(alert).toContainText("isn't available in your region");
+      await expect(button("Retry")).toBeVisible();
+      await expect(popup.getByText("Checking the bridge")).toHaveCount(0);
+    }
+
+    await context.route("https://app.arch.network/api/deposit/readyz", (route) => route.abort());
+    await popup.goto(`${baseUrl}#/settings`);
+    await popup.goto(`${baseUrl}#/prime/fund`);
+    await expect(alert).toContainText("Arch Prime didn't answer");
+
+    await context.unroute("https://app.arch.network/api/deposit/readyz");
+    delete prime.failures["/deposit/readyz"];
+    await button("Retry").click();
+    await expect(popup.getByText("Checking the bridge")).toHaveCount(0);
+    await expect(alert).toHaveCount(0);
   });
 
   test("shows a USDC address after signing in, and forgets the session on lock", async () => {

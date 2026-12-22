@@ -125,7 +125,9 @@ export default function BtcDeposit({ account, initial, onReviewing }: FormProps)
         hint={
           status
             ? `From ${formatSatsAsBtc(status.minDepositSats)} to ${formatSatsAsBtc(status.maxDepositSats)} BTC. Bridge fee ${formatSatsAsBtc(status.depositFeeSats)} BTC.`
-            : "Checking the bridge…"
+            : statusError
+              ? ""
+              : "Checking the bridge…"
         }
       />
       <p className="prime-fund-note">Your BTC becomes aBTC in your Prime Main account after 3 confirmations.</p>
