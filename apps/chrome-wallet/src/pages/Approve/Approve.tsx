@@ -27,6 +27,7 @@ import {
 } from "../../utils/arch-rpc";
 import { getIndexer } from "../../utils/indexer";
 import { deriveAssociatedTokenAddress } from "../../utils/associated-token";
+import BlindSignWarning from "../../components/Approve/BlindSignWarning";
 import DappHeader from "../../components/Approve/DappHeader";
 import TransferSummary, { AddressText } from "../../components/Approve/TransferSummary";
 import {
@@ -37,6 +38,7 @@ import {
   type TokenAmountDisplay,
 } from "../../utils/amount-display";
 import { lookupKnownToken, type KnownTokenMeta } from "../../utils/known-tokens";
+import { isBlindSignRequest } from "../../utils/blind-signing";
 import { interpretMessage } from "../../utils/sign-message";
 import { closeThisExtensionWindow } from "../../utils/wallet-autoclose";
 import {
@@ -237,7 +239,7 @@ function MessageSummary({ payload, origin }: { payload: any; origin: string }) {
       {summary.kind === "binary" && (
         <>
           <div className="approve-risk approve-risk-warn" style={{ marginBottom: 8 }}>
-            Binary payload — you are blind-signing raw bytes. {summary.reason}.
+            Raw bytes, not text: {summary.reason}.
           </div>
           <div className="input-label">Hex</div>
           <div className="mono" style={{ wordBreak: "break-all", fontSize: 11 }}>
@@ -404,7 +406,6 @@ function ArchMessageHashSummary({
       </div>
 
       <div className="approve-risk approve-risk-warn" style={{ marginBottom: 8 }}>
-        Blind sign — the wallet cannot decode this transaction's effects.
         Verify the hash matches the preview shown by the dapp before approving.
       </div>
 
@@ -897,6 +898,7 @@ export default function Approve() {
   const [switchingNetwork, setSwitchingNetwork] = useState(false);
   const [confirmingMainnet, setConfirmingMainnet] = useState(false);
   const [psbtLargeOutflowAck, setPsbtLargeOutflowAck] = useState(false);
+  const [blindSignAck, setBlindSignAck] = useState(false);
   const [connectFailure, setConnectFailure] = useState<string | null>(null);
   const [archBalance, setArchBalance] = useState<ArchBalanceSnapshot | null>(null);
   const [tokenBalance, setTokenBalance] = useState<TokenBalanceSnapshot | null>(null);
@@ -1024,6 +1026,11 @@ export default function Approve() {
   useEffect(() => {
     setPsbtLargeOutflowAck(false);
   }, [requestId, selectedAccountId, psbtDecode.summary?.netUserSats]);
+
+  const blindSign = useMemo(() => request !== null && isBlindSignRequest(request), [request]);
+  useEffect(() => {
+    setBlindSignAck(false);
+  }, [requestId, selectedAccount?.id, state.network]);
 
   // Pre-flight Arch balance check for SEND_TRANSFER. Re-fetches
   // whenever the active account changes; cancellation guard avoids
@@ -1408,6 +1415,10 @@ export default function Approve() {
       setError("Watch-only wallet — cannot sign or send transactions.");
       return;
     }
+    if (blindSign && !blindSignAck) {
+      setError("Tick the box to accept the risk of signing something the wallet can't read.");
+      return;
+    }
     if (request.type === "SEND_TOKEN_TRANSFER" && tokenTransferGate?.state === "blocked") {
       setError("Insufficient token balance. Refusing to sign.");
       return;
@@ -1742,7 +1753,7 @@ export default function Approve() {
     } finally {
       setLoading(false);
     }
-  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, deterministicPsbtSpend, tokenTransferGate, archTransferGate, archBalance, archFee, effectiveArchSpendCapGate, effectiveBtcSpendCapGate, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state]);
+  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, blindSign, blindSignAck, deterministicPsbtSpend, tokenTransferGate, archTransferGate, archBalance, archFee, effectiveArchSpendCapGate, effectiveBtcSpendCapGate, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state]);
 
   const handleOtpReady = useCallback(() => {
     // Session is now open. Drop the bootstrapper and re-attempt the
@@ -1897,6 +1908,14 @@ export default function Approve() {
   const tokenDisplay =
     requestedTokenAmount === null ? null : formatTokenAmountDisplay(requestedTokenAmount, tokenMeta);
 
+  const signer = selectedAccount && signerInfo(selectedAccount);
+  const approveLabel =
+    !signer || (request.type === "CONNECT" && signer.canSign)
+      ? "Approve"
+      : blindSign && signer.canSign && !signer.external
+        ? "Sign anyway"
+        : signer.approveLabel;
+
   return (
     <div className="approve-page" data-network={state.network}>
       <DappHeader
@@ -2045,6 +2064,10 @@ export default function Approve() {
           </>
         )}
 
+        {blindSign && (
+          <BlindSignWarning network={state.network} acknowledged={blindSignAck} onAcknowledge={setBlindSignAck} />
+        )}
+
         {request.type === "SIGN_MESSAGE" && request.payload && (
           <MessageSummary payload={request.payload} origin={request.origin} />
         )}
@@ -2135,6 +2158,7 @@ export default function Approve() {
             // banner (rendered above) tells the user why.
             isWatchAccount(selectedAccount) ||
             !!signerRefusal ||
+            (blindSign && !blindSignAck) ||
             // Phishing: a `danger` verdict (blocklist hit or close
             // lookalike of a trusted host) hard-blocks Approve. The
             // risk banner above explains why; the user must navigate to
@@ -2173,9 +2197,7 @@ export default function Approve() {
         >
           {loading
             ? "Processing..."
-            : selectedAccount && (isWatchAccount(selectedAccount) || request.type !== "CONNECT")
-              ? signerInfo(selectedAccount).approveLabel
-              : "Approve"}
+            : approveLabel}
         </button>
       </div>
     </div>
