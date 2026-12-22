@@ -52,6 +52,8 @@ import {
 import { ArchPrimeClient } from "../src/prime/client";
 import { applyPrimeBadge, clearPrimeBadge, refreshPrimeBadge } from "../src/prime/badge";
 import { readPrimeBadgeAlertsEnabled } from "../src/prime/alerts-preference";
+import { createFunding } from "../src/prime/funding-service";
+import { PRIME_FUND_MESSAGE } from "../src/prime/funding-types";
 import { evaluatePrimeHealth } from "../src/prime/health";
 import {
   PRIME_BADGE_ALARM,
@@ -63,6 +65,13 @@ import {
 const AUTO_LOCK_ALARM = "arch-wallet-auto-lock";
 const PENDING_GC_ALARM = "arch-wallet-pending-gc";
 const primeClient = new ArchPrimeClient();
+const primeFunding = createFunding({
+  isUnlocked: () => keystore.isUnlocked(),
+  getState: () => walletStore.getState(),
+  getIndexer,
+  requestExternal: (message) => requestExternalWalletViaConnector(message),
+  onSent: () => primeClient.clearCache(),
+});
 
 function refreshPrimeBadgeNow(force = false) {
   return refreshPrimeBadge({
@@ -198,6 +207,7 @@ const siteAccessDeps: SiteAccessDeps = {
 };
 
 async function lockNow(): Promise<void> {
+  primeFunding.wipe();
   const wasUnlocked = await keystore.isUnlocked();
   primeClient.clearCache();
   await clearPrimeBadge();
@@ -598,6 +608,7 @@ export default defineBackground(() => {
   });
   keystore.onLockChange((unlocked) => {
     if (!unlocked) {
+      primeFunding.wipe();
       primeClient.clearCache();
       void clearPrimeBadge();
     }
@@ -647,6 +658,7 @@ export default defineBackground(() => {
       // Re-sync open-as in case the user toggled it from the UI.
       syncOpenAsFromStorage();
     }
+    if (changes.arch_wallet_keystore) void primeFunding.onWalletChange().catch(() => primeFunding.wipe());
     if (changes.arch_wallet_keystore || changes[PRIME_BADGE_ALERTS_KEY]) {
       void refreshPrimeBadgeNow();
     }
@@ -810,6 +822,23 @@ export default defineBackground(() => {
         })()
           .then(sendResponse)
           .catch(() => sendResponse({ ok: false, error: "Could not load Arch Prime portfolio right now." }));
+        return true;
+      }
+
+      if (message?.type === PRIME_FUND_MESSAGE) {
+        const refused = { ok: false, error: { code: "rejected" } };
+        if (!isInternalUiSender(sender)) {
+          sendResponse(refused);
+          return false;
+        }
+        // A window opened for a site's request may only sign within that site's spend caps.
+        signFromWindow(
+          sender.tab?.windowId,
+          () => primeFunding.answer(message),
+          (response) => response.ok && message.method === "confirm",
+        )
+          .then(sendResponse)
+          .catch(() => sendResponse(refused));
         return true;
       }
 

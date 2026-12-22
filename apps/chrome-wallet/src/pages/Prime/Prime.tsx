@@ -1,4 +1,5 @@
-import { useNavigate } from "react-router-dom";
+import { useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import ArchIcon from "../../components/ArchIcon";
 import {
   formatBridgeStateLabel,
@@ -20,6 +21,8 @@ import {
   type PrimePosition,
 } from "../../prime/types";
 import { usePrimePortfolio } from "../../prime/usePrimePortfolio";
+import { useWallet } from "../../hooks/useWallet";
+import { isWatchAccount } from "../../state/types";
 import "../../prime/PrimeSummaryCard.css";
 import "./Prime.css";
 
@@ -166,9 +169,36 @@ function BridgeRow({ item }: { item: PrimeBridgeItem }) {
   );
 }
 
+const BRIDGE_REFRESH_MS = 30_000;
+
+function FundActions() {
+  const navigate = useNavigate();
+  const { activeAccount } = useWallet();
+  if (!activeAccount || isWatchAccount(activeAccount)) return null;
+  return (
+    <div className="prime-fund-actions">
+      <button type="button" className="btn btn-primary" onClick={() => navigate("/prime/fund?tab=deposit")}>
+        Deposit / Fund
+      </button>
+      <button type="button" className="btn btn-secondary" onClick={() => navigate("/prime/fund?tab=withdraw")}>
+        Withdraw
+      </button>
+    </div>
+  );
+}
+
 export default function Prime() {
   const navigate = useNavigate();
   const { snapshot, loading, refreshing, refresh } = usePrimePortfolio();
+
+  // Follow the bridge while something is on its way, or was just sent from the fund page.
+  const justFunded = (useLocation().state as { watchBridge?: boolean } | null)?.watchBridge === true;
+  const watchBridge = justFunded || (snapshot?.pendingBridgeCount ?? 0) > 0;
+  useEffect(() => {
+    if (!watchBridge) return;
+    const timer = setInterval(() => void refresh(), BRIDGE_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [watchBridge, refresh]);
 
   const header = (
     <div className="prime-page-head">
@@ -177,7 +207,6 @@ export default function Prime() {
           <ArchIcon size={14} color="var(--color-brand)" />
         </span>
         <h1 className="prime-page-title">Arch Prime</h1>
-        <span className="prime-readonly-tag">Read-only</span>
       </div>
       {snapshot?.status !== "testnet" && (
         <button
@@ -280,8 +309,9 @@ export default function Prime() {
             Your active wallet has no open perpetuals positions or pending BTC bridge settlements on
             Arch Prime.
           </div>
+          <FundActions />
           <a
-            className="prime-external-cta"
+            className="prime-external-cta secondary"
             href={ARCH_PRIME_APP_URL}
             target="_blank"
             rel="noopener noreferrer"
@@ -309,10 +339,8 @@ export default function Prime() {
   const readiness = snapshot.bridgeReadiness;
   const bridgePaused = readiness && (readiness.depositsPaused || readiness.withdrawalsPaused);
 
-  const ctaLabel =
-    snapshot.health === "critical" || snapshot.health === "warning"
-      ? "Manage Margin on Arch Prime"
-      : "Open Arch Prime";
+  const needsMargin = snapshot.health === "critical" || snapshot.health === "warning";
+  const ctaLabel = needsMargin ? "Manage Margin on Arch Prime" : "Open Arch Prime";
 
   return (
     <div className="prime-page" data-testid="prime-active-view">
@@ -401,8 +429,10 @@ export default function Prime() {
             </div>
           )}
 
+          <FundActions />
+
           <a
-            className="prime-external-cta"
+            className={needsMargin ? "prime-external-cta" : "prime-external-cta secondary"}
             href={ARCH_PRIME_APP_URL}
             target="_blank"
             rel="noopener noreferrer"

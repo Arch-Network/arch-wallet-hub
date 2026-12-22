@@ -24,6 +24,7 @@ import {
   ImportWallet,
   Onboarding,
   Prime,
+  PrimeFund,
   Receive,
   Recover,
   RuneDetail,
@@ -44,6 +45,7 @@ const SIDE_PANEL_NOTICE_DISMISSED_KEY = "arch_wallet_sidepanel_default_notice_di
 const VALID_ROUTES = [
   "/dashboard",
   "/prime",
+  "/prime/fund",
   "/send",
   "/receive",
   "/history",
@@ -195,7 +197,7 @@ function bodyClassForPath(pathname: string): string {
   if (pathname.startsWith("/tokens/")) return "app-body app-body-wide";
   if (pathname === "/collectibles") return "app-body app-body-wide";
   if (pathname === "/prime") return "app-body app-body-wide";
-  if (pathname === "/swap") return "app-body app-body-medium";
+  if (pathname === "/swap" || pathname === "/prime/fund") return "app-body app-body-medium";
   if (
     pathname === "/settings" ||
     pathname === "/add-wallet" ||
@@ -335,6 +337,7 @@ function AppRoutes() {
             <Routes>
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/prime" element={<Prime />} />
+              <Route path="/prime/fund" element={<PrimeFund />} />
               <Route path="/send" element={<Send networkStatus={networkStatus} />} />
               <Route path="/rune/:runeId" element={<RuneDetail />} />
               <Route path="/send-rune/:runeId" element={<SendRune />} />

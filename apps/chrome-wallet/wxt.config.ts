@@ -200,6 +200,18 @@ export default defineConfig({
           return null;
         },
       },
+      // `@bitcoinerlab/secp256k1` is CommonJS, so its `require`s get the
+      // CommonJS build of `@noble/curves` while `@scure/bip32` gets the ES
+      // build: the same version of the same code twice in every bundle that
+      // signs, background.js included. Give both the ES build.
+      {
+        name: "arch-wallet:single-noble-curves",
+        enforce: "pre",
+        resolveId(source, importer) {
+          if (!source.startsWith("@noble/curves/") || !importer?.includes("/@bitcoinerlab/secp256k1/")) return null;
+          return createRequire(importer).resolve(source).replace("/@noble/curves/", "/@noble/curves/esm/");
+        },
+      },
       // Rewrite the plugin's auto-injected `Buffer` import from default
       // to named form, so the polyfill's `Buffer` class survives Rolldown's
       // CJS-interop wrap.
