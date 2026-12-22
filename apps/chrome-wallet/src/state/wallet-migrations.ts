@@ -216,7 +216,7 @@ export function migrateState(stateInput: any): { state: StoredState; migrated: b
     }
     // Canonical Arch identity fix (Unisat/external derivation bug): external
     // accounts linked before the fix stored the Hub-echoed archAddress, which
-    // was the BIP-341 TWEAKED taproot output key — the wrong Arch account.
+    // was the BIP-341 TWEAKED taproot output key, so the wrong Arch account.
     // The canonical identity is deterministically derivable from the wallet's
     // public key, so recompute and repair. The old value is preserved in
     // legacyArchAddress (first value wins) rather than discarded. Idempotent:

@@ -4,9 +4,9 @@
  *
  * `useWallet` listens to `chrome.storage.session.onChanged` only so
  * a lock or unlock in the service worker (`arch_wallet_unlocked`)
- * refreshes wallet state. Unrelated session keys — such as parked Send form
+ * refreshes wallet state. Unrelated session keys, such as parked Send form
  * checkpoints (`arch_wallet_send_form_session_btc`) or Hub session
- * tokens (`arch-wallet:hub-session-tokens`) — must NOT trigger
+ * tokens (`arch-wallet:hub-session-tokens`), must NOT trigger
  * `walletStore.getState()`, otherwise every form write refreshes wallet
  * state and can loop indefinitely.
  */
