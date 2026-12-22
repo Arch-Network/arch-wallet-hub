@@ -8,6 +8,8 @@ import { pendingRequestsStore } from "../src/messaging/pending-requests";
 import { isPendingRequestOverdue } from "../src/messaging/request-timing";
 import { keystore } from "../src/crypto/keystore";
 import { createConnectRequests } from "../src/messaging/connect-requests";
+import { startProviderEvents } from "../src/messaging/provider-events";
+import { toProviderAccount } from "../src/messaging/provider-view";
 import { readProviderBalance } from "../src/messaging/get-balance";
 import { isOriginInConnectedIndex } from "../src/state/connected-origins-index";
 import {
@@ -23,7 +25,6 @@ import { isTimeoutError, TIMEOUT_ERROR_CODE, TimeoutError } from "../src/utils/t
 import { relinkedAddresses } from "../src/wallets/relink";
 import { isInternalUiSenderFor } from "../src/utils/internal-sender";
 import { DEFAULT_HUB_BASE_URL } from "../src/state/types";
-import { identityAddress } from "../src/state/account-addresses";
 import { getIndexer } from "../src/utils/indexer";
 import { parseU64DecimalString } from "../src/utils/u64-amount";
 import {
@@ -586,6 +587,7 @@ export default defineBackground(() => {
   // notification. Failure-mode notifications have no click entry,
   // so this is a no-op for those.
   installNotificationClickHandler();
+  startProviderEvents();
 
   chrome.alarms.create(PENDING_GC_ALARM, { periodInMinutes: 1 });
 
@@ -841,9 +843,10 @@ export default defineBackground(() => {
               // (incl. daily spending caps) instead of resetting them.
               permissions: message.permissions,
             });
+            const { network } = await walletStore.getState();
             answerRequest(pending, {
               success: true,
-              data: message.account,
+              data: message.account && { ...message.account, network },
             });
             closeOwnedWindow(pending.windowId, APPROVAL_DISMISS_MS);
             sendResponse({ ok: true });
@@ -1020,20 +1023,11 @@ export default defineBackground(() => {
         // Arch-held key, and for a linked wallet only an address that
         // wallet itself returned on this network.
         const { network } = await walletStore.getState();
-        const address = identityAddress(account, network);
-        if (!address) {
+        const data = toProviderAccount(account, network);
+        if (!data) {
           return { id: msg.id, success: false, error: "This account has no address on the current network" };
         }
-        return {
-          id: msg.id,
-          success: true,
-          data: {
-            address,
-            publicKey: account.publicKeyHex,
-            archAddress: account.archAddress,
-            kind: account.kind,
-          },
-        };
+        return { id: msg.id, success: true, data };
       }
 
       case "GET_BALANCE": {

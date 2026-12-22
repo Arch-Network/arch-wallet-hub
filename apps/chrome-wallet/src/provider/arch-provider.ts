@@ -1,26 +1,24 @@
 import { ProviderEventEmitter } from "./events";
 import { RpcChannel } from "./rpc-channel";
+import { relayWalletEvents, type ConnectResult } from "./wallet-events";
 
 const channel = new RpcChannel({ prefix: "arch" });
 const emitter = new ProviderEventEmitter();
+const connection = relayWalletEvents(emitter, (account) => emitter.emit("accountChanged", account));
 
 export const archProvider = {
   isArchWallet: true as const,
 
   async connect() {
-    const result = await channel.request<{
-      address: string;
-      publicKey: string;
-      archAddress: string;
-      kind?: string;
-    }>("CONNECT");
+    const result = await channel.request<ConnectResult>("CONNECT");
+    connection.opened();
     emitter.emit("connect", result);
     return result;
   },
 
   async disconnect() {
     await channel.request("DISCONNECT");
-    emitter.emit("disconnect");
+    connection.closed();
   },
 
   async getAccount() {
@@ -90,6 +88,11 @@ export const archProvider = {
     );
   },
 
+  /**
+   * Events: `connect`, `disconnect`, `lock`, `unlock`, `networkChanged`
+   * (network id) and `accountChanged` (the connected account, or null
+   * while it isn't the wallet's active one on this network).
+   */
   on(event: string, cb: (...args: unknown[]) => void) {
     emitter.on(event, cb);
   },
