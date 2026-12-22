@@ -1,10 +1,10 @@
 /**
- * The service worker telling tabs about changes another extension page
- * made, with real encryption and a separate module copy per context.
+ * The service worker telling tabs about changes a wallet page asked it to
+ * make, with real encryption and a separate module copy per context.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadRealm, stubExtensionStorage, stubWebLocks, walletState } from "../../state/__tests__/extension-realms";
-import type { WalletAccount } from "../../state/types";
+import { openPage, startWorker, stubExtensionStorage, stubWebLocks, walletState } from "../../state/__tests__/extension-realms";
+import type { AppState, WalletAccount } from "../../state/types";
 
 const PASSWORD = "correct horse";
 const SITE = "https://dapp.example";
@@ -36,12 +36,16 @@ const TABS = [
 
 let sent: Array<{ tabId: number; event: string; data?: any; origin: string }>;
 
-async function boot() {
-  const popup = await loadRealm();
-  const worker = await loadRealm();
-  // Loaded after the worker realm, so it shares that realm's modules.
+/** Start the dapp events of the service worker last started; call before opening a page. */
+async function startEvents() {
   const events = await import("../provider-events");
-  await popup.keystore.seal(
+  events.startProviderEvents();
+  return events.syncProviderEvents;
+}
+
+async function boot() {
+  const worker = await startWorker();
+  await worker.keystore.seal(
     PASSWORD,
     walletState({
       accounts: [account("a", TAPROOT_A), account("b", TAPROOT_B)],
@@ -50,9 +54,10 @@ async function boot() {
       connectedSites: { [SITE]: { origin: SITE, connectedAt: 1, accountId: "a" } },
     }),
   );
-  events.startProviderEvents();
-  await events.syncProviderEvents();
-  return { popup: popup.walletStore, worker: worker.walletStore, flush: events.syncProviderEvents };
+  const flush = await startEvents();
+  await flush();
+  const popup = await openPage();
+  return { popup: popup.walletStore, worker: worker.walletStore, flush };
 }
 
 /** What the connected origin's first tab heard since the last call. */
@@ -60,6 +65,12 @@ function heard() {
   const messages = sent.splice(0);
   expect(new Set(messages.map((m) => m.tabId))).toEqual(new Set(messages.length ? [1, 2] : []));
   return messages.filter((m) => m.tabId === 1).map((m) => [m.event, m.data]);
+}
+
+/** Like `heard`, for events the worker has to send without being asked to look. */
+async function arrives() {
+  await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0));
+  return heard();
 }
 
 beforeEach(() => {
@@ -100,8 +111,10 @@ describe("dapp events", () => {
       ["accountChanged", expect.objectContaining({ address: expect.stringMatching(/^bc1p/) })],
     ]);
 
-    expect(await change(() => popup.lock())).toEqual([["lock", undefined]]);
-    expect(await change(() => popup.unlock(PASSWORD))).toEqual([["unlock", undefined]]);
+    await popup.lock();
+    expect(await arrives()).toEqual([["lock", undefined]]);
+    await popup.unlock(PASSWORD);
+    expect(await arrives()).toEqual([["unlock", undefined]]);
     expect(await change(() => popup.disconnectSite(SITE))).toEqual([["disconnect", undefined]]);
     // Nothing more for a site that is gone, whatever happens next.
     expect(await change(() => popup.setActiveAccount("b"))).toEqual([]);
@@ -127,10 +140,32 @@ describe("dapp events", () => {
     ]);
   });
 
+  it("report the lock that a restarted service worker comes up with", async () => {
+    const { popup } = await boot();
+
+    await startWorker();
+    await startEvents();
+    expect(await arrives()).toEqual([["lock", undefined]]);
+
+    await popup.unlock(PASSWORD);
+    expect(await arrives()).toEqual([["unlock", undefined]]);
+  });
+
+  it("say nothing when the password changes, and still report the next lock", async () => {
+    const { popup, flush } = await boot();
+
+    await popup.changePassword(PASSWORD, "battery staple");
+    await flush();
+    expect(sent).toEqual([]);
+
+    await popup.lock();
+    expect(await arrives()).toEqual([["lock", undefined]]);
+  });
+
   it("do not report a lock while a new password's key is still on its way", async () => {
     const { worker, flush } = await boot();
     // The state reads as locked, but this context still holds a key.
-    vi.spyOn(worker, "getState").mockResolvedValueOnce(walletState({ locked: true, accounts: [] }));
+    vi.spyOn(worker, "getState").mockResolvedValueOnce(walletState({ locked: true, accounts: [] }) as AppState);
     await flush();
     expect(sent).toEqual([]);
   });

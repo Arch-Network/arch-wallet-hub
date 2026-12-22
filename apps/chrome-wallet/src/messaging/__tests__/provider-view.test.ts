@@ -7,7 +7,13 @@ const SITE = "https://dapp.example";
 const connected = (accountId: string) => ({ [SITE]: { origin: SITE, connectedAt: 1, accountId } });
 const accounts = [walletAccount("a"), walletAccount("b")];
 const state = (overrides: Partial<AppState> = {}) =>
-  walletState({ accounts, activeAccountId: "a", network: "testnet4", connectedSites: connected("a"), ...overrides });
+  walletState({
+    accounts,
+    activeAccountId: "a",
+    network: "testnet4",
+    connectedSites: connected("a"),
+    ...overrides,
+  }) as AppState;
 
 const unlocked = providerView(state(), null);
 const next = (view: ProviderView, overrides: Partial<AppState>) => {

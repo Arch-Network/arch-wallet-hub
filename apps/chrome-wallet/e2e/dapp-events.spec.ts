@@ -6,7 +6,16 @@ import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { existsSync } from "node:fs";
 
 import { FakeHub, HUB_URL } from "./fake-hub";
-import { EXTENSION_DIR, PASSWORD, extensionId, launchExtension, openDapp, writeKeystore } from "./harness";
+import {
+  EXTENSION_DIR,
+  PASSWORD,
+  callVault,
+  extensionId,
+  launchExtension,
+  openDapp,
+  stopServiceWorker,
+  writeKeystore,
+} from "./harness";
 
 const TESTNET_ADDRESS = "tb1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqlqt9zj";
 
@@ -75,6 +84,31 @@ async function openStranger(context: BrowserContext): Promise<Page> {
   return page;
 }
 
+/** What `page` has heard since it was last asked. */
+function expectations(page: Page) {
+  const heard = () => page.evaluate(() => (window as any).heard.splice(0));
+  return async (expected: unknown[]) => {
+    const seen: unknown[] = [];
+    await expect.poll(async () => (seen.push(...(await heard())), seen), { timeout: 10_000 }).toEqual(expected);
+  };
+}
+
+const everythingHeard = (page: Page) => page.evaluate(() => [(window as any).heard, (window as any).raw]);
+
+async function openWallet(context: BrowserContext, state: object): Promise<Page> {
+  await new FakeHub({}).install(context);
+  const wallet = await context.newPage();
+  await wallet.goto(`chrome-extension://${await extensionId(context)}/popup.html#/dashboard`);
+  await writeKeystore(wallet, state, true);
+  await wallet.reload();
+  return wallet;
+}
+
+async function unlock(wallet: Page): Promise<void> {
+  await wallet.locator('input[type="password"]').fill(PASSWORD);
+  await wallet.getByRole("button", { name: "Unlock", exact: true }).click();
+}
+
 test.describe("Dapp events", () => {
   test.skip(
     !existsSync(EXTENSION_DIR) && !process.env.CI,
@@ -84,28 +118,17 @@ test.describe("Dapp events", () => {
   test("a connected page follows the wallet, and a stranger hears nothing", async () => {
     const context = await launchExtension();
     try {
-      await new FakeHub({}).install(context);
-      const wallet = await context.newPage();
-      await wallet.goto(`chrome-extension://${await extensionId(context)}/popup.html#/dashboard`);
-      await writeKeystore(wallet, WALLET, true);
-      await wallet.reload();
-
+      const wallet = await openWallet(context, WALLET);
       const dapp = await openDapp(context);
       const stranger = await openStranger(context);
       await listen(dapp);
       await listen(stranger);
-      const heard = () => dapp.evaluate(() => (window as any).heard.splice(0));
-      const expectHeard = async (expected: unknown[]) => {
-        const seen: unknown[] = [];
-        await expect
-          .poll(async () => (seen.push(...(await heard())), seen), { timeout: 10_000 })
-          .toEqual(expected);
-      };
+      const expectHeard = expectations(dapp);
 
       const opened = context.waitForEvent("page");
       const connecting = dapp.evaluate(() => (window as any).arch.connect());
       const approve = await opened;
-      await approve.getByRole("button", { name: /^(Connect|Approve)$/ }).click();
+      await approve.getByRole("button", { name: "Approve" }).click();
       expect(await connecting).toMatchObject({ address: TESTNET_ADDRESS, network: "testnet4" });
       await expectHeard([["accountChanged", TESTNET_ADDRESS]]);
 
@@ -129,11 +152,35 @@ test.describe("Dapp events", () => {
 
       await wallet.getByRole("button", { name: "Lock wallet" }).click();
       await expectHeard([["lock", null]]);
-      await wallet.locator('input[type="password"]').fill(PASSWORD);
-      await wallet.getByRole("button", { name: "Unlock", exact: true }).click();
+      await unlock(wallet);
       await expectHeard([["unlock", null]]);
 
-      expect(await stranger.evaluate(() => [(window as any).heard, (window as any).raw])).toEqual([[], []]);
+      expect(await everythingHeard(stranger)).toEqual([[], []]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("a restarted service worker tells a connected page it is locked, and no other page", async () => {
+    const context = await launchExtension();
+    try {
+      const site = { origin: "https://e2e-dapp.test", connectedAt: 0, accountId: "first" };
+      const wallet = await openWallet(context, { ...WALLET, connectedSites: { [site.origin]: site } });
+      const dapp = await openDapp(context);
+      const stranger = await openStranger(context);
+      await listen(dapp);
+      await listen(stranger);
+      const expectHeard = expectations(dapp);
+
+      // The key goes with the worker, and nothing runs until the next one starts.
+      await stopServiceWorker(context, wallet);
+      expect(await callVault(wallet, "isUnlocked")).toEqual({ ok: true, value: false });
+      await expectHeard([["lock", null]]);
+
+      await unlock(wallet);
+      await expectHeard([["unlock", null]]);
+
+      expect(await everythingHeard(stranger)).toEqual([[], []]);
     } finally {
       await context.close();
     }

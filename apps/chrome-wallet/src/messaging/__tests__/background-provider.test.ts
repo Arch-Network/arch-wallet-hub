@@ -1,6 +1,7 @@
 /**
  * The real service worker answering a dapp: `connect()` carries the
- * network, and timeouts keep their code on the way to the page.
+ * network, lock and unlock reach connected sites only, and timeouts keep
+ * their code on the way to the page.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { stubExtensionStorage, stubWebLocks, walletState } from "../../state/__tests__/extension-realms";
@@ -15,6 +16,7 @@ vi.mock("../../utils/indexer", async (importOriginal) => ({
 
 const ORIGIN = "https://dapp.example";
 const TAB = { id: 7, url: `${ORIGIN}/`, title: "Dapp" };
+const STRANGER_TAB = { id: 8, url: "https://unconnected.example/", title: "Stranger" };
 const account: WalletAccount = {
   id: "a",
   label: "a",
@@ -45,9 +47,10 @@ async function bootWorker() {
       getURL: (path: string) => `chrome-extension://ext${path}`,
       onMessage,
       onInstalled: event(),
+      getPlatformInfo: async () => ({}),
     },
     windows: { create: async () => ({ id: 5 }), get: async () => ({}), remove: async () => {}, onRemoved: event() },
-    tabs: { query: async () => [TAB], sendMessage: sendToTab },
+    tabs: { query: async () => [TAB, STRANGER_TAB], sendMessage: sendToTab },
   });
   vi.stubGlobal("self", new EventTarget());
   vi.stubGlobal("defineBackground", (main: () => void) => main());
@@ -80,8 +83,13 @@ async function bootWorker() {
     });
     return answerTo(requestId);
   };
-  const runGc = () => onAlarm.listeners[0]({ name: "arch-wallet-pending-gc" });
-  return { send, fromDapp, connect, answerTo, runGc, pendingRequestsStore };
+  const runAlarm = (name: string) => onAlarm.listeners[0]({ name });
+  const runGc = () => runAlarm("arch-wallet-pending-gc");
+  const vault = (method: string, ...args: unknown[]) => fromApprove({ type: "WALLET_VAULT", method, args });
+  /** `[tabId, event]` for each event pushed to a tab since the last call. */
+  const events = () =>
+    sendToTab.mock.calls.splice(0).flatMap(([tabId, m]) => (m.event ? [[tabId, m.event]] : []));
+  return { send, fromDapp, connect, answerTo, runAlarm, runGc, vault, events, pendingRequestsStore };
 }
 
 // One worker for the file, as the browser runs one.
@@ -115,6 +123,31 @@ describe("connect()", () => {
       success: true,
       data: { address: account.btcAddress, publicKey: account.publicKeyHex, archAddress: "arch-a", kind: "turnkey" },
     });
+  });
+});
+
+describe("lock and unlock", () => {
+  const heard = async (event: string) => {
+    const seen: unknown[] = [];
+    await vi.waitFor(() => expect((seen.push(...worker.events()), seen)).toContainEqual([TAB.id, event]));
+    return seen;
+  };
+
+  it("reach the connected tab, from a wallet page or the auto-lock alarm, and no other tab", async () => {
+    await worker.connect();
+    worker.events();
+
+    expect(await worker.vault("lock")).toMatchObject({ ok: true });
+    expect(await heard("lock")).toEqual([[TAB.id, "lock"]]);
+
+    expect(await worker.vault("unlock", "correct horse")).toMatchObject({ ok: true });
+    expect(await heard("unlock")).toEqual([[TAB.id, "unlock"]]);
+
+    await worker.runAlarm("arch-wallet-auto-lock");
+    expect(await heard("lock")).toEqual([[TAB.id, "lock"]]);
+
+    await worker.vault("unlock", "correct horse");
+    await heard("unlock");
   });
 });
 

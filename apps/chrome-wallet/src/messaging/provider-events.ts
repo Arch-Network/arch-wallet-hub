@@ -1,10 +1,9 @@
 /**
- * The service worker's end of the dapp events. Wallet UI pages write
- * state straight to storage, so changes are picked up there, not from
- * messages.
+ * The service worker's end of the dapp events. It hears about changes where
+ * they all pass: the keystore's writes, and its lock and unlock.
  */
 
-import { keystore, SESSION_KEY_KEY } from "../crypto/keystore";
+import { keystore } from "../crypto/keystore";
 import { walletStore } from "../state/wallet-store";
 import { diffProviderViews, providerView, type ProviderEvent, type ProviderView } from "./provider-view";
 
@@ -33,8 +32,8 @@ async function deliver(events: ProviderEvent[]): Promise<void> {
 
 async function publish(): Promise<void> {
   const state = await walletStore.getState();
-  // A password change stores the new blob before its key, and reads as
-  // locked in between. The key's own change brings us back here.
+  // A password change stores the new blob before it swaps the key, so a
+  // read in between comes back locked. Nothing a site can see has changed.
   if (state.locked && state.initialized && (await keystore.isUnlocked())) return;
 
   const stored = await chrome.storage.session.get(VIEW_KEY);
@@ -54,12 +53,16 @@ export function syncProviderEvents(): Promise<void> {
   return queue;
 }
 
-/** Call synchronously at worker start, so a change can wake the worker. */
+/**
+ * Call synchronously at worker start, so a change can wake the worker.
+ *
+ * A stopped worker takes the key with it and nothing runs to say so. The
+ * sync made here on the next start is what reports that lock.
+ */
 export function startProviderEvents(): void {
   chrome.storage.onChanged.addListener((changes, area) => {
-    const stateWritten = area === "local" && "arch_wallet_keystore" in changes;
-    const lockChanged = area === "session" && SESSION_KEY_KEY in changes;
-    if (stateWritten || lockChanged) void syncProviderEvents();
+    if (area === "local" && "arch_wallet_keystore" in changes) void syncProviderEvents();
   });
+  keystore.onLockChange(() => void syncProviderEvents());
   void syncProviderEvents();
 }
