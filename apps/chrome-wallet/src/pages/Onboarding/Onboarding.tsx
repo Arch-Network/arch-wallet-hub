@@ -20,6 +20,7 @@ import {
   openWalletPopup,
 } from "../../utils/runtime-context";
 import {
+  isLocalAccount,
   isWatchAccount,
   type AppState,
   type ExternalWalletProvider,
@@ -35,6 +36,8 @@ import { isSpentRecoveryChallenge } from "../../state/recovery-session";
 import { createArchPasskey } from "../../session/passkey-hosted";
 import { passkeyUserName } from "../../session/passkey-webauthn";
 import RecoveryDisclosure from "../../components/RecoveryDisclosure";
+import RecoveryPhraseGrid from "../../components/RecoveryPhraseGrid";
+import { keepWalletWindowOpen } from "../../utils/wallet-autoclose";
 import ArchLogoAnimated from "../../components/ArchLogoAnimated";
 import { externalWalletAdapters, getExternalWalletAdapter } from "../../wallets/external-wallets";
 import { BridgeError } from "../../wallets/bridge/errors";
@@ -49,11 +52,12 @@ import {
   type WalletAuthConnection,
 } from "../../wallets/wallet-auth";
 import {
-  deriveLocalTaprootAccount,
+  deriveLocalTaprootAccounts,
   generateMnemonic12,
   normalizeMnemonicPhrase,
   validateMnemonicPhrase,
 } from "../../crypto/local-seed";
+import { legacyLocalKeyFrom } from "../../state/local-account-keys";
 
 interface OnboardingProps {
   onComplete: () => void;
@@ -215,10 +219,10 @@ async function sessionTokenForExistingUser(state: AppState): Promise<string> {
     if (token) return token;
   }
   const active = state.accounts.find((a) => a.id === state.activeAccountId);
+  // Seed wallets sign in as their own Hub user, not this install's.
+  const canSignIn = (a: WalletAccount) => !isWatchAccount(a) && !isLocalAccount(a);
   const signer =
-    (active && !isWatchAccount(active)
-      ? active
-      : state.accounts.find((a) => !isWatchAccount(a))) ?? null;
+    (active && canSignIn(active) ? active : state.accounts.find(canSignIn)) ?? null;
   if (!signer) throw new Error("No signing wallet available to sign in to the server with.");
   try {
     await ensureSigningSessionForAccount(signer);
@@ -271,6 +275,11 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   const [seedBackedUpChecked, setSeedBackedUpChecked] = useState(false);
   const [importMnemonicInput, setImportMnemonicInput] = useState("");
   const [seedCopied, setSeedCopied] = useState(false);
+
+  // The new phrase exists only on this screen until setup finishes, and
+  // the user has to leave the window to write it down or fetch one.
+  const onSeedPath = wizardMethod === "seed";
+  useEffect(() => (onSeedPath ? keepWalletWindowOpen() : undefined), [onSeedPath]);
   // Step 0 asks intent first; "Create" then asks passkey vs email.
   const [createChoice, setCreateChoice] = useState(false);
   // Set when the chosen wallet isn't installed; rendered beside the error.
@@ -1130,16 +1139,20 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     try {
       const existingState = await walletStore.getState().catch(() => null);
       const network = existingState?.network ?? "testnet4";
-      const derived = deriveLocalTaprootAccount(mnemonic, network);
+      const localKeys = deriveLocalTaprootAccounts(mnemonic);
       if (!isCurrentAttempt(attempt)) return;
 
       const id = `local-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`;
       const account: WalletAccount = {
         id,
         label: walletName.trim() || "Seed Wallet",
-        btcAddress: derived.btcAddress,
-        publicKeyHex: derived.publicKeyHex,
-        archAddress: derived.archAddress,
+        ...localKeys[network],
+        localKeys,
+        // An imported phrase may have been used with a build up to 0.10.3,
+        // which created wallets on testnet4 and showed that key on mainnet.
+        ...(seedMode === "import"
+          ? { legacyLocalKey: legacyLocalKeyFrom(localKeys, "testnet4") }
+          : {}),
         kind: "local",
         turnkeyResourceId: "",
         organizationId: "",
@@ -1153,7 +1166,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           localMnemonic: mnemonic,
         });
       }
-      onComplete();
+      finishOnboarding();
     } catch (e: any) {
       if (!isCurrentAttempt(attempt)) return;
       setError(e?.message || "Failed to set up local wallet");
@@ -1169,7 +1182,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     beginAttempt,
     isCurrentAttempt,
     walletName,
-    onComplete,
+    finishOnboarding,
   ]);
 
   const submitWizard = useCallback(() => {
@@ -1571,30 +1584,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
                 </div>
                 {seedMode === "create" ? (
                   <div className="onboarding-field">
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "repeat(3, 1fr)",
-                        gap: "6px",
-                        marginBottom: "10px",
-                      }}
-                    >
-                      {generatedMnemonic.split(" ").map((word, idx) => (
-                        <div
-                          key={idx}
-                          style={{
-                            padding: "6px 8px",
-                            borderRadius: "6px",
-                            background: "rgba(255, 255, 255, 0.06)",
-                            fontSize: "12px",
-                            fontFamily: "monospace",
-                          }}
-                        >
-                          <span style={{ opacity: 0.5, marginRight: "4px" }}>{idx + 1}.</span>
-                          {word}
-                        </div>
-                      ))}
-                    </div>
+                    <RecoveryPhraseGrid phrase={generatedMnemonic} />
                     <div style={{ display: "flex", gap: "8px", marginBottom: "10px" }}>
                       <button
                         type="button"

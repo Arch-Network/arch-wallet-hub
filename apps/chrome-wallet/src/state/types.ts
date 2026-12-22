@@ -19,8 +19,11 @@ export type RecipientAsset = "btc" | "arch" | "apl";
  *
  * v4 -> v5: accounts gain `kind`. Existing accounts are Turnkey-backed;
  * newly linked Xverse/UniSat accounts use `kind="external"`.
+ *
+ * v5 -> v6: seed accounts gain `localKeys` (one key per network) and
+ * `legacyLocalKey`. See local-account-keys.ts.
  */
-export const CURRENT_SCHEMA_VERSION = 5;
+export const CURRENT_SCHEMA_VERSION = 6;
 
 /**
  * How a wallet authenticates to Turnkey. Both methods produce the
@@ -118,6 +121,18 @@ export interface Contact {
   updatedAt: number;
 }
 
+/** The Taproot key a seed-phrase account uses on one network. */
+export interface LocalAccountKey {
+  btcAddress: string;
+  publicKeyHex: string;
+  archAddress: string;
+}
+
+/** A key older builds showed on `network` although it belongs to the other network's path. */
+export interface LegacyLocalKey extends LocalAccountKey {
+  network: NetworkId;
+}
+
 export interface WalletAccount {
   id: string;
   label: string;
@@ -140,6 +155,12 @@ export interface WalletAccount {
    * existed have none; see `resolveAccountAddresses`.
    */
   addresses?: AccountAddress[];
+  /** Seed accounts only: the standard BIP-86 key for each network. */
+  localKeys?: Record<NetworkId, LocalAccountKey>;
+  /** Seed accounts only: where builds up to 0.10.3 told the user to receive on the other network. */
+  legacyLocalKey?: LegacyLocalKey;
+  /** Seed accounts only: use `legacyLocalKey` on its network, to move funds out of it. */
+  viewLegacyLocalKey?: boolean;
   /**
    * Previous (wrong) Arch address preserved when the canonical-identity
    * migration rewrote `archAddress`. External wallets linked before the

@@ -6,7 +6,7 @@ import { useWallet } from "../../hooks/useWallet";
 import type { NetworkStatus } from "../../hooks/useApiStatus";
 import {
   getClient,
-  getExternalUserId,
+  hubUserIdForAccount,
   deriveArchAccountAddress,
   formatWalletHubError,
   isWalletHubAuthError,
@@ -62,7 +62,7 @@ import {
   loadSendForm,
   saveSendForm,
 } from "../../state/send-form-session";
-import { isExternalAccount, isWatchAccount, type NetworkId, type WalletAccount } from "../../state/types";
+import { isExternalAccount, isLocalAccount, isWatchAccount, type NetworkId, type WalletAccount } from "../../state/types";
 import { getExternalWalletAdapter } from "../../wallets/external-wallets";
 import { extractSchnorrHexFromWalletSignature } from "../../utils/bip322-witness";
 import { isUserRejection } from "../../wallets/bridge/errors";
@@ -73,6 +73,7 @@ import ArchIcon from "../../components/ArchIcon";
 import { SignerBadge } from "../../components/AccountSwitcher";
 import { TokenIcon } from "../../components/TokenIcon";
 import { buildSessionSigner } from "../../utils/hub-session";
+import { hubSignerForAccount } from "../../utils/hub-signer";
 import { reconcileHubResourceId } from "../../utils/hub-resource";
 import { hubIntentFee, verifyHubSigningRequest } from "../../utils/hub-signing-request-verify";
 import { feeChargedTo } from "../../utils/arch-fee";
@@ -638,7 +639,7 @@ export default function Send({ networkStatus }: SendProps) {
 
   const signWithPasskey = useCallback(
     async (signingRequestId: string, payloadHex: string): Promise<HubSubmitOutcome> => {
-      if (!activeAccount?.organizationId)
+      if (!activeAccount || (!isLocalAccount(activeAccount) && !activeAccount.organizationId))
         throw new Error("Missing organization ID for passkey wallet");
       // Route through the session-stamped signer so the prompt the
       // user already accepted at unlock covers this signature too.
@@ -651,7 +652,7 @@ export default function Send({ networkStatus }: SendProps) {
         payloadHex,
       });
       const client = await getClient();
-      const externalUserId = await getExternalUserId();
+      const externalUserId = await hubUserIdForAccount(activeAccount);
       return await submitSigningRequestSafely(client, signingRequestId, {
         externalUserId,
         signature64Hex,
@@ -677,7 +678,7 @@ export default function Send({ networkStatus }: SendProps) {
       const signature64Hex = extractSchnorrHexFromWalletSignature(signature);
       setSignStatus("Submitting to Wallet Hub…");
       const client = await getClient();
-      const externalUserId = await getExternalUserId();
+      const externalUserId = await hubUserIdForAccount(activeAccount);
       return await submitSigningRequestSafely(client, signingRequestId, {
         externalUserId,
         signature64Hex,
@@ -865,7 +866,7 @@ export default function Send({ networkStatus }: SendProps) {
         });
         signedPsbtBase64 = signed.signedPsbtBase64;
       } else {
-        if (!activeAccount.organizationId)
+        if (!isLocalAccount(activeAccount) && !activeAccount.organizationId)
           throw new Error("Missing organization ID for this wallet");
         setSignStatus("Signing transaction…");
         // Locally-built PSBT, session-stamped signer. The signer
@@ -955,7 +956,7 @@ export default function Send({ networkStatus }: SendProps) {
       // fail with a missing-session 401. Prepare the signing session
       // and await the Hub token immediately before the enforced calls.
       await ensureSigningSessionForAccount(activeAccount);
-      const externalUserId = await getExternalUserId();
+      const externalUserId = await hubUserIdForAccount(activeAccount);
       await reconcileHubResourceId(activeAccount);
       // getClient() caches per Hub config, so after a config reset the
       // retry below must connect again rather than reuse this client.
@@ -988,13 +989,7 @@ export default function Send({ networkStatus }: SendProps) {
 
         const sr = await client.createSigningRequest({
           externalUserId,
-          signer: isExternalAccount(activeAccount)
-            ? {
-                kind: "external",
-                taprootAddress: activeAccount.btcAddress,
-                publicKeyHex: activeAccount.publicKeyHex || undefined,
-              }
-            : { kind: "turnkey", resourceId: activeAccount.turnkeyResourceId },
+          signer: hubSignerForAccount(activeAccount),
           action,
         });
         const verified = verifyHubSigningRequest({
@@ -1027,11 +1022,12 @@ export default function Send({ networkStatus }: SendProps) {
         } else if (
           isWalletHubUnknownResourceError(err) &&
           !isExternalAccount(activeAccount) &&
+          !isLocalAccount(activeAccount) &&
           activeAccount.authMethod !== "email"
         ) {
           const client = await getClient();
           const registered = await client.registerExistingPasskeyWallet({
-            externalUserId: await getExternalUserId(),
+            externalUserId: await hubUserIdForAccount(activeAccount),
             organizationId: activeAccount.organizationId,
             defaultAddress: activeAccount.btcAddress,
             defaultPublicKeyHex: activeAccount.publicKeyHex,

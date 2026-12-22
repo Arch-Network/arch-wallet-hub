@@ -5,13 +5,16 @@ import { walletStore } from "../../state/wallet-store";
 import { invalidateClientCache } from "../../utils/sdk";
 import { truncateAddress } from "../../utils/format";
 import { identityAddress, resolveAccountAddresses } from "../../state/account-addresses";
+import { isViewingLegacyKey, legacyLocalKeyOn } from "../../state/local-account-keys";
+import { NETWORK_NAME } from "../../components/LegacyAddressNotice";
+import ShowRecoveryPhrase from "../../components/ShowRecoveryPhrase";
 import { signerInfo } from "../../wallets/capabilities";
 import CopyButton from "../../components/CopyButton";
 import RecoverViaEmailCta from "../../components/RecoverViaEmailCta";
 import TestRecoveryEmailButton from "../../components/TestRecoveryEmailButton";
 import { ConnectedSiteRow } from "../../components/ConnectedSiteRow";
 import type { AccountAddress, ConnectedSite, NetworkId, WalletAccount } from "../../state/types";
-import { DEFAULT_HUB_BASE_URL, isAllowedHubBaseUrl, isExternalAccount, isTurnkeyAccount, isWatchAccount } from "../../state/types";
+import { DEFAULT_HUB_BASE_URL, isAllowedHubBaseUrl, isExternalAccount, isLocalAccount, isTurnkeyAccount, isWatchAccount } from "../../state/types";
 import { APP_VERSION } from "../../utils/version";
 import { isAnsEnabledForNetwork, openAnsManager } from "../../utils/name-service";
 import DiagnosticsLogView from "../../components/DiagnosticsLogView";
@@ -113,6 +116,9 @@ export default function Settings() {
     () => activeAccount ? resolveAccountAddresses(activeAccount, state.network).records : [],
     [activeAccount, state.network]
   );
+
+  const legacyKey = activeAccount && legacyLocalKeyOn(activeAccount, state.network);
+  const viewingLegacyKey = !!activeAccount && isViewingLegacyKey(activeAccount, state.network);
 
   useEffect(() => {
     setConnectedSites(state.connectedSites);
@@ -343,7 +349,9 @@ export default function Settings() {
           <button className="btn btn-secondary btn-full" onClick={lock} style={{ marginBottom: 8 }}>
             Lock wallet
           </button>
-          {/* Same OTP flow services both wallet types now -- passkey
+          {/* Turnkey wallets only: a seed wallet has nothing on the Hub
+              to recover, and its email actions would lead nowhere.
+              Same OTP flow services both wallet types now -- passkey
               wallets get a fresh authenticator, email wallets get a
               fresh IndexedDB session. The button is hidden only when
               there's no active account (e.g. mid-migration).
@@ -351,7 +359,7 @@ export default function Settings() {
               We pin to the active account so the Hub returns only
               this wallet's candidates, skipping the wallet-picker
               step when there's a single match. */}
-          {activeAccount && !isExternalAccount(activeAccount) && (
+          {isTurnkeyAccount(activeAccount) && (
             <>
               <RecoverViaEmailCta
                 pinToActiveAccount
@@ -609,6 +617,26 @@ export default function Settings() {
                 <CopyButton text={activeAccount.publicKeyHex} />
               </div>
             </div>
+            {legacyKey && (
+              <div style={{ marginTop: 8 }}>
+                <div className="input-label">Previous {NETWORK_NAME[state.network]} Address</div>
+                <div className="address-chip address-chip-wrap">
+                  <span className="mono address-chip-value" style={{ fontSize: 11 }}>
+                    {legacyKey.btcAddress}
+                  </span>
+                </div>
+                <p style={{ fontSize: 11, color: "var(--text-muted)", margin: "6px 0" }}>
+                  Shown by earlier versions. Don't receive here again. View it to move out anything it still holds.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-full"
+                  onClick={() => void walletStore.setViewLegacyLocalKey(activeAccount.id, !viewingLegacyKey)}
+                >
+                  {viewingLegacyKey ? "Back to current address" : "View previous address"}
+                </button>
+              </div>
+            )}
             {isTurnkeyAccount(activeAccount) && (
               <button
                 type="button"
@@ -619,6 +647,7 @@ export default function Settings() {
                 Export seed or private key
               </button>
             )}
+            {isLocalAccount(activeAccount) && <ShowRecoveryPhrase key={activeAccount.id} accountId={activeAccount.id} />}
           </div>
         </div>
       )}
@@ -881,8 +910,15 @@ export default function Settings() {
             <div className="card" style={{ borderColor: "var(--danger)" }}>
               <p style={{ fontSize: 12, marginBottom: 8, color: "var(--color-negative-text)" }}>
                 This erases the encrypted keystore and all local data from this extension.
-                Make sure your recovery email/passkey access is working before resetting.
+                {state.accounts.some(isTurnkeyAccount) &&
+                  " Make sure your recovery email/passkey access is working before resetting."}
               </p>
+              {state.accounts.some(isLocalAccount) && (
+                <p style={{ fontSize: 12, marginBottom: 8, color: "var(--color-negative-text)", fontWeight: 600 }}>
+                  Your recovery phrase is stored only here and will be deleted too. If you haven't backed it up, you
+                  will permanently lose that wallet and its funds.
+                </p>
+              )}
               <div style={{ display: "flex", gap: 8 }}>
                 <button className="btn btn-sm btn-secondary" style={{ flex: 1 }} onClick={() => setShowReset(false)}>
                   Cancel

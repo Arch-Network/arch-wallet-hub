@@ -95,6 +95,13 @@ export function getWalletWitnessSignatureItem(raw: string): Uint8Array | null {
   return witnessItems[0] ?? null;
 }
 
+/** A Schnorr signature as the base64 BIP-322 "simple" witness (one 64-byte item) wallets return. */
+export function schnorrHexToBip322Witness(signature64Hex: string): string {
+  const signature = decodeHex(signature64Hex);
+  if (signature.length !== 64) throw new Error("Expected a 64-byte Schnorr signature.");
+  return btoa(String.fromCharCode(1, 64, ...signature));
+}
+
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }

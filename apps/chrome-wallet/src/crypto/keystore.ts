@@ -187,6 +187,26 @@ async function removeLegacyState(): Promise<void> {
   await chrome.storage.local.remove(LEGACY_STATE_KEY);
 }
 
+async function decryptWithPassword(password: string): Promise<{ key: CryptoKey; state: unknown }> {
+  const blob = await readKeystoreBlob();
+  if (!blob) throw new Error("No keystore initialized");
+  const key = await deriveKey(password, base64ToBytes(blob.salt), blob.iterations);
+  let plaintextJson: string;
+  try {
+    const plaintextBytes = new Uint8Array(
+      await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: asBuffer(base64ToBytes(blob.iv)) },
+        key,
+        asBuffer(base64ToBytes(blob.ciphertext)),
+      ),
+    );
+    plaintextJson = new TextDecoder().decode(plaintextBytes);
+  } catch {
+    throw new WrongPasswordError();
+  }
+  return { key, state: JSON.parse(plaintextJson) };
+}
+
 export const keystore = {
   /**
    * Returns whether the wallet has a sealed keystore yet. Used by the
@@ -250,26 +270,18 @@ export const keystore = {
    * The derived key is cached for subsequent reads.
    */
   async unlock(password: string): Promise<unknown> {
-    const blob = await readKeystoreBlob();
-    if (!blob) throw new Error("No keystore initialized");
-    const salt = base64ToBytes(blob.salt);
-    const iv = base64ToBytes(blob.iv);
-    const key = await deriveKey(password, salt, blob.iterations);
-    let plaintextJson: string;
-    try {
-      const plaintextBytes = new Uint8Array(
-        await crypto.subtle.decrypt(
-          { name: "AES-GCM", iv: asBuffer(iv) },
-          key,
-          asBuffer(base64ToBytes(blob.ciphertext)),
-        ),
-      );
-      plaintextJson = new TextDecoder().decode(plaintextBytes);
-    } catch {
-      throw new WrongPasswordError();
-    }
+    const { key, state } = await decryptWithPassword(password);
     await saveSessionKey(key);
-    return JSON.parse(plaintextJson);
+    return state;
+  },
+
+  /**
+   * The plaintext state for someone who just typed the password. Unlike
+   * `read`, an unlocked session isn't enough, and unlike `unlock`, the
+   * session isn't touched. Throws WrongPasswordError on bad input.
+   */
+  async readWithPassword(password: string): Promise<unknown> {
+    return (await decryptWithPassword(password)).state;
   },
 
   /**

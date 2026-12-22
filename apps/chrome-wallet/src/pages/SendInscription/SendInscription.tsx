@@ -37,7 +37,7 @@ import {
   type BuildInscriptionPsbtResult,
 } from "../../utils/inscription-psbt";
 import { finalizeSignedPsbt } from "../../utils/btc-psbt";
-import { isExternalAccount } from "../../state/types";
+import { isExternalAccount, isLocalAccount } from "../../state/types";
 import { identityAddress } from "../../state/account-addresses";
 import {
   btcAddressReady,
@@ -274,7 +274,7 @@ export default function SendInscription() {
         });
         signedPsbtBase64 = signed.signedPsbtBase64;
       } else {
-        if (!activeAccount.organizationId) {
+        if (!isLocalAccount(activeAccount) && !activeAccount.organizationId) {
           throw new Error("Missing organization ID for this wallet");
         }
         const { signedPsbtHex } = await signerForAccount(activeAccount).signPsbt({

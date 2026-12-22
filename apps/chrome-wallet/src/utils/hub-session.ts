@@ -22,14 +22,18 @@
  * (the result is cached until it expires or the wallet locks).
  */
 
-import type { SessionSigner } from "@arch-network/wallet-hub-sdk";
+import { WalletHubError, type SessionSigner, type WalletHubClient } from "@arch-network/wallet-hub-sdk";
 import type { NetworkId, WalletAccount } from "../state/types";
-import { isExternalAccount, isWatchAccount } from "../state/types";
-import { getClient, getExternalUserId } from "./sdk";
+import { isExternalAccount, isLocalAccount, isWatchAccount } from "../state/types";
+import { schnorrHexToBip322Witness } from "./bip322-witness";
+import { getClient, hubUserIdForAccount } from "./sdk";
 import { signerForAccount } from "../signers/Signer";
 import { getExternalWalletAdapter } from "../wallets/external-wallets";
 import { readHubToken, writeHubToken } from "./hub-session-store";
 import { log } from "./log";
+
+/** Names seed wallets in the Hub's linked-wallet records. */
+const SEED_WALLET_PROVIDER = "arch-seed";
 
 /**
  * Build the {@link SessionSigner} the SDK uses to mint (and refresh) a
@@ -42,6 +46,8 @@ import { log } from "./log";
  *     signing session (open it first via ensureSigningSessionForAccount).
  *   - External / linked wallets (Xverse, UniSat) BIP-322-sign the
  *     challenge message via their injected provider.
+ *   - Seed wallets BIP-322-sign the same message with their own key. The
+ *     Hub treats them as a linked wallet.
  *
  * Returns undefined for accounts that can't mint (watch-only, or a
  * Turnkey account with no resource id yet).
@@ -68,6 +74,16 @@ export function buildSessionSigner(
     };
   }
 
+  if (isLocalAccount(account)) {
+    return {
+      kind: "external",
+      externalUserId,
+      walletProvider: SEED_WALLET_PROVIDER,
+      address: account.btcAddress,
+      signMessage: (message: string) => signHubChallengeWithSeed(account, message),
+    };
+  }
+
   if (!account.turnkeyResourceId) return undefined;
   return {
     kind: "turnkey",
@@ -87,6 +103,41 @@ export function buildSessionSigner(
   };
 }
 
+async function signHubChallengeWithSeed(account: WalletAccount, message: string): Promise<string> {
+  // Nobody sees this signature being made, so only sign text that names
+  // this address: every Hub challenge does, and the hash of an Arch
+  // transaction can't.
+  if (!message.includes(account.btcAddress)) {
+    throw new Error("Wallet Hub sent an unexpected sign-in message.");
+  }
+  const { signature64Hex } = await signerForAccount(account).signArchMessageHash({ messageHashHex: message });
+  return schnorrHexToBip322Witness(signature64Hex);
+}
+
+/**
+ * Register a seed wallet's key with the Hub, the way a linked wallet is
+ * registered when it connects. Needed once per address; repeating it is
+ * harmless.
+ */
+async function linkSeedWallet(client: WalletHubClient, account: WalletAccount, externalUserId: string): Promise<void> {
+  const challenge = await client.createWalletLinkChallenge({
+    externalUserId,
+    walletProvider: SEED_WALLET_PROVIDER,
+    address: account.btcAddress,
+    publicKeyHex: account.publicKeyHex,
+  });
+  await client.verifyWalletLinkChallenge({
+    externalUserId,
+    challengeId: challenge.challengeId,
+    signature: await signHubChallengeWithSeed(account, challenge.message),
+    schemeHint: "bip322",
+  });
+}
+
+function isNotLinkedError(err: unknown): boolean {
+  return err instanceof WalletHubError && err.status === 400 && err.message.includes("No linked wallet");
+}
+
 /**
  * Outcome of {@link ensureHubSession}:
  *   - "ok":      a live token is attached to the client (cached or
@@ -101,7 +152,7 @@ export type HubSessionResult = "ok" | "skipped" | "failed";
 /**
  * Ensure a Hub session token exists (and is attached to the cached SDK
  * client) for `account`, minting one if needed. Works for BOTH Turnkey
- * and external/linked wallets:
+ * and external/linked wallets (seed wallets take the external route):
  *
  *   - Turnkey: reuse the just-opened signing session to schnorr-sign the
  *     challenge (no extra user prompt).
@@ -127,7 +178,7 @@ export async function ensureHubSession(
   try {
     if (isWatchAccount(account)) return "skipped";
 
-    const externalUserId = await getExternalUserId();
+    const externalUserId = await hubUserIdForAccount(account);
     const client = await getClient();
 
     const existing = await readHubToken(externalUserId, account.id);
@@ -153,10 +204,16 @@ export async function ensureHubSession(
         signatureHex,
       }));
     } else {
-      const challenge = await client.createExternalSessionChallenge({
-        externalUserId: signer.externalUserId,
-        walletProvider: signer.walletProvider,
-        address: signer.address,
+      const requestChallenge = () =>
+        client.createExternalSessionChallenge({
+          externalUserId: signer.externalUserId,
+          walletProvider: signer.walletProvider,
+          address: signer.address,
+        });
+      const challenge = await requestChallenge().catch(async (err) => {
+        if (!isLocalAccount(account) || !isNotLinkedError(err)) throw err;
+        await linkSeedWallet(client, account, externalUserId);
+        return requestChallenge();
       });
       const signature = await signer.signMessage(challenge.message);
       ({ sessionToken, expiresAt } = await client.mintExternalSessionToken({

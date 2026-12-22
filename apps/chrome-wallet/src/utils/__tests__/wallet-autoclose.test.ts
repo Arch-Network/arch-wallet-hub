@@ -5,6 +5,8 @@ import {
   autoCloseBlocked,
   closeThisExtensionWindow,
   holdWalletWindow,
+  installWalletWindowAutoClose,
+  keepWalletWindowOpen,
   releaseWalletWindowHold,
   suppressWalletAutoClose,
   walletAutoCloseAction,
@@ -176,5 +178,64 @@ describe("closeThisExtensionWindow", () => {
 
     await expect(closeThisExtensionWindow()).resolves.toBe(true);
     expect(close).toHaveBeenCalled();
+  });
+});
+
+describe("keepWalletWindowOpen", () => {
+  /** Installs auto-close in a fake unfocused window and returns a way to blur it. */
+  function installInUnfocusedWindow() {
+    vi.useFakeTimers();
+    stubSession();
+    const sendMessage = vi.fn(async ({ type }: { type: string }) =>
+      type === CLOSE_THIS_WINDOW_MESSAGE ? { ok: true } : { close: true },
+    );
+    (chrome.runtime as unknown as { sendMessage: unknown }).sendMessage = sendMessage;
+    const listeners: Record<string, () => void> = {};
+    vi.stubGlobal("window", {
+      location: { hash: "" },
+      addEventListener: (type: string, listener: () => void) => (listeners[type] = listener),
+    });
+    vi.stubGlobal("document", { hasFocus: () => false, documentElement: { dataset: {} } });
+    installWalletWindowAutoClose();
+    return {
+      blurAndWait: async () => {
+        listeners.blur!();
+        await vi.advanceTimersByTimeAsync(5_000);
+      },
+      closed: () => sendMessage.mock.calls.some(([message]) => message.type === CLOSE_THIS_WINDOW_MESSAGE),
+    };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("closes on blur when nothing needs the window", async () => {
+    const page = installInUnfocusedWindow();
+    await page.blurAndWait();
+    expect(page.closed()).toBe(true);
+  });
+
+  it("survives blur while a phrase is on screen, then closes as usual", async () => {
+    const page = installInUnfocusedWindow();
+    const release = keepWalletWindowOpen();
+    await page.blurAndWait();
+    expect(page.closed()).toBe(false);
+    release();
+    await page.blurAndWait();
+    expect(page.closed()).toBe(true);
+  });
+
+  it("waits for every holder, and a double release counts once", async () => {
+    const page = installInUnfocusedWindow();
+    const first = keepWalletWindowOpen();
+    const second = keepWalletWindowOpen();
+    first();
+    first();
+    await page.blurAndWait();
+    expect(page.closed()).toBe(false);
+    second();
+    await page.blurAndWait();
+    expect(page.closed()).toBe(true);
   });
 });

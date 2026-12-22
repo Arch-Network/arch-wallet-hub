@@ -5,6 +5,7 @@ import type {
   NetworkId,
   WalletAccount,
 } from "./types";
+import { activeLocalKey } from "./local-account-keys";
 import { detectBtcNetwork, reEncodeTaprootAddress } from "../utils/addressNetwork";
 
 export interface ResolvedAddresses {
@@ -75,16 +76,27 @@ function resolveFromRecords(account: WalletAccount, records: AccountAddress[]): 
   };
 }
 
+function localAddressOn(account: WalletAccount, network: NetworkId): string | null {
+  const key = activeLocalKey(account, network);
+  if (key) return key.btcAddress;
+  return detectBtcNetwork(account.btcAddress) === network ? account.btcAddress : null;
+}
+
 /**
  * Which Bitcoin addresses belong to `account` on `network`.
  *
- * Native (Arch-held) and watch accounts re-encode their Taproot address,
- * because the same key spends it on either network. External accounts
- * only ever use addresses the provider returned for that network.
+ * Turnkey and watch accounts re-encode their Taproot address, because the
+ * same key spends it on either network. Seed accounts have a key per
+ * network and external accounts only ever use addresses the provider
+ * returned for that network, so neither is ever re-encoded.
  */
 export function resolveAccountAddresses(account: WalletAccount, network: NetworkId): ResolvedAddresses {
   if (account.kind !== "external") {
-    const address = reEncodeTaprootAddress(account.btcAddress, network);
+    const address =
+      account.kind === "local"
+        ? localAddressOn(account, network)
+        : reEncodeTaprootAddress(account.btcAddress, network);
+    if (!address) return { identity: null, payment: null, ordinals: null, all: [], records: [] };
     const record: AccountAddress = {
       address,
       publicKeyHex: account.publicKeyHex || undefined,

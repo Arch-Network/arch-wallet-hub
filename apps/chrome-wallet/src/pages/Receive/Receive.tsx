@@ -4,6 +4,7 @@ import { useWallet } from "../../hooks/useWallet";
 import { useWideMode } from "../../hooks/useWideMode";
 import { localArchAddress } from "../../utils/account-arch-address";
 import { resolveAccountAddresses } from "../../state/account-addresses";
+import { withStandardLocalKey } from "../../state/local-account-keys";
 import { signerInfo } from "../../wallets/capabilities";
 import { isAnsEnabledForNetwork, openAnsManager, resolvePrimaryName } from "../../utils/name-service";
 import CopyButton from "../../components/CopyButton";
@@ -12,7 +13,10 @@ import { AddressGapNotice } from "../../components/AddressGapNotice";
 import { receiveDestinations, type ReceiveTab } from "./receive-destinations";
 
 export default function Receive() {
-  const { activeAccount, state } = useWallet();
+  const { activeAccount: selectedAccount, state } = useWallet();
+  // Never offer a seed wallet's previous address for new deposits, even
+  // while the user is viewing it to move funds out.
+  const activeAccount = selectedAccount && withStandardLocalKey(selectedAccount, state.network);
   const wide = useWideMode(720);
   const [tab, setTab] = useState<ReceiveTab>("btc");
   const [resolvedName, setResolvedName] = useState<{ key: string; name: string | null } | null>(null);
@@ -33,7 +37,7 @@ export default function Receive() {
             signerInfo(activeAccount).label,
           )
         : [],
-    [activeAccount, state.network, archAddress]
+    [selectedAccount, state.network, archAddress]
   );
 
   // Keyed by address + network so a name resolved for the previous

@@ -17,7 +17,7 @@ import { useWallet } from "../../hooks/useWallet";
 import { walletStore } from "../../state/wallet-store";
 import { identityAddress, resolveAccountAddresses } from "../../state/account-addresses";
 import { hasConfirmedMainnet, markMainnetConfirmed } from "../../utils/mainnet-confirm";
-import { getClient, getExternalUserId, formatWalletHubError } from "../../utils/sdk";
+import { getClient, hubUserIdForAccount, formatWalletHubError } from "../../utils/sdk";
 import { truncateAddress, formatArch } from "../../utils/format";
 import {
   fetchArchAccountBalance,
@@ -66,6 +66,7 @@ import { signerInfo, supports } from "../../wallets/capabilities";
 import { signArchMessageHashWithExternalWallet } from "../../utils/external-arch-message-hash";
 import { extractSchnorrHexFromWalletSignature } from "../../utils/bip322-witness";
 import { buildSessionSigner } from "../../utils/hub-session";
+import { hubSignerForAccount } from "../../utils/hub-signer";
 import { reconcileHubResourceId } from "../../utils/hub-resource";
 import { mintHubSessionWithRecovery } from "../../session/hub-session-recovery";
 import {
@@ -1453,7 +1454,7 @@ export default function Approve() {
       }
 
       const client = await getClient();
-      const externalUserId = await getExternalUserId();
+      const externalUserId = await hubUserIdForAccount(selectedAccount);
 
       // Session enforcement is ON for the Hub money/signing routes
       // (signing-requests.create / .submit). Only these request types
@@ -1539,13 +1540,7 @@ export default function Approve() {
               };
         const sr = await client.createSigningRequest({
           externalUserId,
-          signer: isExternalAccount(selectedAccount)
-            ? {
-                kind: "external",
-                taprootAddress: selectedAccount.btcAddress,
-                publicKeyHex: selectedAccount.publicKeyHex || undefined,
-              }
-            : { kind: "turnkey", resourceId: selectedAccount.turnkeyResourceId },
+          signer: hubSignerForAccount(selectedAccount),
           action,
         });
         await assertDisplayHashMatches(sr);
@@ -1636,13 +1631,7 @@ export default function Approve() {
         if (!messageHex) throw new Error("SIGN_MESSAGE missing payload.message");
         const sr = await client.createSigningRequest({
           externalUserId,
-          signer: isExternalAccount(selectedAccount)
-            ? {
-                kind: "external",
-                taprootAddress: selectedAccount.btcAddress,
-                publicKeyHex: selectedAccount.publicKeyHex || undefined,
-              }
-            : { kind: "turnkey", resourceId: selectedAccount.turnkeyResourceId },
+          signer: hubSignerForAccount(selectedAccount),
           action: { type: "arch.sign_message", messageHex },
         });
         await assertDisplayHashMatches(sr);

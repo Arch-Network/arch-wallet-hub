@@ -2,8 +2,8 @@ import { WalletHubClient, WalletHubError } from "@arch-network/wallet-hub-sdk";
 import type { ArchNetwork } from "@arch-network/wallet-hub-sdk";
 import bs58 from "bs58";
 import { walletStore } from "../state/wallet-store";
-import type { AppState, NetworkId } from "../state/types";
-import { DEFAULT_HUB_API_KEY, DEFAULT_HUB_BASE_URL, DEFAULT_STATE } from "../state/types";
+import type { AppState, NetworkId, WalletAccount } from "../state/types";
+import { DEFAULT_HUB_API_KEY, DEFAULT_HUB_BASE_URL, DEFAULT_STATE, isLocalAccount } from "../state/types";
 import { invalidateIndexerCache } from "./indexer";
 import { readHubToken } from "./hub-session-store";
 import { rememberShownError } from "./hub-error";
@@ -46,7 +46,7 @@ export async function getClient(): Promise<WalletHubClient> {
   assertSecureUrl(baseUrl, network);
 
   if (cachedClient && cachedBaseUrl === baseUrl && cachedApiKey === apiKey && cachedNetwork === network) {
-    await attachActiveSessionToken(cachedClient, state.activeAccountId);
+    await attachActiveSessionToken(cachedClient, state);
     return cachedClient;
   }
 
@@ -59,7 +59,7 @@ export async function getClient(): Promise<WalletHubClient> {
   cachedBaseUrl = baseUrl;
   cachedApiKey = apiKey;
   cachedNetwork = network;
-  await attachActiveSessionToken(cachedClient, state.activeAccountId);
+  await attachActiveSessionToken(cachedClient, state);
   return cachedClient;
 }
 
@@ -97,15 +97,15 @@ export async function createStandaloneHubClient(
  */
 async function attachActiveSessionToken(
   client: WalletHubClient,
-  activeAccountId: string | null | undefined,
+  state: Pick<AppState, "accounts" | "activeAccountId">,
 ): Promise<void> {
-  if (!activeAccountId) {
+  const account = state.accounts.find((a) => a.id === state.activeAccountId);
+  if (!account) {
     client.setSessionToken(undefined);
     return;
   }
   try {
-    const externalUserId = await getExternalUserId();
-    const token = await readHubToken(externalUserId, activeAccountId);
+    const token = await readHubToken(await hubUserIdForAccount(account), account.id);
     client.setSessionToken(token ?? undefined);
   } catch {
     client.setSessionToken(undefined);
@@ -132,6 +132,18 @@ export function invalidateClientCache(): void {
  */
 export async function getExternalUserId(): Promise<string> {
   return walletStore.getInstallId();
+}
+
+/**
+ * The Hub user an account signs in as. Passkey, email and linked wallets
+ * share the install's user. A seed wallet gets its own, one per address:
+ * the Hub only lets a new key join a user that already owns a wallet with
+ * that user's session, so sharing would make a seed wallet's sends depend
+ * on another wallet being signed in.
+ */
+export async function hubUserIdForAccount(account: WalletAccount): Promise<string> {
+  const installId = await getExternalUserId();
+  return isLocalAccount(account) ? `${installId}:${account.btcAddress}` : installId;
 }
 
 /**
