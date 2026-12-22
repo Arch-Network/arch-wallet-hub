@@ -16,7 +16,7 @@
  * principal's token.
  */
 
-const HUB_SESSION_KEY = "arch-wallet:hub-session-tokens";
+export const HUB_SESSION_KEY = "arch-wallet:hub-session-tokens";
 
 /**
  * Treat a token within this slack of its expiry as already expired so a

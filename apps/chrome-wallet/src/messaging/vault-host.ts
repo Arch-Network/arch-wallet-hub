@@ -5,8 +5,10 @@
  */
 import { keystore } from "../crypto/keystore";
 import { UNLOCKED_MARKER_KEY } from "../crypto/keystore-public";
+import { SHARED_SESSION_KEY } from "../session/close-session";
 import { provideVault } from "../state/vault-client";
 import { walletVault } from "../state/wallet-vault";
+import { HUB_SESSION_KEY } from "../utils/hub-session-store";
 import { isSigningVaultMethod, signFromWindow } from "./signing-gate";
 import {
   type VaultResponse,
@@ -37,12 +39,25 @@ function keepAliveWhileUnlocked(unlocked: boolean): void {
   if (unlocked) keepAliveTimer = setInterval(() => void chrome.runtime.getPlatformInfo(), KEEP_ALIVE_MS);
 }
 
+/**
+ * A restart drops the key without running Lock, so drop the session entries
+ * Lock would have. The stored signing key stays: email recovery can be
+ * waiting on it. So does everything before a wallet is sealed, as onboarding
+ * stores a Hub token first.
+ */
+async function clearStaleSessions(): Promise<void> {
+  const left = Object.keys(await chrome.storage.session.get([HUB_SESSION_KEY, SHARED_SESSION_KEY]));
+  if (left.length === 0 || !(await keystore.isSealed()) || (await keystore.isUnlocked())) return;
+  await chrome.storage.session.remove(left);
+}
+
 /** Call once, first thing in the service worker. */
 export function startVaultHost(opts: { onUnlock: () => void }): void {
   provideVault(walletVault);
   // A new worker has no key, whatever the last one left behind. Removing
   // the marker sends pages that were open across a restart to Unlock.
   writeMarker(() => chrome.storage.session.remove([LEGACY_SESSION_KEY, UNLOCKED_MARKER_KEY]));
+  void clearStaleSessions().catch(() => undefined);
   keystore.onLockChange((unlocked) => {
     keepAliveWhileUnlocked(unlocked);
     writeMarker(() =>
