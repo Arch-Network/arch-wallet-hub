@@ -4124,6 +4124,38 @@ button.address-chip-link:hover {
   color: var(--text-secondary);
 }
 
+/* ═══════════════════ Recovery phrase ═══════════════════ */
+
+.recovery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+/* The 3:1 border keeps each tile distinct on both the white card and the
+   light canvas. */
+.recovery-word {
+  padding: 6px 8px;
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-chip);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+[data-theme="dark"] .recovery-word {
+  border-color: var(--border-field);
+  background: var(--surface-subtle);
+}
+
+.recovery-word-index {
+  margin-right: 4px;
+  color: var(--text-secondary);
+}
+
 /* ═══════════════════ Approve Page ═══════════════════ */
 
 .approve-page {
