@@ -28,22 +28,23 @@ describe("permissionsForConnect", () => {
     expect(merged).toEqual({ ...DEFAULT_SITE_PERMISSIONS, ...legacy });
   });
 
-  it("restores caps kept after the site disconnected itself", () => {
+  it("restores caps kept from before a disconnect", () => {
     const merged = permissionsForConnect({
       retainedCaps: { spendingLimitSatsPerDay: 5_000 },
     });
     expect(merged).toEqual({ ...DEFAULT_SITE_PERMISSIONS, spendingLimitSatsPerDay: 5_000 });
   });
 
-  it("lets explicitly supplied permissions win", () => {
-    const supplied: SitePermissions = { ...DEFAULT_SITE_PERMISSIONS, spendingLimitSatsPerDay: 1 };
+  it("lets explicitly supplied permissions win, but never changes the caps", () => {
+    const supplied: SitePermissions = { ...DEFAULT_SITE_PERMISSIONS, readState: false, spendingLimitSatsPerDay: 1 };
     expect(
       permissionsForConnect({
         supplied,
         existing: site(capped),
         retainedCaps: { btcSpendingLimitSatsPerDay: 9 },
       }),
-    ).toEqual(supplied);
+    ).toEqual({ ...supplied, spendingLimitSatsPerDay: 5_000, btcSpendingLimitSatsPerDay: 10_000 });
+    expect(permissionsForConnect({ supplied })).not.toHaveProperty("spendingLimitSatsPerDay");
   });
 
   it("does not alias the stored object", () => {

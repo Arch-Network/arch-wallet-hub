@@ -14,7 +14,9 @@ import {
   type NetworkId,
   type RecentRecipient,
   type RecipientAsset,
+  type SiteCapabilities,
   type SitePermissions,
+  type SiteSpendingCaps,
   type StoredState,
   type WalletAccount,
   DEFAULT_SITE_PERMISSIONS,
@@ -24,7 +26,10 @@ import {
   isAllowedHubBaseUrl,
   isAllowedIndexerBaseUrl,
 } from "./types";
+import { pendingRequestsStore } from "../messaging/pending-requests";
+import type { PendingRequest } from "../messaging/types";
 import { applyDiagnosticsRuntime } from "../utils/log";
+import type { SpendDecision } from "../utils/spend-decision";
 import { keystore } from "../crypto/keystore";
 import { KeystoreLockedError } from "../crypto/keystore-public";
 import { withKeystoreLock } from "../crypto/keystore-lock";
@@ -38,13 +43,24 @@ import { clearConnectedOriginsIndex, syncConnectedOriginsIndex } from "./connect
 import { rotateInstallId } from "./install-id";
 import { applyLocalKey } from "./local-account-keys";
 import { readOpenAsPreference, writeOpenAsPreference } from "./open-as-preference";
-import { permissionsForConnect, spendingCapsOf } from "./site-permissions";
+import { permissionsForConnect, spendingCapsOf, withCaps } from "./site-permissions";
+import {
+  addSpend,
+  isCounted,
+  readLedger,
+  readLegacyLedger,
+  refundClaim,
+  removeLegacyLedger,
+} from "./spend-ledger";
+import { type SpendCheck, checkSpend, isCap } from "./spend-policy";
 import { upsertAccountInState } from "./upsert-account";
 import { migrateState } from "./wallet-migrations";
 
+const REQUEST_GONE = "This request is no longer available. It may have been answered in another wallet window.";
+
 /** The state as wallet pages may see it. */
 function publicState(state: StoredState): AppState {
-  const { localSeeds: _seeds, ...rest } = state;
+  const { localSeeds: _seeds, spendLedger: _ledger, ...rest } = state;
   return rest;
 }
 
@@ -96,6 +112,46 @@ async function seedOf(accountId: string): Promise<string> {
   const mnemonic = state.localSeeds?.[accountId];
   if (!mnemonic) throw new Error(`No local recovery phrase found for account ${accountId}.`);
   return mnemonic;
+}
+
+/**
+ * Check `request` against its site's spend caps, and with `countFor` (the
+ * claim approving it) count it in the same step, so that requests approved
+ * at the same time can't each fit under a cap that they exceed together.
+ */
+async function checkRequest(
+  request: PendingRequest,
+  opts: { passwordConfirmed: boolean; countFor?: string },
+): Promise<{ decision: SpendDecision; newlyCounted: boolean }> {
+  const legacy = await readLegacyLedger(Date.now());
+  let check!: SpendCheck;
+  let newlyCounted = false;
+  let imported = false;
+  await updateState((state) => {
+    const now = Date.now();
+    imported = state.spendLedger === undefined;
+    let ledger = readLedger(state.spendLedger ?? legacy, now);
+    check = checkSpend(state, ledger, request, { now, passwordConfirmed: opts.passwordConfirmed });
+    if (opts.countFor && check.ok && check.spend) {
+      newlyCounted = !isCounted(ledger, check.spend);
+      ledger = addSpend(ledger, { ...check.spend, claimId: opts.countFor });
+    }
+    if (ledger === state.spendLedger) return false;
+    state.spendLedger = ledger;
+  });
+  if (imported) await removeLegacyLedger();
+  return { decision: check.ok ? { ok: true } : check, newlyCounted };
+}
+
+/**
+ * Take back what `claimId` counted, because nothing was signed for it.
+ * Not a vault method: a page must not be able to free up a cap.
+ */
+export async function refundRequestSpend(claimId: string): Promise<void> {
+  await updateState((state) => {
+    if (!state.spendLedger) return false;
+    state.spendLedger = refundClaim(readLedger(state.spendLedger, Date.now()), claimId);
+  });
 }
 
 /**
@@ -435,9 +491,9 @@ export const walletVault = {
   },
 
   /**
-   * Record an approved connect. Without explicit `site.permissions`,
-   * keeps what's stored for the origin (or the caps it had before it
-   * disconnected itself) so re-connecting can't reset a spending cap.
+   * Record an approved connect. Keeps the origin's spending caps, also
+   * from before a disconnect, and without explicit `site.permissions` its
+   * other permissions too.
    */
   async connectSite(origin: string, site: ConnectedSite): Promise<void> {
     await updateState((state) => {
@@ -451,33 +507,68 @@ export const walletVault = {
     });
   },
 
-  async setSitePermissions(origin: string, permissions: Partial<SitePermissions>): Promise<void> {
+  /** Everything but the spending caps, which need the password: `setSiteSpendingCaps`. */
+  async setSitePermissions(origin: string, permissions: Partial<SiteCapabilities>): Promise<void> {
     await updateState((state) => {
       const site = state.connectedSites[origin];
       if (!site) return false;
-      site.permissions = { ...DEFAULT_SITE_PERMISSIONS, ...site.permissions, ...permissions };
+      site.permissions = withCaps(
+        { ...DEFAULT_SITE_PERMISSIONS, ...site.permissions, ...permissions },
+        spendingCapsOf(site),
+      );
     });
   },
 
   /**
-   * Remove a connected site. `retainSpendingCaps` (the dapp's own
-   * DISCONNECT) keeps its daily caps for the next connect; the user
-   * removing the site in Settings forgets them.
+   * Change a site's daily spending caps; undefined removes one. Needs the
+   * password again: an unlocked wallet left open must not be enough to
+   * lift a cap. Throws WrongPasswordError.
    */
-  async disconnectSite(
-    origin: string,
-    opts: { retainSpendingCaps?: boolean } = {},
-  ): Promise<void> {
+  async setSiteSpendingCaps(origin: string, caps: SiteSpendingCaps, password: string): Promise<void> {
+    for (const cap of [caps.spendingLimitSatsPerDay, caps.btcSpendingLimitSatsPerDay]) {
+      if (cap !== undefined && !isCap(cap)) throw new Error("A spend cap must be a whole number, zero or more.");
+    }
+    await keystore.readWithPassword(password);
     await updateState((state) => {
-      const caps = opts.retainSpendingCaps
-        ? spendingCapsOf(state.connectedSites[origin])
-        : undefined;
+      const site = state.connectedSites[origin];
+      if (!site) throw new Error("This site is no longer connected.");
+      site.permissions = withCaps(site.permissions ?? DEFAULT_SITE_PERMISSIONS, { ...spendingCapsOf(site), ...caps });
+    });
+  },
+
+  /** Whether approving a request now would pass its site's spending caps. Counts nothing. */
+  async checkRequestSpend(requestId: string): Promise<SpendDecision> {
+    const request = await pendingRequestsStore.get(requestId);
+    if (!request) return { ok: false, code: "REQUEST_REFUSED", reason: REQUEST_GONE };
+    return (await checkRequest(request, { passwordConfirmed: false })).decision;
+  },
+
+  /**
+   * Let the request `claimId` holds be signed and submitted, if its site's
+   * spending caps allow it, and count it. The background signs, submits and
+   * answers nothing without this. `password` confirms a request the caps
+   * can't measure (spend-policy.ts). Throws WrongPasswordError.
+   */
+  async authorizeRequest(requestId: string, claimId: string, password?: string): Promise<SpendDecision> {
+    const request = await pendingRequestsStore.get(requestId);
+    if (request?.inFlight?.claimId !== claimId) return { ok: false, code: "REQUEST_REFUSED", reason: REQUEST_GONE };
+    if (password !== undefined) await keystore.readWithPassword(password);
+    const { decision, newlyCounted } = await checkRequest(request, {
+      passwordConfirmed: password !== undefined,
+      countFor: claimId,
+    });
+    if (!decision.ok) return decision;
+    if (await pendingRequestsStore.authorize(requestId, claimId, { refundable: newlyCounted })) return decision;
+    if (newlyCounted) await refundRequestSpend(claimId);
+    return { ok: false, code: "REQUEST_REFUSED", reason: REQUEST_GONE };
+  },
+
+  /** Remove a connected site. Its spending caps are kept for the next connect. */
+  async disconnectSite(origin: string): Promise<void> {
+    await updateState((state) => {
+      const caps = spendingCapsOf(state.connectedSites[origin]);
       delete state.connectedSites[origin];
-      if (caps) {
-        state.disconnectedSiteCaps = { ...state.disconnectedSiteCaps, [origin]: caps };
-      } else if (!opts.retainSpendingCaps && state.disconnectedSiteCaps) {
-        delete state.disconnectedSiteCaps[origin];
-      }
+      if (caps) state.disconnectedSiteCaps = { ...state.disconnectedSiteCaps, [origin]: caps };
     });
   },
 

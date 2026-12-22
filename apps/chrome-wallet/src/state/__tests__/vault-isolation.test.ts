@@ -123,9 +123,9 @@ describe("a wallet page and the service worker", () => {
   it("clears a spending cap that a page sets to undefined", async () => {
     const site = { origin: SITE, connectedAt: 1, accountId: seed.id };
     await page.walletStore.connectSite(SITE, site);
-    await page.walletStore.setSitePermissions(SITE, { spendingLimitSatsPerDay: 1000 });
+    await page.walletStore.setSiteSpendingCaps(SITE, { spendingLimitSatsPerDay: 1000 }, PASSWORD);
     expect(await page.walletStore.getSitePermissions(SITE)).toMatchObject({ spendingLimitSatsPerDay: 1000 });
-    await page.walletStore.setSitePermissions(SITE, { spendingLimitSatsPerDay: undefined });
+    await page.walletStore.setSiteSpendingCaps(SITE, { spendingLimitSatsPerDay: undefined }, PASSWORD);
     expect((await page.walletStore.getSitePermissions(SITE))!.spendingLimitSatsPerDay).toBeUndefined();
   });
 

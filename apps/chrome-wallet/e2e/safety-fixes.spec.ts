@@ -1,62 +1,18 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { existsSync } from "node:fs";
 
-import { FakeHub, HUB_URL } from "./fake-hub";
+import {
+  ACCOUNT,
+  approvalFor,
+  ARCH_RECIPIENT,
+  call,
+  HOLDINGS,
+  settled,
+  walletState,
+  type SitePermissions,
+} from "./dapp-fixtures";
+import { FakeHub } from "./fake-hub";
 import { EXTENSION_DIR, extensionId, launchExtension, openDapp, writeKeystore } from "./harness";
-
-const DAPP_ORIGIN = "https://e2e-dapp.test";
-const DAY_MS = 24 * 60 * 60 * 1000;
-const ACCOUNT = {
-  id: "seed-account",
-  label: "Seed Wallet",
-  btcAddress: "tb1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqlqt9zj",
-  publicKeyHex: "0255355ca83c973f1d97ce0e3843c85d78905af16b4dc531bc488e57212d230116",
-  archAddress: "6jcrBGv1Nie81u3CoH3E2qYxrw7KCuAsdsyY5oitqou7",
-  kind: "local",
-  turnkeyResourceId: "",
-  organizationId: "",
-  authMethod: "seed",
-  createdAt: 0,
-};
-const ARCH_RECIPIENT = "8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR";
-const HOLDINGS = { [ACCOUNT.btcAddress]: 100_000, [ACCOUNT.archAddress]: 5_250_000_000 };
-
-type SitePermissions = { readState?: boolean; spendingLimitSatsPerDay?: number };
-
-/** An unlocked testnet wallet; `site` connects the E2E dapp with those permissions. */
-function walletState(site?: SitePermissions) {
-  return {
-    schemaVersion: 5,
-    initialized: true,
-    locked: false,
-    network: "testnet4",
-    activeAccountId: ACCOUNT.id,
-    accounts: [ACCOUNT],
-    localSeeds: {
-      [ACCOUNT.id]: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
-    },
-    connectedSites: site
-      ? {
-          [DAPP_ORIGIN]: {
-            origin: DAPP_ORIGIN,
-            connectedAt: 0,
-            accountId: ACCOUNT.id,
-            permissions: { readState: true, signMessage: false, sendTransfer: false, signPsbt: false, ...site },
-          },
-        }
-      : {},
-    hubBaseUrl: HUB_URL,
-    hubApiKey: "e2e-key",
-    indexerBaseUrl: "",
-    indexerApiKey: "",
-    openAs: "popup",
-    recentRecipients: [],
-    contacts: [],
-    autoLockMinutes: 15,
-    sentryOptIn: false,
-    debugMode: false,
-  };
-}
 
 /** Fail matching indexer reads until the returned function is called. */
 async function failIndexer(context: BrowserContext, pattern: RegExp, upstreamStatus = 500) {
@@ -74,31 +30,6 @@ async function failIndexer(context: BrowserContext, pattern: RegExp, upstreamSta
   return { calls, recover: () => void (failing = false) };
 }
 
-/** Call a provider method; its settled result is read with {@link settled}. */
-function call(dapp: Page, method: string, ...args: unknown[]): Promise<void> {
-  return dapp.evaluate(
-    ({ method, args }) => {
-      const w = window as any;
-      w.__result = undefined;
-      w.arch[method](...args).then(
-        (value: unknown) => (w.__result = { value }),
-        (error: Error) => (w.__result = { error: error.message }),
-      );
-    },
-    { method, args },
-  );
-}
-const settled = (dapp: Page) => expect.poll(() => dapp.evaluate(() => (window as any).__result));
-
-/** Have the dapp ask for something and return the approval window it opens. */
-async function approvalFor(context: BrowserContext, ask: () => Promise<unknown>): Promise<Page> {
-  const opened = context.waitForEvent("page");
-  await ask();
-  const approval = await opened;
-  await approval.waitForLoadState("domcontentloaded");
-  return approval;
-}
-
 test.describe("Failures the wallet must not hide", () => {
   test.skip(
     !existsSync(EXTENSION_DIR) && !process.env.CI,
@@ -109,9 +40,9 @@ test.describe("Failures the wallet must not hide", () => {
   let popup: Page;
   let baseUrl: string;
 
-  const seed = async (site?: SitePermissions) => {
+  const seed = async (site?: SitePermissions, extra: object = {}) => {
     await popup.goto(`${baseUrl}#/dashboard`);
-    await writeKeystore(popup, walletState(site), true);
+    await writeKeystore(popup, { ...walletState(site), ...extra }, true);
   };
   const openPage = async (route: string) => {
     await popup.goto(`${baseUrl}#${route}`);
@@ -259,28 +190,28 @@ test.describe("Failures the wallet must not hide", () => {
   });
 
   test("a damaged spend log blocks a capped site instead of skipping its cap", async () => {
-    await seed({ spendingLimitSatsPerDay: 2_000_000_000 });
+    const cap = { spendingLimitSatsPerDay: 2_000_000_000 };
+    await seed(cap);
+    await popup.evaluate(() => chrome.storage.local.set({ arch_wallet_spend_log: [{ origin: "damaged" }] }));
     const dapp = await openDapp(context);
     const transfer = () => call(dapp, "sendTransfer", { to: ARCH_RECIPIENT, lamports: "1000000" });
+    const reject = async (approval: Page) => {
+      await approval.getByRole("button", { name: "Reject" }).click();
+      await settled(dapp).toMatchObject({ error: expect.stringMatching(/user rejected/i) });
+    };
 
-    let approval = await approvalFor(context, transfer);
-    await expect(approval.getByRole("button", { name: "Approve" })).toBeEnabled();
-    await approval.getByRole("button", { name: "Reject" }).click();
-    await settled(dapp).toMatchObject({ error: expect.stringMatching(/user rejected/i) });
-
-    await popup.evaluate(() => chrome.storage.local.set({ arch_wallet_spend_log: [{ origin: "damaged" }] }));
-    approval = await approvalFor(context, transfer);
-    await expect(approval.getByText(/record of recent spending was damaged/)).toBeVisible();
-    await expect(approval.getByRole("button", { name: "Approve" })).toBeDisabled();
-    await approval.getByRole("button", { name: "Reject" }).click();
-    await settled(dapp).toMatchObject({ error: expect.stringMatching(/user rejected/i) });
+    // Once the worker has taken the log over, writing a new one doesn't help.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const approval = await approvalFor(context, transfer);
+      await expect(approval.getByText(/record of recent spending was damaged/)).toBeVisible();
+      await expect(approval.getByRole("button", { name: "Approve" })).toBeDisabled();
+      await reject(approval);
+      await popup.evaluate(() => chrome.storage.local.set({ arch_wallet_spend_log: [] }));
+    }
 
     // Once a full window has passed, everything the damaged log held has expired.
-    await popup.evaluate(
-      (dayMs) => chrome.storage.local.set({ arch_wallet_spend_log_incomplete_until: Date.now() - dayMs }),
-      DAY_MS,
-    );
-    approval = await approvalFor(context, transfer);
+    await seed(cap, { spendLedger: { entries: [], incompleteUntil: Date.now() - 1 } });
+    const approval = await approvalFor(context, transfer);
     await expect(approval.getByRole("button", { name: "Approve" })).toBeEnabled();
   });
 

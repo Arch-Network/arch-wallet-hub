@@ -1,6 +1,5 @@
 import type { ArchBalanceSnapshot, TokenBalanceSnapshot } from "./arch-rpc";
 import { isRentDust } from "./arch-fee";
-import { exceedsCap, SpendLogCorruptedError } from "./spend-tracker";
 
 /**
  * Pre-flight balance check for `arch.transfer` (the SEND_TRANSFER
@@ -128,52 +127,4 @@ export function computeTokenTransferGate(
     };
   }
   return { state: "ok", snapshot, postAmount: snapshot.amount - requestedAmount };
-}
-
-export type ArchSpendCapGate =
-  | { state: "n/a" }
-  | { state: "loading" }
-  | { state: "ok" }
-  | { state: "invalid-amount" }
-  | { state: "error"; message: string }
-  | { state: "cap-blocked"; capLamports: bigint; recentLamports: bigint };
-
-/**
- * Whether a daily spend-cap gate (ARCH or BTC) must keep Approve
- * disabled. Fails closed: approve only once the check has finished
- * and passed (or doesn't apply), never while it's loading or after it
- * couldn't read the cap or the spend log.
- */
-export function spendCapGateBlocksApprove(gate: { state: string }): boolean {
-  return gate.state !== "ok" && gate.state !== "n/a";
-}
-
-/** Why a daily spend cap couldn't be checked, and what the user can do about it. */
-export function spendCapErrorMessage(err: unknown): string {
-  return err instanceof SpendLogCorruptedError
-    ? "The record of recent spending was damaged, so this site's daily spend cap can't be checked. " +
-        "Its transfers are blocked for up to 24 hours. To approve sooner, remove the cap in " +
-        "Settings → Connected Sites."
-    : "Couldn't check this site's daily spend cap. Close this window and try again.";
-}
-
-/**
- * Per-origin daily spend cap for SEND_TRANSFER. The cap lives in the
- * site's permissions (`spendingLimitSatsPerDay`, in lamports); an
- * undefined cap means "no enforcement".
- */
-export async function computeArchSpendCapGate(opts: {
-  requestedLamports: bigint | null;
-  readCapLamports: () => Promise<number | null | undefined>;
-  readRecentLamports: () => Promise<bigint>;
-}): Promise<ArchSpendCapGate> {
-  if (opts.requestedLamports === null) return { state: "invalid-amount" };
-  const capRaw = await opts.readCapLamports();
-  if (capRaw === undefined || capRaw === null) return { state: "ok" };
-  const cap = BigInt(capRaw);
-  const recent = await opts.readRecentLamports();
-  if (exceedsCap({ pending: opts.requestedLamports, recent, cap })) {
-    return { state: "cap-blocked", capLamports: cap, recentLamports: recent };
-  }
-  return { state: "ok" };
 }

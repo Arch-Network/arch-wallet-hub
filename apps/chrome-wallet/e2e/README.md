@@ -47,6 +47,11 @@ Covered flows:
 - failed balance reads on Send and Swap shown as unavailable, then loaded by
   Retry;
 - a damaged spend log blocking a site that has a daily spend cap;
+- daily spend caps enforced by the service worker: a transfer under the cap
+  sent and counted, one over it blocked with the reason until the cap is raised
+  with the wallet password, a page that skips its own checks refused at every
+  step, two approvals at once not both fitting, token transfers and blind
+  signatures asking for the password, and a PSBT counted with its fee;
 - a transaction hash signed only after its blind-signing risk is accepted;
 - an indexer route that failed being asked again after its cooldown.
 
