@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import BackBar from "../../components/BackBar";
 import SegmentedControl from "../../components/SegmentedControl";
+import { useNavigationHeld } from "../../hooks/useNavigationHold";
 import { useWallet } from "../../hooks/useWallet";
 import { isWatchAccount, type WalletAccount } from "../../state/types";
 import "../Prime/Prime.css";
@@ -36,10 +37,11 @@ type Asset = (typeof ASSETS)[number]["id"];
 export default function PrimeFund() {
   const navigate = useNavigate();
   const { state, activeAccount, loading } = useWallet();
+  const held = useNavigationHeld();
 
   return (
     <div className="prime-page prime-fund-page">
-      <BackBar title="Fund Arch Prime" onBack={() => navigate("/prime")} />
+      <BackBar title="Fund Arch Prime" onBack={() => navigate("/prime")} disabled={held} />
       {loading || !activeAccount ? null : state.network !== "mainnet" ? (
         <Notice testId="prime-fund-testnet" badge="Mainnet Only" title="Prime funding is on Mainnet">
           You're viewing Testnet4. Switch to Mainnet in the header or Settings to deposit to Arch Prime or withdraw from

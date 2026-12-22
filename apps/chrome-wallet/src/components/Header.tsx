@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMainnetSwitchConfirm } from "../hooks/useMainnetSwitchConfirm";
+import { useNavigationHeld } from "../hooks/useNavigationHold";
 import { resolvePrimaryName } from "../utils/name-service";
 import AccountSwitcher from "./AccountSwitcher";
 import ArchIcon from "./ArchIcon";
@@ -68,6 +69,8 @@ interface NetworkSwitcherProps {
 
 function NetworkSwitcher({ network, networkStatus, onChange }: NetworkSwitcherProps) {
   const [open, setOpen] = useState(false);
+  // Switching network would take the page, and its receipt, away too.
+  const held = useNavigationHeld();
   const mainnetGate = useMainnetSwitchConfirm(onChange);
   const confirmingMainnet = mainnetGate.confirming;
   const cancelMainnet = mainnetGate.cancel;
@@ -106,6 +109,7 @@ function NetworkSwitcher({ network, networkStatus, onChange }: NetworkSwitcherPr
         type="button"
         className={`network-pill network-pill-button ${pillClass(networkStatus)}`}
         onClick={() => setOpen((v) => !v)}
+        disabled={held}
         aria-haspopup="listbox"
         aria-expanded={open}
         title="Switch network"

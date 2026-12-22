@@ -168,6 +168,50 @@ describe("BTC deposit", () => {
   });
 });
 
+describe("a send with an unknown outcome", () => {
+  /** A deposit whose broadcast answered 502: it may or may not be out. */
+  async function unknownDeposit() {
+    const worker = await boot();
+    const message = "Indexer error 500 Bad (https://i.test): no";
+    const bridge = fakeBridge({ "/btc/tx": failure(502, { statusCode: 502, error: "BadGateway", message }) });
+    const { value: preview } = await worker.ask("previewBtcDeposit", 20_000);
+    expect((await worker.ask("confirm", preview.id)).error.code).toBe("outcome_unknown");
+    const unresolved = async () => (await worker.ask("unresolved", "btc-deposit")).value;
+    return { ...worker, bridge, preview, unresolved };
+  }
+
+  it("is kept, and no second one is made until it is dismissed", async () => {
+    const { ask, bridge, preview, unresolved } = await unknownDeposit();
+    const record = { preview, details: { txid: expect.stringMatching(/^[0-9a-f]{64}$/) } };
+    expect(await unresolved()).toEqual(record);
+    expect(await ask("previewBtcDeposit", 20_000)).toMatchObject({
+      ok: false, error: { code: "outcome_unknown", details: record.details },
+    });
+    expect(bridge.sentTo("/btc/tx")).toHaveLength(1);
+    // The other direction is a different transfer.
+    expect((await ask("previewBtcWithdrawal", 20_000, DESTINATION)).ok).toBe(true);
+    expect(await unresolved()).toEqual(record);
+
+    await ask("acknowledge", "btc-deposit");
+    expect(await unresolved()).toBeNull();
+    expect((await ask("previewBtcDeposit", 20_000)).ok).toBe(true);
+  });
+
+  it("is forgotten on lock", async () => {
+    const { vault, keystore, unresolved } = await unknownDeposit();
+    await vault("lock");
+    await keystore.unlock(PASSWORD);
+    expect(await unresolved()).toBeNull();
+  });
+
+  it("is forgotten when the account is switched", async () => {
+    const { vault, unresolved } = await unknownDeposit();
+    await vault("setActiveAccount", "other");
+    await vault("setActiveAccount", "seed");
+    await vi.waitFor(async () => expect(await unresolved()).toBeNull());
+  });
+});
+
 describe("BTC withdrawal", () => {
   it("shows the withdrawal, then signs and admits the verified message", async () => {
     const { ask } = await boot();

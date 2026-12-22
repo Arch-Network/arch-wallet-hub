@@ -87,6 +87,12 @@ export type FundingReceipt =
   | { kind: "btc-deposit"; txid: string }
   | { kind: "btc-withdrawal"; nonce: string };
 
+/** A confirmed transfer that may have been sent, kept until the user says they've checked. */
+export interface UnresolvedTransfer {
+  preview: FundingPreview;
+  details: Record<string, string>;
+}
+
 export interface BtcWithdrawalStatus {
   /** The bridge's own word for it, or null before it lists the withdrawal. */
   state: string | null;
@@ -127,6 +133,9 @@ export interface FundingApi {
   previewBtcWithdrawal(amountSats: number, destination: string): Promise<BtcWithdrawalPreview>;
   /** Signs and sends what `previewId` described, once. */
   confirm(previewId: string): Promise<FundingReceipt>;
+  /** While there is one, no other transfer of its kind is previewed or sent. */
+  unresolved(kind: FundingPreview["kind"]): Promise<UnresolvedTransfer | null>;
+  acknowledge(kind: FundingPreview["kind"]): Promise<void>;
   trackBtcWithdrawal(nonce: string): Promise<BtcWithdrawalStatus>;
   ausdStatus(): Promise<AusdBridgeStatus>;
   /** Signs in to the bridge if needed, then asks for this wallet's deposit address. */

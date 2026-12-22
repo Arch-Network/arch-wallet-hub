@@ -99,6 +99,7 @@ export default function BtcWithdraw({ account, initial, onReviewing }: FormProps
         tone={sent ? "sent" : "unknown"}
         title={sent ? "Withdrawal submitted" : "This withdrawal may have been sent"}
         txid={tracked?.payoutTxid}
+        onDismiss={step.name === "unknown" ? () => void flow.acknowledge() : undefined}
       >
         <p>
           {sent

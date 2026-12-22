@@ -161,6 +161,64 @@ test.describe("Arch Prime funding", () => {
     await expect(button(/try again|retry|confirm/i)).toHaveCount(0);
   });
 
+  test("keeps an unknown deposit on screen until it is dismissed", async () => {
+    let broadcasts = 0;
+    await context.route(
+      (url) => url.href.startsWith(HUB_URL) && url.pathname.includes("/btc/tx"),
+      (route) => {
+        if (route.request().method() === "POST") broadcasts++;
+        // The broadcast and the lookup that would settle it both fail.
+        const message = "Indexer error 500 Bad (https://i.test): no";
+        return route.fulfill({
+          status: 502,
+          contentType: "application/json",
+          body: JSON.stringify({ statusCode: 502, error: "BadGateway", message }),
+        });
+      },
+    );
+    await open("/prime/fund");
+    await amount().fill("0.05");
+    await button("Review deposit").click();
+    await button("Confirm and sign").click();
+    const unknown = popup.getByTestId("prime-fund-unknown");
+    await expect(unknown).toContainText("may have been sent");
+
+    await button("Withdraw").click();
+    await expect(popup.getByLabel("Bitcoin address")).toBeVisible();
+    await button("Deposit").click();
+    await expect(unknown).toBeVisible();
+
+    await button("View bridge activity").click();
+    await expect(popup.getByTestId("prime-empty-state")).toBeVisible();
+    await popup.goto(`${baseUrl}#/prime/fund`);
+    await expect(unknown).toBeVisible();
+    await expect(button("Review deposit")).toHaveCount(0);
+
+    await button("I've checked, dismiss").click();
+    await expect(amount()).toBeVisible();
+    expect(broadcasts).toBe(1);
+  });
+
+  test("holds Back and the navigation while a send is in flight", async () => {
+    let answer!: () => void;
+    prime.admitReply = new Promise((resolve) => (answer = resolve));
+    await open("/prime/fund?tab=withdraw");
+    await amount().fill("0.02");
+    await popup.getByLabel("Bitcoin address").fill(DESTINATION);
+    await button("Review withdrawal").click();
+    const nav = popup.locator("nav").getByRole("button");
+    await expect(nav.first()).toBeEnabled();
+
+    await button("Confirm and sign").click();
+    await expect.poll(() => prime.admitted.length).toBe(1);
+    await expect(popup.getByRole("button", { name: "Back", exact: true }).first()).toBeDisabled();
+    for (const item of await nav.all()) await expect(item).toBeDisabled();
+
+    answer();
+    await expect(popup.getByTestId("prime-fund-sent")).toBeVisible();
+    await expect(nav.first()).toBeEnabled();
+  });
+
   test("asks the bridge a few times and then leaves it alone", async () => {
     await open("/settings");
     // The toolbar badge reads the same hosts.

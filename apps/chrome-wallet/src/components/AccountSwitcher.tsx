@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useNavigationHeld } from "../hooks/useNavigationHold";
 import type { NetworkId, WalletAccount } from "../state/types";
 import { identityAddress } from "../state/account-addresses";
 import { signerInfo } from "../wallets/capabilities";
@@ -29,6 +30,7 @@ export default function AccountSwitcher({ account, accounts, network, primaryNam
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
+  const held = useNavigationHeld();
 
   useEffect(() => {
     if (!open) return;
@@ -62,6 +64,7 @@ export default function AccountSwitcher({ account, accounts, network, primaryNam
         type="button"
         className="account-switcher-btn"
         onClick={() => setOpen((v) => !v)}
+        disabled={held}
         aria-haspopup="menu"
         aria-expanded={open}
         title={`${account.label} · ${signerInfo(account).label}`}

@@ -1,4 +1,5 @@
 import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigationHeld } from "../hooks/useNavigationHold";
 import ArchIcon from "./ArchIcon";
 import { SIDE_NAV_ITEMS } from "./nav-items";
 import type { NetworkId } from "../state/types";
@@ -16,6 +17,7 @@ interface SideNavProps {
 export default function SideNav({ network }: SideNavProps) {
   const navigate = useNavigate();
   const location = useLocation();
+  const held = useNavigationHeld();
 
   return (
     <aside className="app-sidebar" aria-label="Primary navigation">
@@ -36,6 +38,7 @@ export default function SideNav({ network }: SideNavProps) {
             key={item.path}
             className={`side-nav-item ${isActive ? "active" : ""}`}
             onClick={() => navigate(item.path)}
+            disabled={held}
           >
             <span className="side-nav-icon">
               <item.Icon active={isActive} />
