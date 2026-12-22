@@ -8,6 +8,7 @@ import type { AmmType } from "@arch/swap-engine";
 import { applySlippage } from "@arch/swap-engine";
 
 import { formatSwapBalance, formatSwapRate, type SwapPrecision } from "../../../utils/format";
+import RollingNumber from "../../../components/motion/RollingNumber";
 
 type Props = {
   sellSymbol: string;
@@ -58,11 +59,15 @@ export function QuoteDetails({
     <div className="swap-details">
       <div className="swap-detail-row">
         <span>Rate</span>
-        <span className="swap-detail-value">{formatRate(sellSymbol, buySymbol, rate)}</span>
+        <span className="swap-detail-value">
+          <RollingNumber value={formatRate(sellSymbol, buySymbol, rate)} />
+        </span>
       </div>
       <div className="swap-detail-row">
         <span>Min received ({slippagePct.toFixed(2)}% slip)</span>
-        <span className="swap-detail-value">{formatBuyAmount(minReceived, buySymbol, buyPrecision)}</span>
+        <span className="swap-detail-value">
+          <RollingNumber value={formatBuyAmount(minReceived, buySymbol, buyPrecision)} />
+        </span>
       </div>
       <div className="swap-detail-row">
         <span>Source</span>
