@@ -1,118 +1,159 @@
-# Extension KEK in-memory redesign (design)
+# Extension key and recovery-phrase isolation (L1)
 
-Status: **proposed** — design only, no code change yet. This is the
-careful precursor to a crypto-core refactor that warrants review before
-implementation.
+Status: **implemented** in `apps/chrome-wallet`. This started as a proposal
+to move the wallet's encryption key out of `chrome.storage.session`. The
+design below is what was built. "What changed from the proposal" lists the
+differences.
 
-## Vulnerability
+## The problem
 
-`apps/chrome-wallet/src/crypto/keystore.ts` derives a 256-bit AES-GCM
-Key-Encryption-Key (KEK) from the user's password (PBKDF2, 600k iters)
-and uses it to encrypt the wallet state blob in `chrome.storage.local`.
-The KEK is held in the service-worker's in-memory `sessionKey` **and**
-mirrored, raw and `extractable`, into `chrome.storage.session`
-(`saveSessionKey` → `exportKeyBase64`, keystore.ts:143-152).
+The wallet's state is encrypted in `chrome.storage.local` with an AES-GCM
+Key-Encryption-Key (KEK) derived from the password (PBKDF2, 600k
+iterations). Two things used to reach every extension page (popup,
+sidepanel, approval windows):
 
-Any code running in an **extension page context** (popup, sidepanel, an
-options page, or a compromised dependency executing in one of those
-realms) can call `chrome.storage.session.get("arch_wallet_session_key")`,
-import the raw key, and decrypt the entire wallet state — keys, linked
-wallets, everything — for as long as the wallet is unlocked. The KEK is
-the crown jewel and it is sitting in cleartext (base64) in a store that
-every extension realm can read.
+- **The KEK.** It was mirrored, raw and extractable, into
+  `chrome.storage.session` so each page could decrypt the state itself. Any
+  code in any page could read it and decrypt everything.
+- **The recovery phrases.** Since PR #235 the wallet can hold its own seeds
+  (`localSeeds`). They were part of the state object every page loaded, and
+  pages signed with them directly.
 
-Note on scope: `chrome.storage.session` defaults to the
-`TRUSTED_CONTEXTS` access level, so **content scripts and web pages
-cannot read it** — the exposure is to extension-page contexts, i.e. an
-XSS/compromise inside our own UI or a malicious/compromised bundled
-dependency, not arbitrary websites.
+`chrome.storage.session` is not readable by content scripts or websites, so
+the exposure was to a compromise inside our own pages, such as an XSS or a
+malicious bundled dependency. With a phrase, such a compromise takes the
+funds permanently, even after the wallet locks.
 
-## Why it's there
+## The design
 
-The popup/sidepanel run in **different JS realms** from the service
-worker. The current keystore module is imported directly by both, and
-each realm needs the KEK to `read()`/`write()` state. In-memory state
-isn't shared across realms, so `chrome.storage.session` is used as the
-shared cache to avoid re-prompting for the password in every realm.
+The background service worker is the only context that holds the KEK, reads
+the decrypted state, or touches a recovery phrase. Pages ask it to act.
 
-`chrome.storage.session` is browser-session-scoped (cleared on browser
-restart, never written to disk), which is why it was chosen over
-`local`. But it is still readable by every extension realm.
+| Module | Runs in | Role |
+| --- | --- | --- |
+| `src/crypto/keystore.ts` | worker | Derives the KEK, encrypts and decrypts. The KEK is a non-extractable `CryptoKey` in a module variable and is never stored. |
+| `src/state/wallet-vault.ts` | worker | Every operation on the decrypted state, including signing with a phrase. Strips `localSeeds` from anything it returns. |
+| `src/messaging/vault-host.ts` | worker | Answers pages, publishes the lock marker, keeps the worker alive while unlocked. |
+| `src/messaging/vault-rpc.ts` | both | The `WALLET_VAULT` message, the list of callable methods, and the encoding. |
+| `src/state/vault-client.ts` | both | `vault`: calls the vault directly in the worker, by message in a page. |
+| `src/state/wallet-store.ts` | both | What the UI and the worker's handlers already used. Now a thin layer over `vault`. |
+| `src/crypto/keystore-public.ts` | both | What a page may know about the keystore: its status, its error types, password scoring. |
 
-## Goal
+`src/state/__tests__/ui-isolation.test.ts` walks the import graph of the page
+entrypoints and fails if any of them can reach `keystore.ts` or
+`wallet-vault.ts`.
 
-The KEK must exist **only in the service-worker's memory** and never be
-written to any `chrome.storage` area. UI realms must never hold the KEK;
-they obtain plaintext state (or commit writes) by **messaging the SW**,
-which is the only context that can encrypt/decrypt.
+### Who may call
 
-## Options considered
+`background.ts` answers `WALLET_VAULT` only when `isInternalUiSender` says the
+sender is one of our own pages. Only the methods in `VAULT_METHODS` can be
+called. A website that sends the message through the content script gets
+"Not authorized".
 
-### A. SW-owned crypto, message-passing for the UI (recommended)
+### Recovery phrases
 
-- Move all `seal/unlock/read/write/lock/changePassword` so the KEK only
-  ever lives in the SW's `sessionKey` variable. Remove `saveSessionKey`/
-  `loadSessionKeyFromStorage`/`exportKeyBase64`/`importKeyBase64` and the
-  `SESSION_KEY_KEY` storage entirely.
-- The popup/sidepanel call new SW messages (e.g. `KEYSTORE_UNLOCK`,
-  `KEYSTORE_READ`, `KEYSTORE_WRITE`, `KEYSTORE_LOCK`) guarded by
-  `isInternalUiSender` (see entrypoints/background.ts). The SW returns
-  **plaintext state** to trusted UI realms but never the KEK.
-- Make the derived `CryptoKey` **non-extractable** (`deriveKey(...,
-  extractable=false, ...)`) since it no longer needs to be exported.
+- **State.** `AppState` declares `localSeeds?: never`. The stored shape,
+  `StoredState`, is separate and used only in the worker.
+- **Signing.** `signLocalArchPayload`, `signLocalArchMessageHash` and
+  `signLocalPsbt` take an account id and what to sign, and return the
+  signature. The key is still chosen by the address, or by each input's
+  prevout, that is being signed for (S1). Funds at the address that version
+  0.10.3 showed on other networks stay spendable.
+- **Showing the phrase.** `getLocalSeed` needs the password every time, even
+  while unlocked, and decrypts with a key derived from it (S4). This is the
+  only method that returns a stored phrase.
+- **Creating or importing.** The phrase is on screen in the onboarding page
+  at this point, so it has to exist there. The page sends it to the worker
+  to derive the addresses and again to save it.
 
-**Tradeoff (must be decided):** MV3 service workers are terminated when
-idle. When the SW restarts, in-memory `sessionKey` is gone, so the
-wallet effectively **re-locks and the user must re-enter the password**.
-Today's `chrome.storage.session` mirror is precisely what avoids that.
-Mitigations:
-  - Accept re-prompt on SW eviction (simplest, most secure). Pair with
-    the existing auto-lock so the UX delta is "you re-enter your password
-    after long idle" — acceptable for a wallet.
-  - Keep the SW alive during active use (e.g. a port from an open popup,
-    periodic alarms) to reduce eviction frequency. Does not eliminate
-    re-prompts but makes them rare.
+### Lock, unlock and other windows
 
-### B. Store a wrapped KEK in session storage
+- **Lock** drops the KEK before anything is awaited (Q5). It then closes the
+  Turnkey session and clears the Hub tokens, as before.
+- `chrome.storage.session.arch_wallet_unlocked` is `true` while the wallet is
+  unlocked. It is a signal, not a secret: open pages watch it to switch to or
+  from the Unlock screen. Writing it by hand unlocks nothing.
+- The raw key left by an older build (`arch_wallet_session_key`) is deleted
+  each time the worker starts.
 
-Encrypt the KEK with a second key. Rejected: any unwrapping key must be
-available to the same SW context, so storing the wrapped KEK in a store
-readable by UI realms doesn't help — either the UI can unwrap (no gain)
-or only the SW can (then there's no reason to store it at all → that's
-option A).
+### Concurrency (M1, M2)
 
-### C. Status quo + shorten exposure window
+The Web Lock from PR #236 (`src/crypto/keystore-lock.ts`) is still held around
+every read-modify-write. One worker now does all of them, but its calls
+interleave at each `await`, so two windows could still overwrite each other's
+changes without it. The claim and release guard against double sends in
+`Approve.tsx` is unchanged.
 
-Keep the mirror but reduce TTL / clear aggressively. Rejected: does not
-address the core issue (raw KEK readable while unlocked).
+## Service worker lifetime
 
-## Recommended migration (one reviewable PR, behind tests)
+Chrome stops an extension's service worker after about 30 seconds without
+activity, and the KEK goes with it. The proposal left the choice between
+asking for the password again and keeping the worker alive to be made.
 
-1. Refactor `keystore.ts`: remove the session-storage KEK mirror; make
-   the KEK non-extractable; keep `sessionKey` SW-memory-only.
-2. Add SW message handlers (`KEYSTORE_*`) in `entrypoints/background.ts`,
-   restricted to `isInternalUiSender`.
-3. Introduce a thin client (`crypto/keystore-client.ts`) the UI realms
-   call instead of importing `keystore` directly; it round-trips via
-   `chrome.runtime.sendMessage`. Audit every `keystore.*` / `walletStore`
-   call site to route through it.
-4. Decide and implement the SW-lifecycle policy (re-prompt vs keepalive).
-5. Tests: unlock → read/write → lock; SW-restart simulation; auto-lock;
-   change-password; migration from a legacy `arch_wallet_session_key`
-   entry (delete it on first unlock).
+**Decision: keep the worker alive while the wallet is unlocked, and only
+then.** Otherwise the wallet would lock after about 30 seconds of reading a
+balance, and the auto-lock setting (15 minutes by default) would mean nothing.
+The worker calls `chrome.runtime.getPlatformInfo()` every 20 seconds. This
+ends when the wallet locks. The auto-lock alarm is set on every unlock, so it
+does lock unless the user has turned auto-lock off.
 
-## Test / acceptance criteria
+Chrome's documentation advises against keeping a worker alive indefinitely. If
+review or policy objects, removing the timer in `vault-host.ts` is safe. The
+only effect is that the wallet locks sooner.
 
-- `chrome.storage.session` never contains the KEK (grep + runtime check).
-- The derived `CryptoKey` is non-extractable.
-- UI realms never import the raw KEK; all crypto goes through the SW.
-- Existing vitest suites pass; new tests cover unlock/read/write/lock and
-  the SW-restart re-lock behavior.
+**If the worker stops anyway**, for example in a crash, the wallet is locked:
 
-## Why this is a design doc, not a patch
+- The stored state is intact, since it is only ever replaced by one complete
+  encrypted blob.
+- Pending dapp requests are in `chrome.storage.session`, not in the worker, and
+  survive. The approval window shows Unlock, then the same request again. (A
+  browser restart or an extension update clears them, as it always has.)
+- Open pages switch to Unlock when the worker next starts. That happens on
+  the next message from any page, or within about a minute through the
+  existing request-cleanup alarm.
+- Reads that lost their answer are repeated once. Writes and signatures are
+  not, because they may already have happened: the page says the wallet
+  restarted and asks the user to check.
 
-This touches the wallet's crypto core across two realms and carries a
-real UX tradeoff (SW eviction → re-prompt) that needs a product call.
-Shipping it requires its own focused PR with the message-passing layer,
-call-site audit, and the test matrix above — not a tail-end change folded
-into a larger batch.
+## What this does not protect against
+
+A compromised extension page can no longer take the key or a phrase from
+storage or from the state it is given. It can still:
+
+- ask for signatures while the wallet is unlocked;
+- read whatever the user types or is shown in it, including the password at
+  Unlock and a phrase during onboarding or after "Show phrase";
+- listen to `chrome.runtime` messages, which reach every open extension page,
+  and so see a password or a new phrase on its way from another page.
+
+Turnkey sessions and Hub tokens are unchanged and still used from the pages,
+where passkey prompts have to run. Neither can decrypt the wallet.
+
+## What changed from the proposal
+
+- **Whole operations instead of `KEYSTORE_READ` and `KEYSTORE_WRITE`.** Those
+  would have handed pages the full state, phrases included, and split each
+  read-modify-write across two messages.
+- **Phrase signing moved to the worker.** The proposal predates seed wallets.
+- **The M1 lock stays**, for the reason given above.
+- **The legacy key is deleted when the worker starts**, not on first unlock,
+  so it does not wait for the user.
+- **Keepalive while unlocked** was chosen over asking again.
+
+## Tests
+
+- `src/state/__tests__/vault-isolation.test.ts`: the key is non-extractable
+  and never stored, pages never receive `localSeeds`, signing, the
+  password-gated phrase, worker restarts.
+- `src/state/__tests__/ui-isolation.test.ts`: the import boundary.
+- `src/messaging/__tests__/vault-rpc.test.ts`: encoding, errors and
+  authorization.
+- `e2e/key-isolation.spec.ts`: the built extension with a seed wallet, from
+  unlock through Hub sign-in, signing, a send from the previous address,
+  showing the phrase and locking. Also a website's attempt to call the vault,
+  and a worker restart with a request waiting.
+
+Playwright attaches to the service worker, which stops Chrome from shutting it
+down when idle. The keepalive is therefore checked by hand: unlock, close every
+wallet page, wait more than 30 seconds without DevTools attached to the worker,
+and reopen the popup. It should still be unlocked.
