@@ -897,6 +897,7 @@ export default function Approve() {
   const [switchingNetwork, setSwitchingNetwork] = useState(false);
   const [confirmingMainnet, setConfirmingMainnet] = useState(false);
   const [psbtLargeOutflowAck, setPsbtLargeOutflowAck] = useState(false);
+  const [connectFailure, setConnectFailure] = useState<string | null>(null);
   const [archBalance, setArchBalance] = useState<ArchBalanceSnapshot | null>(null);
   const [tokenBalance, setTokenBalance] = useState<TokenBalanceSnapshot | null>(null);
   const [recipientArchBalance, setRecipientArchBalance] = useState<ArchBalanceSnapshot | null>(null);
@@ -1503,7 +1504,7 @@ export default function Approve() {
         if (!connectAddress) {
           throw new Error(`${selectedAccount.label} has no address on this network. Switch networks or reconnect it.`);
         }
-        await chrome.runtime.sendMessage({
+        const saved = await chrome.runtime.sendMessage({
           type: "APPROVE_CONNECT",
           requestId,
           origin: request.origin,
@@ -1524,12 +1525,14 @@ export default function Approve() {
             kind: selectedAccount.kind,
           },
         });
-        sendApproved({
-          address: connectAddress,
-          publicKey: selectedAccount.publicKeyHex,
-          archAddress: selectedAccount.archAddress,
-          kind: selectedAccount.kind,
-        });
+        // The service worker has answered the site either way, so a failed
+        // connection can't be retried from this window.
+        if (!saved?.ok) {
+          setConnectFailure(saved?.error ?? "The wallet didn't confirm the connection");
+          return;
+        }
+        setSuccess(true);
+        setTimeout(() => void closeThisExtensionWindow(), 1500);
         return;
       }
 
@@ -1785,6 +1788,27 @@ export default function Approve() {
             </svg>
           </div>
           <div style={{ fontWeight: 600 }}>Approved</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (connectFailure) {
+    return (
+      <div className="approve-page">
+        <div className="approve-body">
+          <div className="empty-state" role="alert">
+            <div className="empty-state-title">Couldn&apos;t connect this site</div>
+            <div className="empty-state-sub">
+              The connection wasn&apos;t saved. Close this window and connect again from the site.
+            </div>
+            <div className="empty-state-sub" style={{ overflowWrap: "anywhere" }}>{connectFailure}</div>
+          </div>
+        </div>
+        <div className="approve-footer">
+          <button className="btn btn-primary" onClick={() => void closeThisExtensionWindow()} autoFocus>
+            Close
+          </button>
         </div>
       </div>
     );
