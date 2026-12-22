@@ -11,7 +11,7 @@ export default function SpendCapNotice({ decision, password, onPasswordChange }:
   if (!decision || decision.ok) return null;
   const needsPassword = decision.code === "PASSWORD_REQUIRED";
   return (
-    <div style={{ marginTop: 8 }}>
+    <div className="approve-spend-cap">
       <div
         role="alert"
         className={`approve-risk ${needsPassword ? "approve-risk-warn" : "approve-risk-danger"}`}

@@ -2001,15 +2001,16 @@ export default function Approve() {
             )}
           </>
         )}
-
-        {!originRefusal && (
-          <SpendCapNotice
-            decision={spendDecision}
-            password={spendCapPassword}
-            onPasswordChange={setSpendCapPassword}
-          />
-        )}
       </div>
+
+      {/* Outside the scroll region so the reason Approve is disabled stays on screen. */}
+      {!originRefusal && (
+        <SpendCapNotice
+          decision={spendDecision}
+          password={spendCapPassword}
+          onPasswordChange={setSpendCapPassword}
+        />
+      )}
 
       <div className="approve-footer">
         <button

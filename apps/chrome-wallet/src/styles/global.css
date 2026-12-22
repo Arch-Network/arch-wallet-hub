@@ -4255,6 +4255,24 @@ button.address-chip-link:hover {
   padding: 16px;
 }
 
+/* Pinned between the request and the footer. It scrolls on its own in short
+   windows so it can't squeeze the request out. */
+.approve-spend-cap {
+  flex-shrink: 0;
+  max-height: 45%;
+  overflow-y: auto;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border-primary);
+}
+
+.approve-spend-cap .approve-risk {
+  margin-top: 0;
+}
+
+.approve-spend-cap + .approve-footer {
+  padding-block: 12px;
+}
+
 .approve-footer {
   display: flex;
   gap: 10px;
