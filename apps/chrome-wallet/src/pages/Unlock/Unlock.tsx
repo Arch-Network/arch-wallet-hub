@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import ForgotPasswordHelp from "../../components/ForgotPasswordHelp";
-import { hasRecoverableAccountHint, hasSeedWalletHint } from "../../state/wallet-store";
+import { hasRecoverableAccountHint, hasSeedWalletHint } from "../../state/account-hints";
 import ErrorBanner from "../../components/ErrorBanner";
 import ArchIcon from "../../components/ArchIcon";
 

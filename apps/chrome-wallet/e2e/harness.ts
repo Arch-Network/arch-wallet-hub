@@ -34,10 +34,34 @@ export async function openDapp(context: BrowserContext): Promise<Page> {
   return dapp;
 }
 
+/** Call the service worker's wallet-vault.ts as a wallet page does. */
+export function callVault(page: Page, method: string, ...args: unknown[]): Promise<any> {
+  return page.evaluate(
+    (message) => chrome.runtime.sendMessage(message),
+    { type: "WALLET_VAULT", method, args },
+  );
+}
+
+/** Stop the service worker, as Chrome does to reclaim memory. The next message starts a new one. */
+export async function stopServiceWorker(context: BrowserContext, page: Page): Promise<void> {
+  const cdp = await context.newCDPSession(page);
+  const stopped = new Promise<void>((resolve) =>
+    cdp.on("ServiceWorker.workerVersionUpdated", ({ versions }) => {
+      if (versions.some((v) => v.runningStatus === "stopped")) resolve();
+    }),
+  );
+  await cdp.send("ServiceWorker.enable");
+  await cdp.send("ServiceWorker.stopAllWorkers");
+  await stopped;
+  await cdp.detach();
+}
+
 /** Replace the extension's storage with `state` sealed under {@link PASSWORD}. */
 export async function writeKeystore(page: Page, state: object, unlocked: boolean): Promise<void> {
+  // Drops the key of the keystore being replaced.
+  await callVault(page, "lock");
   await page.evaluate(
-    async ({ state, password, unlocked }) => {
+    async ({ state, password }) => {
       const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -52,7 +76,7 @@ export async function writeKeystore(page: Page, state: object, unlocked: boolean
         { name: "PBKDF2", salt, iterations: 600_000, hash: "SHA-256" },
         passwordKey,
         { name: "AES-GCM", length: 256 },
-        true,
+        false,
         ["encrypt", "decrypt"],
       );
       const ciphertext = new Uint8Array(
@@ -76,11 +100,8 @@ export async function writeKeystore(page: Page, state: object, unlocked: boolean
         },
         arch_wallet_install_id: "e2e-install",
       });
-      if (unlocked) {
-        const rawKey = new Uint8Array(await crypto.subtle.exportKey("raw", key));
-        await chrome.storage.session.set({ arch_wallet_session_key: b64(rawKey) });
-      }
     },
-    { state, password: PASSWORD, unlocked },
+    { state, password: PASSWORD },
   );
+  if (unlocked) expect(await callVault(page, "unlock", PASSWORD)).toMatchObject({ ok: true });
 }

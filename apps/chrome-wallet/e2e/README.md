@@ -33,6 +33,11 @@ Covered flows:
   not reported as rejected when its window closes mid-send, answered after more
   than two minutes, and refused once expired; and Lock taking effect while the
   session cleanup hangs;
+- the encryption key and recovery phrases staying in the service worker while a
+  recovery-phrase wallet unlocks, signs in to the Hub, sends ARCH and BTC and
+  locks; a website refused by the wallet's internal messages; and a stopped
+  service worker coming back locked, with a waiting request still there after
+  Unlock;
 - `arch.getBalance()` through the real provider and bridge: its answer, and
   its errors for an unconnected site, a site without read access and a failed
   read;

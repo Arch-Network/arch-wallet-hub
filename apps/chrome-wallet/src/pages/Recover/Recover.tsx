@@ -73,7 +73,7 @@ import { encryptOtpCodeToBundle } from "@turnkey/crypto";
 import { TurnkeyClient } from "@turnkey/http";
 import { ApiKeyStamper } from "@turnkey/api-key-stamper";
 import { walletStore } from "../../state/wallet-store";
-import { keystore, scorePasswordStrength } from "../../crypto/keystore";
+import { keystoreStatus, scorePasswordStrength } from "../../crypto/keystore-public";
 import { createStandaloneHubClient, deriveArchAccountAddress } from "../../utils/sdk";
 import { generateRecoveryKeypair } from "../../crypto/turnkey-bundle";
 import { sessionManager } from "../../session/SessionManager";
@@ -109,8 +109,8 @@ type Step = "email" | "otp" | "pick" | "password" | "done";
 type KeystoreMode = "fresh" | "unlocked" | "locked";
 
 async function readKeystoreMode(): Promise<KeystoreMode> {
-  if (!(await keystore.isSealed())) return "fresh";
-  return (await keystore.isUnlocked()) ? "unlocked" : "locked";
+  if ((await keystoreStatus.getMigrationStatus()).kind !== "sealed") return "fresh";
+  return (await walletStore.isUnlocked()) ? "unlocked" : "locked";
 }
 
 /**

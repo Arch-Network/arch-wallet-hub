@@ -102,11 +102,11 @@ describe("pendingRequestsStore", () => {
 
   it("clearAll removes requests and the old single-map entry, but nothing else", async () => {
     storage.data.arch_wallet_pending_requests = { old: req("old") };
-    storage.data.arch_wallet_session_key = "kek";
+    storage.data.arch_wallet_unlocked = true;
     await pendingRequestsStore.set(req("a"));
     await pendingRequestsStore.set(req("b"));
     await pendingRequestsStore.clearAll();
-    expect(storage.data).toEqual({ arch_wallet_session_key: "kek" });
+    expect(storage.data).toEqual({ arch_wallet_unlocked: true });
   });
 
   it("dropLegacyMap removes only the old single-map entry", async () => {

@@ -50,9 +50,9 @@ screens were captured vs skipped (and why).
 Each is captured in both `light` and `dark`.
 
 The `unlock` screen uses a structurally valid but empty sealed keystore (same
-AES-GCM/PBKDF2 crypto as the app) with **no session key**. The data-rich
-screens use a separate encrypted synthetic wallet with a temporary session key
-and testnet fixture data. Neither state contains a real credential, private
+AES-GCM/PBKDF2 crypto as the app) that is **never unlocked**. The data-rich
+screens use a separate encrypted synthetic wallet, unlocked with its constant
+password, and testnet fixture data. Neither state contains a real credential, private
 key, or live account.
 
 ## Review captures

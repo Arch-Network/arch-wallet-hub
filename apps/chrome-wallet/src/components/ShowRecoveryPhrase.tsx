@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { WrongPasswordError } from "../crypto/keystore";
+import { WrongPasswordError } from "../crypto/keystore-public";
 import { walletStore } from "../state/wallet-store";
 import { keepWalletWindowOpen } from "../utils/wallet-autoclose";
 import ErrorBanner from "./ErrorBanner";

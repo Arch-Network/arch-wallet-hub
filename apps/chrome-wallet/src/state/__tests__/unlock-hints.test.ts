@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { keystore } from "../../crypto/keystore";
 import { deriveLocalTaprootAccounts } from "../../crypto/local-seed";
-import { DEFAULT_STATE, type AppState, type WalletAccount } from "../types";
-import { hasRecoverableAccountHint, hasSeedWalletHint, migrateState, walletStore } from "../wallet-store";
+import { DEFAULT_STATE, type StoredState, type WalletAccount } from "../types";
+import { hasRecoverableAccountHint, hasSeedWalletHint } from "../account-hints";
+import { migrateState } from "../wallet-migrations";
+import { walletStore } from "../wallet-store";
+import { provideVault } from "../vault-client";
+import { walletVault } from "../wallet-vault";
+
+provideVault(walletVault);
 
 const MNEMONIC =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -20,7 +26,7 @@ const seed: WalletAccount = {
 };
 const passkey: WalletAccount = { ...seed, id: "res-1", kind: "turnkey", authMethod: "passkey", localKeys: undefined };
 
-const stateWith = (...accounts: WalletAccount[]): AppState => ({
+const stateWith = (...accounts: WalletAccount[]): StoredState => ({
   ...DEFAULT_STATE,
   initialized: true,
   accounts,

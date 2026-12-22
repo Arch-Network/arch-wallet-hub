@@ -61,9 +61,9 @@ vi.mock("../../../utils/log", () => ({
   applyDiagnosticsRuntime() {},
 }));
 
-vi.mock("../../../crypto/keystore", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../crypto/keystore")>()),
-  keystore: { getMigrationStatus: async () => ({ kind: "fresh" }) },
+vi.mock("../../../crypto/keystore-public", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../crypto/keystore-public")>()),
+  keystoreStatus: { getMigrationStatus: async () => ({ kind: "fresh" }) },
 }));
 
 vi.mock("../../../utils/indexer", async (importOriginal) => {

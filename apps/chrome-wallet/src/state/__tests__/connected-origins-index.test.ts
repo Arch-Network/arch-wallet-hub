@@ -6,8 +6,12 @@ import {
   syncConnectedOriginsIndex,
 } from "../connected-origins-index";
 import { walletStore } from "../wallet-store";
+import { provideVault } from "../vault-client";
+import { walletVault } from "../wallet-vault";
 import { keystore } from "../../crypto/keystore";
 import { DEFAULT_SITE_PERMISSIONS, DEFAULT_STATE, type AppState } from "../types";
+
+provideVault(walletVault);
 
 function stubLocalStorage() {
   const local: Record<string, unknown> = {};
