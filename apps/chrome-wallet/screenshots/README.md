@@ -81,6 +81,12 @@ of an approval window), a 360×600 narrow side panel, and a
 occurs in the side panel. `history-failure` makes the Bitcoin history endpoint
 return 502 to capture the error state.
 
+`capture-security.ts` adds, in light and dark: mainnet approvals of an ARCH and
+an unknown-token transfer, the passkey banner during a passkey approval (popup
+and wide side panel), the recovery phrase step, and the ceremony page the
+extension injects into `passkey.html` (stubbed, so nothing reaches
+wallet.arch.network).
+
 Fixture responses follow each indexer endpoint's real shape: sub-routes
 (`/txs`, `/utxo`, `/runes`, `/inscriptions`) are matched before the address
 summary. CoinGecko is intercepted with a fixed BTC price and no ARCH entry,

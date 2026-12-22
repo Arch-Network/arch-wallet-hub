@@ -9,10 +9,11 @@ export const EXTENSION_DIR = path.join(APP_ROOT, ".output", "chrome-mv3");
 export const PASSWORD = "e2e-test-password";
 
 /** The built extension in a fresh Chromium profile. */
-export function launchExtension(): Promise<BrowserContext> {
+export function launchExtension(colorScheme: "light" | "dark" = "light"): Promise<BrowserContext> {
   return chromium.launchPersistentContext(mkdtempSync(path.join(tmpdir(), "arch-wallet-e2e-")), {
     headless: true,
     channel: "chromium",
+    colorScheme,
     viewport: { width: 400, height: 640 },
     args: [`--disable-extensions-except=${EXTENSION_DIR}`, `--load-extension=${EXTENSION_DIR}`],
   });

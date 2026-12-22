@@ -87,12 +87,13 @@ export async function makeDeterministicWalletSeed(
   accounts: Array<Record<string, unknown>>,
   activeAccountId: string,
   connectedSites: Record<string, unknown> = {},
+  network: "testnet4" | "mainnet" = "testnet4",
 ): Promise<StorageSeed> {
   const keystore = await sealState({
     schemaVersion: 5,
     initialized: true,
     locked: false,
-    network: "testnet4",
+    network,
     activeAccountId,
     accounts,
     connectedSites,
