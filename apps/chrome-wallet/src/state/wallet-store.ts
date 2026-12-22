@@ -633,9 +633,13 @@ export const walletStore = {
     await savePlaintextState(state);
   },
 
-  /** Retrieve the BIP-39 mnemonic for a `kind === "local"` account. */
-  async getLocalSeed(accountId: string): Promise<string | null> {
-    const state = await this.requireUnlockedState();
+  /**
+   * The recovery phrase of a `kind === "local"` account, for showing to
+   * the user. Needs the password again: an unlocked wallet left open
+   * must not be enough to read it. Throws WrongPasswordError.
+   */
+  async getLocalSeed(accountId: string, password: string): Promise<string | null> {
+    const state = (await keystore.readWithPassword(password)) as Partial<AppState>;
     return state.localSeeds?.[accountId] ?? null;
   },
 

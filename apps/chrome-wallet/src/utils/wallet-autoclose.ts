@@ -45,6 +45,23 @@ export interface WalletHoldState {
 
 type AutoCloseAction = "close" | "wait" | "stay";
 
+/**
+ * Screens in this window that must survive losing focus, such as one
+ * showing a recovery phrase while the user writes it down elsewhere.
+ */
+let keepOpenCount = 0;
+
+/** Keep this window open, focused or not, until the returned function is called. */
+export function keepWalletWindowOpen(): () => void {
+  keepOpenCount += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    keepOpenCount -= 1;
+  };
+}
+
 let holdChain: Promise<void> = Promise.resolve();
 let blurTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -262,6 +279,7 @@ export function installWalletWindowAutoClose(): void {
   };
 
   const check = async () => {
+    if (keepOpenCount > 0) return;
     const startup = Date.now() - openedAt < STARTUP_GRACE_MS;
     let blocked = startup;
     if (!blocked) blocked = await dismissBlocked();
@@ -298,6 +316,7 @@ export function installWalletWindowAutoClose(): void {
 export function __resetWalletAutoCloseForTests(): void {
   holdChain = Promise.resolve();
   suppressUntil = 0;
+  keepOpenCount = 0;
   if (blurTimer) clearTimeout(blurTimer);
   blurTimer = undefined;
 }

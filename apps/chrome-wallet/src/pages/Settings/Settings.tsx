@@ -7,6 +7,7 @@ import { truncateAddress } from "../../utils/format";
 import { identityAddress, resolveAccountAddresses } from "../../state/account-addresses";
 import { isViewingLegacyKey, legacyLocalKeyOn } from "../../state/local-account-keys";
 import { NETWORK_NAME } from "../../components/LegacyAddressNotice";
+import ShowRecoveryPhrase from "../../components/ShowRecoveryPhrase";
 import { signerInfo } from "../../wallets/capabilities";
 import CopyButton from "../../components/CopyButton";
 import RecoverViaEmailCta from "../../components/RecoverViaEmailCta";
@@ -646,6 +647,7 @@ export default function Settings() {
                 Export seed or private key
               </button>
             )}
+            {isLocalAccount(activeAccount) && <ShowRecoveryPhrase key={activeAccount.id} accountId={activeAccount.id} />}
           </div>
         </div>
       )}

@@ -78,3 +78,37 @@ describe("keystore cross-realm lock", () => {
     expect(await popup.read()).toEqual({ n: 2 });
   });
 });
+
+describe("readWithPassword", () => {
+  const PHRASE = "a recovery phrase";
+
+  beforeEach(() => {
+    installChromeStorage();
+  });
+
+  it("needs the password even while the wallet is unlocked", async () => {
+    const keystore = await loadRealm();
+    await keystore.seal("correct horse", { localSeeds: { a: PHRASE } });
+    expect(await keystore.isUnlocked()).toBe(true);
+    await expect(keystore.readWithPassword("wrong horse")).rejects.toMatchObject({ name: "WrongPasswordError" });
+    await expect(keystore.readWithPassword("")).rejects.toMatchObject({ name: "WrongPasswordError" });
+    expect(await keystore.readWithPassword("correct horse")).toEqual({ localSeeds: { a: PHRASE } });
+  });
+
+  it("doesn't unlock a locked wallet", async () => {
+    const keystore = await loadRealm();
+    await keystore.seal("correct horse", {});
+    await keystore.lock();
+    await keystore.readWithPassword("correct horse");
+    expect(await keystore.isUnlocked()).toBe(false);
+  });
+
+  it("is the only way to a stored seed", async () => {
+    const keystore = await loadRealm();
+    const { walletStore } = await import("../../state/wallet-store");
+    await keystore.seal("correct horse", { localSeeds: { a: PHRASE } });
+    await expect(walletStore.getLocalSeed("a", "wrong horse")).rejects.toMatchObject({ name: "WrongPasswordError" });
+    expect(await walletStore.getLocalSeed("a", "correct horse")).toBe(PHRASE);
+    expect(await walletStore.getLocalSeed("other", "correct horse")).toBeNull();
+  });
+});

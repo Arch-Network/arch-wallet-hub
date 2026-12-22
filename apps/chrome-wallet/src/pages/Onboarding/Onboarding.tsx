@@ -36,6 +36,8 @@ import { isSpentRecoveryChallenge } from "../../state/recovery-session";
 import { createArchPasskey } from "../../session/passkey-hosted";
 import { passkeyUserName } from "../../session/passkey-webauthn";
 import RecoveryDisclosure from "../../components/RecoveryDisclosure";
+import RecoveryPhraseGrid from "../../components/RecoveryPhraseGrid";
+import { keepWalletWindowOpen } from "../../utils/wallet-autoclose";
 import ArchLogoAnimated from "../../components/ArchLogoAnimated";
 import { externalWalletAdapters, getExternalWalletAdapter } from "../../wallets/external-wallets";
 import { BridgeError } from "../../wallets/bridge/errors";
@@ -273,6 +275,11 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   const [seedBackedUpChecked, setSeedBackedUpChecked] = useState(false);
   const [importMnemonicInput, setImportMnemonicInput] = useState("");
   const [seedCopied, setSeedCopied] = useState(false);
+
+  // The new phrase exists only on this screen until setup finishes, and
+  // the user has to leave the window to write it down or fetch one.
+  const onSeedPath = wizardMethod === "seed";
+  useEffect(() => (onSeedPath ? keepWalletWindowOpen() : undefined), [onSeedPath]);
   // Step 0 asks intent first; "Create" then asks passkey vs email.
   const [createChoice, setCreateChoice] = useState(false);
   // Set when the chosen wallet isn't installed; rendered beside the error.
@@ -1159,7 +1166,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           localMnemonic: mnemonic,
         });
       }
-      onComplete();
+      finishOnboarding();
     } catch (e: any) {
       if (!isCurrentAttempt(attempt)) return;
       setError(e?.message || "Failed to set up local wallet");
@@ -1175,7 +1182,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     beginAttempt,
     isCurrentAttempt,
     walletName,
-    onComplete,
+    finishOnboarding,
   ]);
 
   const submitWizard = useCallback(() => {
@@ -1577,30 +1584,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
                 </div>
                 {seedMode === "create" ? (
                   <div className="onboarding-field">
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "repeat(3, 1fr)",
-                        gap: "6px",
-                        marginBottom: "10px",
-                      }}
-                    >
-                      {generatedMnemonic.split(" ").map((word, idx) => (
-                        <div
-                          key={idx}
-                          style={{
-                            padding: "6px 8px",
-                            borderRadius: "6px",
-                            background: "rgba(255, 255, 255, 0.06)",
-                            fontSize: "12px",
-                            fontFamily: "monospace",
-                          }}
-                        >
-                          <span style={{ opacity: 0.5, marginRight: "4px" }}>{idx + 1}.</span>
-                          {word}
-                        </div>
-                      ))}
-                    </div>
+                    <RecoveryPhraseGrid phrase={generatedMnemonic} />
                     <div style={{ display: "flex", gap: "8px", marginBottom: "10px" }}>
                       <button
                         type="button"
