@@ -294,7 +294,7 @@ function AppRoutes() {
 
   if (isApproveRoute) {
     return (
-      <div className="app-container" data-network={state.network}>
+      <div className="app-container approve-shell" data-network={state.network}>
         <div className="app-body" style={{ paddingTop: 8 }}>
           <ActivityPinger />
           <Routes>

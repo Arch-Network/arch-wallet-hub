@@ -5009,6 +5009,43 @@ button.address-chip-link:hover {
   z-index: 100;
 }
 
+/* Approvals name the network on mainnet too. The corner tag is the same as
+   testnet's, in ink so it reads as a label rather than a warning. */
+.approve-shell[data-network="mainnet"] {
+  box-shadow: inset 0 2px 0 0 var(--color-cta);
+}
+
+.approve-shell[data-network="mainnet"]::before {
+  content: "MAINNET";
+  position: absolute;
+  top: 0;
+  right: 0;
+  background: var(--color-cta);
+  color: var(--color-on-cta);
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 700;
+  pointer-events: none;
+  z-index: 100;
+}
+
+.approve-shell[data-network]::before {
+  padding: 3px 9px;
+  letter-spacing: 0.06em;
+  border-bottom-left-radius: var(--radius-chip);
+}
+
+/* While approving, the passkey banner takes its own row above the request
+   instead of floating over it, so it can't cover Approve or Reject and the
+   footer doesn't move when it appears. */
+#root:has(> .approve-shell) > .passkey-wait {
+  position: static;
+  order: -1;
+  flex-shrink: 0;
+  transform: none;
+  margin: 8px auto;
+}
+
 /* ─── Phase 1.7 / 2.2 Approve dapp header ─────────────────────────────── */
 
 .approve-dapp-header {
@@ -5070,13 +5107,19 @@ button.address-chip-link:hover {
   text-overflow: ellipsis;
 }
 
-.approve-dapp-badge {
-  font-size: 9px;
+/* Same geometry as `.badge`. */
+.approve-dapp-badge,
+.transfer-amount-tag {
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  line-height: 1.4;
   font-weight: 700;
-  padding: 3px 6px;
-  border-radius: 4px;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.approve-dapp-badge {
   flex-shrink: 0;
 }
 
@@ -5146,11 +5189,7 @@ button.address-chip-link:hover {
 .transfer-amount-tag {
   display: inline-block;
   margin-left: 8px;
-  padding: 2px 6px;
-  border-radius: 4px;
   vertical-align: middle;
-  font-size: 11px;
-  font-weight: 700;
   background: rgba(230, 168, 23, 0.15);
   color: var(--color-warning-text);
 }
