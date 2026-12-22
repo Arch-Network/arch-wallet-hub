@@ -10,6 +10,7 @@ import Header from "../../src/components/Header";
 import ConnectionBanner from "../../src/components/ConnectionBanner";
 import PasskeyWaitBanner from "../../src/components/PasskeyWaitBanner";
 import NavBar from "../../src/components/NavBar";
+import RouteSettle from "../../src/components/RouteSettle";
 import SideNav from "../../src/components/SideNav";
 import { useApiStatus } from "../../src/hooks/useApiStatus";
 import Unlock from "../../src/pages/Unlock/Unlock";
@@ -233,6 +234,7 @@ function AppRoutes() {
   const apiStatusEnabled = state.initialized && !state.locked;
   const { status: networkStatus, retry: retryApi } = useApiStatus({ enabled: apiStatusEnabled });
   const location = useLocation();
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   const isApproveRoute = location.pathname.startsWith("/approve/");
   const isRecoverRoute = location.pathname.startsWith("/recover");
@@ -322,10 +324,11 @@ function AppRoutes() {
           }}
         />
         <ConnectionBanner status={networkStatus} onRetry={retryApi} showHubWarning={showHubWarning} />
-        <div className={bodyClass}>
+        <div className={bodyClass} ref={bodyRef}>
           <RouteRestorer />
           <ActivityPinger />
           <Suspense fallback={spinner}>
+            <RouteSettle target={bodyRef} />
             <Routes>
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/send" element={<Send networkStatus={networkStatus} />} />
