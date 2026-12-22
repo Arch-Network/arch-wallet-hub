@@ -10,6 +10,8 @@ export type SwapValidation =
   | { kind: "no-account" }
   | { kind: "needs-onboarding" }
   | { kind: "empty" }
+  | { kind: "balance-loading" }
+  | { kind: "balance-unavailable" }
   | { kind: "exceeds-balance"; available: number; symbol: string }
   | { kind: "quote-loading" }
   | { kind: "quote-failed"; message: string }
@@ -34,6 +36,10 @@ function labelFor(validation: SwapValidation, isSubmitting: boolean): ReactNode 
       return "Initialize account above to enable swap";
     case "empty":
       return "Enter an amount";
+    case "balance-loading":
+      return "Loading balance…";
+    case "balance-unavailable":
+      return "Balance unavailable";
     case "exceeds-balance":
       return `Insufficient ${validation.symbol}`;
     case "quote-loading":

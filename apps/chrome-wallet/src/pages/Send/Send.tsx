@@ -7,14 +7,13 @@ import type { NetworkStatus } from "../../hooks/useApiStatus";
 import {
   getClient,
   hubUserIdForAccount,
-  deriveArchAccountAddress,
   formatWalletHubError,
   isWalletHubAuthError,
   isWalletHubUnknownResourceError,
   resetHubConfigToDefaults,
 } from "../../utils/sdk";
 import { getIndexer } from "../../utils/indexer";
-import { fetchWalletOverview } from "../../utils/wallet-overview";
+import { loadFailureMessage } from "../../utils/load-failure";
 import { isWrongNetworkAddress, detectBtcNetwork } from "../../utils/addressNetwork";
 import {
   btcAddressReady,
@@ -55,7 +54,6 @@ import {
 import BtcFeeTierPicker from "../../components/BtcFeeTierPicker";
 import { formatBtc, formatArch, formatTokenAmount, formatArchId, formatBtcUsd, formatUsd, truncateAddress } from "../../utils/format";
 import { useBtcUsdPrice } from "../../hooks/useBtcUsdPrice";
-import { enrichIndexerTokens } from "../../utils/enrich-token";
 import { walletStore } from "../../state/wallet-store";
 import {
   clearSendForm,
@@ -99,28 +97,18 @@ import {
 import { displayAmountUsd, tokenUsdValue, usdPerUnitForMint } from "../../utils/token-usd";
 import { isArchName, isAnsEnabledForNetwork, resolveName, type NameResolution } from "../../utils/name-service";
 import ErrorBanner from "../../components/ErrorBanner";
+import LoadErrorBanner from "../../components/LoadErrorBanner";
 import {
   pollSigningRequestOutcome,
   submitSigningRequestSafely,
   type HubSubmitOutcome,
 } from "../../utils/hub-submit-outcome";
+import { useSendBalances, type TokenHolding } from "./useSendBalances";
 
 type AssetType = "btc" | "arch" | "apl";
 type RecipientResolution =
   | { status: "idle" | "resolving" | "invalid"; result: null }
   | { status: "resolved"; result: NameResolution };
-
-interface TokenHolding {
-  mint: string;
-  tokenAccount?: string;
-  balance: number;
-  rawAmount: string;
-  decimals: number;
-  symbol?: string;
-  name?: string;
-  uiAmount: string;
-  image?: string;
-}
 
 /**
  * Single source of truth for the asset chip rendered in every Send step.
@@ -176,6 +164,8 @@ function renderAssetIcon(
   );
 }
 
+const NO_TOKENS: TokenHolding[] = [];
+
 interface BtcPrepareResult {
   psbtHex: string;
   psbtBase64: string;
@@ -215,6 +205,11 @@ const ASSET_META: Record<AssetType, { label: string; unit: string }> = {
 
 interface SendProps {
   networkStatus?: NetworkStatus;
+}
+
+/** Shown in place of a balance that isn't known, so it can't read as zero. */
+function unknownBalanceLabel(status: "loading" | "error" | "loaded"): string {
+  return status === "error" ? "Unavailable" : "Loading...";
 }
 
 function btcUsdSubtitle(sats: number, btcUsd: number | null): string | null {
@@ -289,16 +284,6 @@ export default function Send({ networkStatus }: SendProps) {
   const [otpAccount, setOtpAccount] = useState<WalletAccount | null>(null);
   const [btcAmountMode, setBtcAmountMode] = useState<"btc" | "usd">("btc");
   const [btcUsdAmount, setBtcUsdAmount] = useState("");
-
-  const [btcConfirmed, setBtcConfirmed] = useState<number>(0);
-  const [btcPending, setBtcPending] = useState<number>(0);
-  // Sats locked in inscription / rune outputs. Drives the MAX button
-  // (caps at spendable, not total) and the asset-row subtitle. Stays
-  // 0 on mainnet during sync since the indexer omits the field.
-  const [btcProtected, setBtcProtected] = useState<number>(0);
-  const [btcLoaded, setBtcLoaded] = useState(false);
-  const [archBalance, setArchBalance] = useState<string | null>(null);
-  const [tokensHeld, setTokensHeld] = useState<TokenHolding[]>([]);
 
   const [btcPrepare, setBtcPrepare] = useState<BtcPrepareResult | null>(null);
   const [preparing, setPreparing] = useState(false);
@@ -416,115 +401,17 @@ export default function Send({ networkStatus }: SendProps) {
   // the balance shown here (an Xverse payment balance is not).
   const btcIdentity = activeAccount ? identityAddress(activeAccount, state.network) ?? "" : "";
 
-  useEffect(() => {
-    if (!activeAccount) return;
-    // Balances on screen belong to the previous account / network (or
-    // address): don't show them, or let MAX use them, until this load
-    // lands. A slow load for the previous one must not land after it.
-    let cancelled = false;
-    setBtcLoaded(false);
-    setBtcConfirmed(0);
-    setBtcPending(0);
-    setBtcProtected(0);
-    setArchBalance(null);
-    setTokensHeld((prev) => (prev.length ? [] : prev));
-    const timeout = setTimeout(() => {
-      if (!btcLoaded) setBtcLoaded(true);
-      setArchBalance((prev) => prev ?? "0");
-    }, 8000);
-
-    const loadBalances = async () => {
-      const indexer = await getIndexer();
-      const archAddr =
-        activeAccount.archAddress ||
-        (activeAccount.publicKeyHex ? deriveArchAccountAddress(activeAccount.publicKeyHex) : "");
-      const btcAddr = btcIdentity;
-
-      try {
-        const o = await fetchWalletOverview(indexer, {
-          inputAddress: activeAccount.btcAddress,
-          archAccountAddress: archAddr,
-          btcAddress: btcAddr,
-        });
-        if (cancelled) return;
-        const btcSummary = o.btc.summary as any;
-        let confirmed = 0;
-        let pending = 0;
-
-        if (btcSummary?.chain_stats) {
-          confirmed = (btcSummary.chain_stats.funded_txo_sum ?? 0) - (btcSummary.chain_stats.spent_txo_sum ?? 0);
-          pending = (btcSummary.mempool_stats?.funded_txo_sum ?? 0) - (btcSummary.mempool_stats?.spent_txo_sum ?? 0);
-        } else if (Array.isArray(btcSummary?.outputs)) {
-          for (const utxo of btcSummary.outputs) {
-            const val = Number(utxo.value ?? 0);
-            if (utxo.spent?.spent) continue;
-            if (utxo.status?.confirmed) {
-              confirmed += val;
-            } else {
-              pending += val;
-            }
-          }
-        } else if (typeof btcSummary?.value === "number") {
-          confirmed = btcSummary.value;
-        }
-
-        setBtcConfirmed(confirmed);
-        setBtcPending(pending);
-        setBtcProtected(
-          typeof btcSummary?.protected_value === "number"
-            ? btcSummary.protected_value
-            : 0
-        );
-        setBtcLoaded(true);
-
-        const lamports = o.arch.account?.lamports_balance ?? 0;
-        setArchBalance(String(lamports));
-      } catch {
-        if (cancelled) return;
-        setBtcLoaded(true);
-        setArchBalance("0");
-      }
-
-      try {
-        const tokenAddr = archAddr || activeAccount.btcAddress;
-        const tokens = await indexer.getAccountTokens(tokenAddr);
-        const rawTokens = tokens?.tokens ?? [];
-        // Route through the shared enrichment pipeline so the wallet's
-        // known-mints registry (e.g. wrapped BTC → "aBTC") wins over
-        // raw indexer fields. This keeps the asset picker, send form,
-        // and confirmation step consistent with the Tokens/Dashboard
-        // pages.
-        const enriched = await enrichIndexerTokens(rawTokens, state.network, indexer);
-        if (cancelled) return;
-        const held: TokenHolding[] = enriched.map((e) => ({
-          mint: e.mint,
-          tokenAccount: e.tokenAccount || undefined,
-          balance: e.balance,
-          rawAmount: String(e.balance),
-          decimals: e.decimals,
-          symbol: e.symbol,
-          name: e.name,
-          uiAmount: e.uiAmount,
-          image: e.image,
-        }));
-        setTokensHeld(held);
-      } catch {
-        if (!cancelled) setTokensHeld([]);
-      }
-    };
-    loadBalances();
-    return () => {
-      cancelled = true;
-      clearTimeout(timeout);
-    };
-  }, [
-    activeAccount?.id,
-    activeAccount?.btcAddress,
-    activeAccount?.archAddress,
-    activeAccount?.publicKeyHex,
+  const { btc, archLamports, tokens, reload: reloadBalances } = useSendBalances(
+    activeAccount ?? null,
     btcIdentity,
     state.network,
-  ]);
+  );
+  const btcLoaded = btc.status === "loaded";
+  const { confirmed: btcConfirmed, pending: btcPending, protectedSats: btcProtected } = btcLoaded
+    ? btc.value
+    : { confirmed: 0, pending: 0, protectedSats: 0 };
+  const archBalance = archLamports.status === "loaded" ? archLamports.value : null;
+  const tokensHeld = tokens.status === "loaded" ? tokens.value : NO_TOKENS;
 
   // ── Form-state persistence (chrome.storage.session) ───────────
   //
@@ -1220,6 +1107,7 @@ export default function Send({ networkStatus }: SendProps) {
   const btcRecipient = checkBtcAddress(recipient, state.network);
 
   if (step === 1) {
+    const failedLoad = [btc, archLamports, tokens].find((b) => b.status === "error");
     return (
       <>
         <div className="page-header" style={{ marginBottom: 18 }}>
@@ -1228,6 +1116,12 @@ export default function Send({ networkStatus }: SendProps) {
         </div>
         {switchNotice && <div className="warning-banner" role="status">{switchNotice}</div>}
         {error && <ErrorBanner message={error} />}
+        {failedLoad && (
+          <LoadErrorBanner
+            message={loadFailureMessage(failedLoad.error, "some balances")}
+            onRetry={reloadBalances}
+          />
+        )}
         <div className="send-asset-list">
           <button
             className="card send-asset-card"
@@ -1247,7 +1141,7 @@ export default function Send({ networkStatus }: SendProps) {
                 <div className="send-asset-balance">
                   {btcLoaded
                     ? formatBtc(btcConfirmed + btcPending)
-                    : "Loading..."}
+                    : unknownBalanceLabel(btc.status)}
                 </div>
                 {btcLoaded && btcUsdSubtitle(btcConfirmed + btcPending, btcUsd) && (
                   <div className="send-asset-usd">
@@ -1271,7 +1165,7 @@ export default function Send({ networkStatus }: SendProps) {
               </div>
               <div className="send-asset-balance-wrap">
                 <div className="send-asset-balance-label">Available</div>
-                <div className="send-asset-balance">{archBalance !== null ? formatArch(archBalance) : "Loading..."}</div>
+                <div className="send-asset-balance">{archBalance !== null ? formatArch(archBalance) : unknownBalanceLabel(archLamports.status)}</div>
               </div>
             </div>
           </button>
@@ -1304,7 +1198,9 @@ export default function Send({ networkStatus }: SendProps) {
                 {renderAssetIcon("apl", null)}
                 <div className="asset-info">
                   <div className="asset-name">APL Tokens</div>
-                  <div className="asset-sub">No tokens held</div>
+                  <div className="asset-sub">
+                    {tokens.status === "loaded" ? "No tokens held" : unknownBalanceLabel(tokens.status)}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1370,6 +1266,7 @@ export default function Send({ networkStatus }: SendProps) {
     // Pending is excluded too -- prepareBtcSend only walks confirmed
     // UTXOs, so a MAX based on pending would always fail.
     const btcSpendableSats = Math.max(0, btcConfirmed - btcProtected);
+    const assetBalance = asset === "btc" ? btc : asset === "arch" ? archLamports : tokens;
     // Show spendable as the headline figure for BTC. If protected
     // sats exist, append a "+0.001 BTC locked" tail so the user
     // understands the gap between this number and their dashboard
@@ -1382,7 +1279,7 @@ export default function Send({ networkStatus }: SendProps) {
         ? formatArch(archBalance)
         : asset === "apl" && selectedToken
           ? `${selectedToken.uiAmount} ${selectedToken.symbol || ""}`.trim()
-          : "—";
+          : unknownBalanceLabel(assetBalance.status);
     const availableUsd = asset === "apl" && selectedToken
       ? tokenBalanceUsdLabel(selectedToken, state.network, btcUsd)
       : null;
@@ -1510,6 +1407,12 @@ export default function Send({ networkStatus }: SendProps) {
 
         {switchNotice && <div className="warning-banner" role="status">{switchNotice}</div>}
         {error && <ErrorBanner message={error} />}
+        {assetBalance.status === "error" && (
+          <LoadErrorBanner
+            message={loadFailureMessage(assetBalance.error, `your ${assetLabel} balance`)}
+            onRetry={reloadBalances}
+          />
+        )}
 
         <div className="form-field">
           <div className="form-field-header">
