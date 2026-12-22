@@ -5084,10 +5084,15 @@ button.address-chip-link:hover {
   line-height: 1.2;
   font-weight: 700;
   letter-spacing: 1px;
-  padding: 2px 8px;
+  padding: 1px 8px;
   border-bottom-left-radius: 6px;
   pointer-events: none;
   z-index: 100;
+}
+
+/* Drop the header row below the corner tag without changing the header's height. */
+.app-container[data-network="testnet4"] .header-inner {
+  padding-block: 18px 10px;
 }
 
 /* Approvals name the network on mainnet too. The corner tag is the same as
