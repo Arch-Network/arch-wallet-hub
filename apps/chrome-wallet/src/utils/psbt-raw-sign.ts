@@ -44,8 +44,11 @@ import * as bitcoin from "bitcoinjs-lib";
  * `SIGN_RAW_PAYLOAD_V2` with `HASH_FUNCTION_NO_OP` +
  * `PAYLOAD_ENCODING_HEXADECIMAL` returns exactly this shape; see
  * `Signer.signArchPayload` for the wiring.
+ *
+ * `prevoutScript` is the P2TR script the input spends, for signers that
+ * hold more than one key.
  */
-export type Sign32ByteDigest = (digestHex: string) => Promise<string>;
+export type Sign32ByteDigest = (digestHex: string, prevoutScript: Uint8Array) => Promise<string>;
 
 /**
  * True if any output in `psbt` is an OP_RETURN data carrier. The
@@ -168,7 +171,7 @@ export async function signPsbtViaRawSighash(
       );
     }
 
-    const sigHex = await sign32(Buffer.from(digestRaw).toString("hex"));
+    const sigHex = await sign32(Buffer.from(digestRaw).toString("hex"), prevoutScripts[i]!);
     const sigBytes = Buffer.from(sigHex, "hex");
     if (sigBytes.length !== 64) {
       throw new Error(

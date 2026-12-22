@@ -43,10 +43,7 @@ describe("LocalSeedSigner", () => {
 
   it("signs Arch payload, Arch message hash, and PSBT locally", async () => {
     const acct = localAccount();
-    const signer = new LocalSeedSigner(acct, async () => ({
-      mnemonic: TEST_MNEMONIC,
-      network: "testnet4",
-    }));
+    const signer = new LocalSeedSigner(acct, async () => TEST_MNEMONIC);
 
     const payloadRes = await signer.signArchPayload({
       signingRequestId: "req-1",

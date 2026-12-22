@@ -35,6 +35,7 @@ import { isAnsEnabledForNetwork, openAnsManager } from "../../utils/name-service
 import ArchIcon from "../../components/ArchIcon";
 import PortfolioHero from "../../components/PortfolioHero";
 import { AddressGapNotice } from "../../components/AddressGapNotice";
+import { LegacyAddressNotice } from "../../components/LegacyAddressNotice";
 import { signerInfo } from "../../wallets/capabilities";
 import { BtcAddressBreakdown } from "./BtcAddressBreakdown";
 import { TokenIcon } from "../../components/TokenIcon";
@@ -832,6 +833,7 @@ export default function Dashboard() {
         </div>
       )}
       {activeAccount && <AddressGapNotice account={activeAccount} network={state.network} />}
+      {activeAccount && <LegacyAddressNotice account={activeAccount} network={state.network} />}
 
       {balancesReady ? (
         <>

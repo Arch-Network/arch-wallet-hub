@@ -5,6 +5,8 @@ import { walletStore } from "../../state/wallet-store";
 import { invalidateClientCache } from "../../utils/sdk";
 import { truncateAddress } from "../../utils/format";
 import { identityAddress, resolveAccountAddresses } from "../../state/account-addresses";
+import { isViewingLegacyKey, legacyLocalKeyOn } from "../../state/local-account-keys";
+import { NETWORK_NAME } from "../../components/LegacyAddressNotice";
 import { signerInfo } from "../../wallets/capabilities";
 import CopyButton from "../../components/CopyButton";
 import RecoverViaEmailCta from "../../components/RecoverViaEmailCta";
@@ -113,6 +115,9 @@ export default function Settings() {
     () => activeAccount ? resolveAccountAddresses(activeAccount, state.network).records : [],
     [activeAccount, state.network]
   );
+
+  const legacyKey = activeAccount && legacyLocalKeyOn(activeAccount, state.network);
+  const viewingLegacyKey = !!activeAccount && isViewingLegacyKey(activeAccount, state.network);
 
   useEffect(() => {
     setConnectedSites(state.connectedSites);
@@ -609,6 +614,26 @@ export default function Settings() {
                 <CopyButton text={activeAccount.publicKeyHex} />
               </div>
             </div>
+            {legacyKey && (
+              <div style={{ marginTop: 8 }}>
+                <div className="input-label">Previous {NETWORK_NAME[state.network]} Address</div>
+                <div className="address-chip address-chip-wrap">
+                  <span className="mono address-chip-value" style={{ fontSize: 11 }}>
+                    {legacyKey.btcAddress}
+                  </span>
+                </div>
+                <p style={{ fontSize: 11, color: "var(--text-muted)", margin: "6px 0" }}>
+                  Shown by earlier versions. Don't receive here again. View it to move out anything it still holds.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-full"
+                  onClick={() => void walletStore.setViewLegacyLocalKey(activeAccount.id, !viewingLegacyKey)}
+                >
+                  {viewingLegacyKey ? "Back to current address" : "View previous address"}
+                </button>
+              </div>
+            )}
             {isTurnkeyAccount(activeAccount) && (
               <button
                 type="button"

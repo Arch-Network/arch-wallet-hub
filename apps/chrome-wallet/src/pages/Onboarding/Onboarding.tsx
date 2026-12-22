@@ -49,11 +49,12 @@ import {
   type WalletAuthConnection,
 } from "../../wallets/wallet-auth";
 import {
-  deriveLocalTaprootAccount,
+  deriveLocalTaprootAccounts,
   generateMnemonic12,
   normalizeMnemonicPhrase,
   validateMnemonicPhrase,
 } from "../../crypto/local-seed";
+import { legacyLocalKeyFrom } from "../../state/local-account-keys";
 
 interface OnboardingProps {
   onComplete: () => void;
@@ -1130,16 +1131,20 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     try {
       const existingState = await walletStore.getState().catch(() => null);
       const network = existingState?.network ?? "testnet4";
-      const derived = deriveLocalTaprootAccount(mnemonic, network);
+      const localKeys = deriveLocalTaprootAccounts(mnemonic);
       if (!isCurrentAttempt(attempt)) return;
 
       const id = `local-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`;
       const account: WalletAccount = {
         id,
         label: walletName.trim() || "Seed Wallet",
-        btcAddress: derived.btcAddress,
-        publicKeyHex: derived.publicKeyHex,
-        archAddress: derived.archAddress,
+        ...localKeys[network],
+        localKeys,
+        // An imported phrase may have been used with a build up to 0.10.3,
+        // which created wallets on testnet4 and showed that key on mainnet.
+        ...(seedMode === "import"
+          ? { legacyLocalKey: legacyLocalKeyFrom(localKeys, "testnet4") }
+          : {}),
         kind: "local",
         turnkeyResourceId: "",
         organizationId: "",

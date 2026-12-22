@@ -11,7 +11,7 @@ import * as ecc from "@bitcoinerlab/secp256k1";
 import { HDKey } from "@scure/bip32";
 import { generateMnemonic, mnemonicToSeedSync, validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english";
-import type { NetworkId } from "../state/types";
+import type { LocalAccountKey, NetworkId } from "../state/types";
 import { bitcoinTaprootAccount } from "./turnkey-material";
 import { deriveArchAccountAddress } from "../utils/sdk";
 import {
@@ -22,12 +22,6 @@ import {
 import { signPsbtViaRawSighash } from "../utils/psbt-raw-sign";
 
 bitcoin.initEccLib(ecc);
-
-export interface LocalTaprootAccount {
-  btcAddress: string;
-  publicKeyHex: string;
-  archAddress: string;
-}
 
 /** Normalize user-entered mnemonic text (trim, collapse whitespace, lowercase). */
 export function normalizeMnemonicPhrase(phrase: string): string {
@@ -46,19 +40,21 @@ export function validateMnemonicPhrase(phrase: string): boolean {
   return validateMnemonic(normalized, wordlist);
 }
 
-function deriveTaprootChild(mnemonic: string, network: NetworkId): {
+function rootFromMnemonic(mnemonic: string): HDKey {
+  const normalized = normalizeMnemonicPhrase(mnemonic);
+  if (!validateMnemonic(normalized, wordlist)) {
+    throw new Error("Invalid BIP-39 recovery phrase");
+  }
+  return HDKey.fromMasterSeed(mnemonicToSeedSync(normalized));
+}
+
+function deriveTaprootChild(root: HDKey, network: NetworkId): {
   privateKey: Uint8Array;
   publicKey: Uint8Array;
   internalPubkey: Uint8Array;
   btcAddress: string;
   outputPubkey: Uint8Array;
 } {
-  const normalized = normalizeMnemonicPhrase(mnemonic);
-  if (!validateMnemonic(normalized, wordlist)) {
-    throw new Error("Invalid BIP-39 recovery phrase");
-  }
-  const seed = mnemonicToSeedSync(normalized);
-  const root = HDKey.fromMasterSeed(seed);
   const spec = bitcoinTaprootAccount(network);
   const child = root.derive(spec.path);
   if (!child.privateKey || !child.publicKey) {
@@ -90,23 +86,46 @@ function deriveTaprootChild(mnemonic: string, network: NetworkId): {
 export function deriveLocalTaprootAccount(
   mnemonic: string,
   network: NetworkId,
-): LocalTaprootAccount {
-  const { publicKey, btcAddress } = deriveTaprootChild(mnemonic, network);
-  const publicKeyHex = bytesToHex(publicKey);
-  const archAddress = deriveArchAccountAddress(publicKeyHex);
-  return { btcAddress, publicKeyHex, archAddress };
+): LocalAccountKey {
+  return accountKeyFor(rootFromMnemonic(mnemonic), network);
 }
 
+/** {@link deriveLocalTaprootAccount} for every network, stretching the phrase once. */
+export function deriveLocalTaprootAccounts(mnemonic: string): Record<NetworkId, LocalAccountKey> {
+  const root = rootFromMnemonic(mnemonic);
+  return { mainnet: accountKeyFor(root, "mainnet"), testnet4: accountKeyFor(root, "testnet4") };
+}
+
+function accountKeyFor(root: HDKey, network: NetworkId): LocalAccountKey {
+  const { publicKey, btcAddress } = deriveTaprootChild(root, network);
+  const publicKeyHex = bytesToHex(publicKey);
+  return { btcAddress, publicKeyHex, archAddress: deriveArchAccountAddress(publicKeyHex) };
+}
+
+const SIGNING_PATHS: readonly NetworkId[] = ["mainnet", "testnet4"];
+
 /**
- * Compute the BIP-341 key-path tweaked private key for signing digests
- * verifiable against the P2TR output key (`bc1p...` / `tb1p...`).
+ * The BIP-341 tweaked private key behind the P2TR output key `outputKey`.
+ *
+ * Chosen by what is being signed for, never by the selected network:
+ * builds up to 0.10.3 showed the testnet path's key as a `bc1p...`
+ * address, so mainnet outputs may be locked to either path.
  */
-function deriveTweakedTaprootPrivateKey(
-  mnemonic: string,
-  network: NetworkId,
-): { tweakedPrivateKey: Uint8Array; btcAddress: string } {
-  const { privateKey, publicKey, internalPubkey, btcAddress } =
-    deriveTaprootChild(mnemonic, network);
+function tweakedPrivateKeyFor(root: HDKey, outputKey: Uint8Array): Uint8Array {
+  const wanted = bytesToHex(outputKey);
+  for (const network of SIGNING_PATHS) {
+    const child = deriveTaprootChild(root, network);
+    if (bytesToHex(child.outputPubkey) === wanted) return tweakPrivateKey(child);
+  }
+  throw new Error("This wallet's recovery phrase doesn't control the address being signed for.");
+}
+
+function tweakPrivateKey(child: {
+  privateKey: Uint8Array;
+  publicKey: Uint8Array;
+  internalPubkey: Uint8Array;
+}): Uint8Array {
+  const { privateKey, publicKey, internalPubkey } = child;
   const evenPrivKey =
     publicKey[0] === 0x03 ? ecc.privateNegate(privateKey) : privateKey;
   const tweak = bitcoin.crypto.taggedHash("TapTweak", Buffer.from(internalPubkey));
@@ -114,16 +133,22 @@ function deriveTweakedTaprootPrivateKey(
   if (!tweaked) {
     throw new Error("Failed to tweak Taproot private key");
   }
-  return { tweakedPrivateKey: tweaked, btcAddress };
+  return tweaked;
+}
+
+/** x-only output key of a `bc1p...` / `tb1p...` address. */
+function outputKeyOf(taprootAddress: string): Uint8Array {
+  return bitcoin.address.fromBech32(taprootAddress).data;
 }
 
 /**
  * BIP-340 Schnorr-sign a raw 32-byte digest (hex) with the tweaked
- * Taproot key. Returns a 64-byte (r||s) lowercase hex signature.
+ * Taproot key of `signerAddress`. Returns a 64-byte (r||s) lowercase hex
+ * signature.
  */
 export function signLocalArchPayload(
   mnemonic: string,
-  network: NetworkId,
+  signerAddress: string,
   payloadHex: string,
 ): string {
   const digest = hexToBytes(payloadHex);
@@ -132,50 +157,45 @@ export function signLocalArchPayload(
       `signLocalArchPayload: expected 32-byte digest, got ${digest.length} bytes`,
     );
   }
-  const { tweakedPrivateKey } = deriveTweakedTaprootPrivateKey(mnemonic, network);
-  const sig = ecc.signSchnorr(digest, tweakedPrivateKey);
+  const key = tweakedPrivateKeyFor(rootFromMnemonic(mnemonic), outputKeyOf(signerAddress));
+  const sig = ecc.signSchnorr(digest, key);
   return bytesToHex(sig);
 }
 
 /**
  * Compute the BIP-322 Taproot sighash over `messageHashHex` (as UTF-8
  * hex string, matching Arch validators and `SessionStampedSigner`) and
- * Schnorr-sign it with the local Taproot key.
+ * Schnorr-sign it with the Taproot key of `signerAddress`.
  */
 export function signLocalArchMessageHash(
   mnemonic: string,
-  network: NetworkId,
+  signerAddress: string,
   messageHashHex: string,
 ): string {
-  const { tweakedPrivateKey, btcAddress } = deriveTweakedTaprootPrivateKey(
-    mnemonic,
-    network,
-  );
   const sighash = computeBip322ToSignTaprootSighash({
-    signerAddress: btcAddress,
+    signerAddress,
     message: messageHashHex,
   });
-  const sig = ecc.signSchnorr(sighash, tweakedPrivateKey);
-  return bytesToHex(sig);
+  return signLocalArchPayload(mnemonic, signerAddress, bytesToHex(sighash));
 }
 
 /**
  * Sign a P2TR PSBT locally by computing each input's BIP-341 key-path
  * sighash and populating `tapKeySig` with a 64-byte Schnorr signature.
+ * Each input is signed with the key its prevout is locked to.
  */
 export async function signLocalPsbt(
   mnemonic: string,
-  network: NetworkId,
   psbtHex: string,
   inputsToSign?: readonly number[],
 ): Promise<string> {
-  const { tweakedPrivateKey } = deriveTweakedTaprootPrivateKey(mnemonic, network);
+  const root = rootFromMnemonic(mnemonic);
   const parsed = bitcoin.Psbt.fromHex(psbtHex);
   await signPsbtViaRawSighash(
     parsed,
-    async (digestHex) => {
-      const sig = ecc.signSchnorr(hexToBytes(digestHex), tweakedPrivateKey);
-      return bytesToHex(sig);
+    async (digestHex, prevoutScript) => {
+      const key = tweakedPrivateKeyFor(root, prevoutScript.subarray(2));
+      return bytesToHex(ecc.signSchnorr(hexToBytes(digestHex), key));
     },
     inputsToSign,
   );

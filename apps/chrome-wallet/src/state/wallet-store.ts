@@ -32,6 +32,7 @@ import { ensureHubSession } from "../utils/hub-session";
 import { clearAllHubTokens } from "../utils/hub-session-store";
 import { readOpenAsPreference, writeOpenAsPreference } from "./open-as-preference";
 import { permissionsForConnect, spendingCapsOf } from "./site-permissions";
+import { applyLocalKey, migrateLocalAccount } from "./local-account-keys";
 
 const LEGACY_EC2_HUB_BASE_URL = "http://44.222.123.237:3005";
 /**
@@ -434,6 +435,11 @@ export function migrateState(stateInput: any): { state: AppState; migrated: bool
     }
   }
 
+  for (const acct of state.accounts) {
+    if (acct.kind !== "local") continue;
+    if (migrateLocalAccount(acct, state.localSeeds?.[acct.id], state.network)) migrated = true;
+  }
+
   if (migrateApiConfig(state)) migrated = true;
 
   if (state.openAs !== "popup" && state.openAs !== "sidepanel") {
@@ -771,6 +777,21 @@ export const walletStore = {
   async setNetwork(network: NetworkId): Promise<void> {
     const state = await this.requireUnlockedState();
     state.network = network;
+    for (const account of state.accounts) applyLocalKey(account, network);
+    await savePlaintextState(state);
+  },
+
+  /**
+   * Switch a seed account between its standard address and the one older
+   * builds showed on this network (see local-account-keys.ts), so funds
+   * received there can be sent out.
+   */
+  async setViewLegacyLocalKey(accountId: string, view: boolean): Promise<void> {
+    const state = await this.requireUnlockedState();
+    const account = state.accounts.find((a) => a.id === accountId);
+    if (!account?.legacyLocalKey) return;
+    account.viewLegacyLocalKey = view;
+    applyLocalKey(account, state.network);
     await savePlaintextState(state);
   },
 
