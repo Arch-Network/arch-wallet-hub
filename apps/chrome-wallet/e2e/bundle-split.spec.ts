@@ -109,6 +109,7 @@ test.describe("Split bundles", () => {
     await expect.poll(() => loaded("Dashboard")).toBe(true);
 
     const screens = {
+      Prime: "/prime",
       Send: "/send",
       Receive: "/receive",
       History: "/history",
