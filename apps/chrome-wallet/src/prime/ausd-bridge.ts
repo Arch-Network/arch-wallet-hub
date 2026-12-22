@@ -21,6 +21,8 @@ const AUSD_MINT = "b8586267326264db356ca4c92b61dee74b4510cb95488897191d18520b3b1
 const SESSION_SLACK_MS = 30_000;
 const PHASES = ["observed", "source_confirmed", "source_finalized", "minted"];
 
+const SOLANA_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
 /**
  * Native USDC on each network, by route. A route the bridge points at any
  * other token is left out, so the wallet never asks for the wrong one.
@@ -28,7 +30,7 @@ const PHASES = ["observed", "source_confirmed", "source_finalized", "minted"];
 const USDC_BY_ROUTE: Record<number, string> = {
   1: "eip155:1/erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
   2: "eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-  19: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  19: `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:${SOLANA_USDC}`,
   20: "eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831",
 };
 

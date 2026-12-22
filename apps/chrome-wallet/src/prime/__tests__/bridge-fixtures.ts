@@ -90,6 +90,7 @@ export const READYZ = {
   current: { mint: MINT, paused: { deposits: false, withdrawals: false, merges: false, reserves: false }, low_liquidity: false },
 };
 
+const SOLANA_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const usdcRoute = (route_id: number, source_asset: string) => ({
   route_id,
   receipt_mint: AUSD_MINT,
@@ -105,7 +106,7 @@ export const AUSD_CONFIG = {
   receipt_assets: [{ mint: AUSD_MINT, decimals: 6, destinations: ["wallet", "lend", "perps"] }],
   routes: [
     usdcRoute(1, "eip155:1/erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"),
-    usdcRoute(19, "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"),
+    usdcRoute(19, `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:${SOLANA_USDC}`),
   ],
   pauses: { deposits_paused: false, withdrawals_paused: false },
 };
