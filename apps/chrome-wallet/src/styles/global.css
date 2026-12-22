@@ -3509,6 +3509,32 @@ html[data-layout="fluid"] .account-switcher-label {
   margin-bottom: 8px;
 }
 
+.collectibles-art {
+  position: relative;
+}
+
+.collectibles-art-card {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  width: 76px;
+  height: 92px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-card);
+  border-radius: 16px;
+  background: var(--surface-subtle);
+  transform: rotate(-10deg);
+}
+
+.collectibles-art-card + .collectibles-art-card {
+  left: 36px;
+  background: var(--surface-card);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.1);
+  transform: rotate(4deg);
+}
+
 /* ═══════════════════ Sections ═══════════════════ */
 
 .section {
