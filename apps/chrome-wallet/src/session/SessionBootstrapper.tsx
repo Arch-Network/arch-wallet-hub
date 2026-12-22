@@ -657,7 +657,7 @@ export default function SessionBootstrapper({
                   title={`Use "${acct.label}" instead`}
                 >
                   {acct.label}{" "}
-                  <span style={{ color: "var(--text-muted)", fontSize: 10 }}>
+                  <span style={{ color: "var(--text-muted)", fontSize: 11 }}>
                     ({acct.authMethod})
                   </span>
                 </button>

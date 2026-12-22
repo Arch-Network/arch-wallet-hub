@@ -2,16 +2,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as bitcoin from "bitcoinjs-lib";
 import * as ecc from "@bitcoinerlab/secp256k1";
 import { WalletHubClient, WalletHubError } from "@arch-network/wallet-hub-sdk";
+import { keystore } from "../../crypto/keystore";
 import { deriveLocalTaprootAccounts } from "../../crypto/local-seed";
 import { legacyLocalKeyFrom } from "../../state/local-account-keys";
 import { DEFAULT_STATE, type WalletAccount } from "../../state/types";
 import { walletStore } from "../../state/wallet-store";
+import { provideVault } from "../../state/vault-client";
+import { walletVault } from "../../state/wallet-vault";
 import { extractSchnorrHexFromWalletSignature } from "../bip322-witness";
 import { computeBip322ToSignTaprootSighash, hexToBytes } from "../bip322";
 import { ensureHubSession } from "../hub-session";
 import { hubSignerForAccount } from "../hub-signer";
 import { getClient, invalidateClientCache } from "../sdk";
 import { ensureSwapSigningSession } from "../swap-onboarding";
+
+provideVault(walletVault);
 
 const tokens = vi.hoisted(() => new Map<string, string>());
 
@@ -70,8 +75,10 @@ beforeEach(() => {
     hubApiKey: "key",
     accounts: [seed],
     activeAccountId: seed.id,
-    localSeeds: { [seed.id]: MNEMONIC },
   };
+  vi.spyOn(keystore, "read").mockImplementation(async () =>
+    structuredClone({ ...state, localSeeds: { [seed.id]: MNEMONIC } }),
+  );
   vi.spyOn(walletStore, "getState").mockResolvedValue(state);
   vi.spyOn(walletStore, "requireUnlockedState").mockResolvedValue(state);
   client.createExternalSessionChallenge.mockImplementation(async ({ address }) => ({

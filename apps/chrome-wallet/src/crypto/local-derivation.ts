@@ -1,8 +1,6 @@
 /**
  * BIP-39 phrase handling and BIP-86 Taproot key derivation. Kept apart
- * from signing (local-seed.ts) because the wallet store, and with it the
- * service worker, needs addresses but never signs; the signing side pulls
- * in bip322-js.
+ * from signing (local-seed.ts), which only the service worker does.
  */
 import * as bitcoin from "bitcoinjs-lib";
 import * as ecc from "@bitcoinerlab/secp256k1";

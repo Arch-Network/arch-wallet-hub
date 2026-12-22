@@ -65,7 +65,7 @@ export function InscriptionThumb({ indexer, summary, size = 56 }: InscriptionThu
     background: "var(--surface-subtle)",
     color: "var(--text-muted)",
     fontFamily: "var(--font-mono, monospace)",
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: 600,
     letterSpacing: 0.3
   };

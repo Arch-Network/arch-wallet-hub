@@ -1,8 +1,12 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { provideVault } from "../vault-client";
 import { walletStore } from "../wallet-store";
+import { walletVault } from "../wallet-vault";
 import { keystore } from "../../crypto/keystore";
 import { DEFAULT_STATE } from "../types";
 import { OPEN_AS_KEY } from "../open-as-preference";
+
+provideVault(walletVault);
 
 describe("toolbar preference persistence", () => {
   let local: Record<string, unknown>;

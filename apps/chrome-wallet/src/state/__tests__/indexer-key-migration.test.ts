@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   LEAKED_INDEXER_API_KEY,
   migrateApiConfig,
-} from "../wallet-store";
+} from "../wallet-migrations";
 import { DEFAULT_INDEXER_API_KEY } from "../../utils/explorer-config";
 import { INDEXER_BASE_URL } from "../../utils/explorer-config";
 import { DEFAULT_HUB_API_KEY } from "../types";

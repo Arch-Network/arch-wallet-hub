@@ -14,6 +14,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams } from "react-router-dom";
 import { computeDisplayHash } from "@arch-network/wallet-hub-sdk";
 import { useWallet } from "../../hooks/useWallet";
+import { KeystoreLockedError } from "../../crypto/keystore-public";
 import { walletStore } from "../../state/wallet-store";
 import { identityAddress, resolveAccountAddresses } from "../../state/account-addresses";
 import { hasConfirmedMainnet, markMainnetConfirmed } from "../../utils/mainnet-confirm";
@@ -1475,6 +1476,11 @@ export default function Approve() {
     setLoading(true);
     setError(null);
     try {
+      // The service worker may have restarted, which locks the wallet,
+      // since this page last looked. Going on would use the default Hub
+      // and could still hold the claim when the user approves again.
+      await walletStore.requireUnlockedState();
+
       // Re-open the Turnkey signing session at the point of signing.
       // Otherwise an idle-locked wallet (or a wallet whose session TTL
       // elapsed in the background) bounces the dapp with
@@ -1762,6 +1768,7 @@ export default function Approve() {
         // notification on top would be confusing duplication.
         if (
           !(e instanceof RequestClaimError) &&
+          !(e instanceof KeystoreLockedError) &&
           (request?.type === "SEND_TRANSFER" || request?.type === "SEND_TOKEN_TRANSFER")
         ) {
           void notifyTxFailed({

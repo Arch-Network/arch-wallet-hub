@@ -7,10 +7,9 @@ import {
   normalizeMnemonicPhrase,
   deriveLocalTaprootAccount,
   signLocalArchPayload,
-  signLocalArchMessageHash,
   signLocalPsbt,
 } from "../local-seed";
-import { hexToBytes, computeBip322ToSignTaprootSighash } from "../../utils/bip322";
+import { hexToBytes } from "../../utils/bip322";
 import { deriveArchAccountAddress } from "../../utils/sdk";
 import { reEncodeTaprootAddress } from "../../utils/addressNetwork";
 
@@ -70,24 +69,6 @@ describe("local-seed", () => {
     expect(() =>
       signLocalArchPayload(TEST_MNEMONIC, btcAddress, "aabb"),
     ).toThrow("expected 32-byte digest");
-  });
-
-  it("signs an Arch message hash via BIP-322 Taproot sighash", () => {
-    const acct = deriveLocalTaprootAccount(TEST_MNEMONIC, "testnet4");
-    const messageHashHex = "11".repeat(32);
-    const sigHex = signLocalArchMessageHash(
-      TEST_MNEMONIC,
-      acct.btcAddress,
-      messageHashHex,
-    );
-    expect(sigHex).toHaveLength(128);
-
-    const sighash = computeBip322ToSignTaprootSighash({
-      signerAddress: acct.btcAddress,
-      message: messageHashHex,
-    });
-    const outputKey = bitcoin.address.fromBech32(acct.btcAddress).data;
-    expect(ecc.verifySchnorr(sighash, outputKey, hexToBytes(sigHex))).toBe(true);
   });
 
   it("signs a P2TR PSBT locally and produces a finalizable transaction", async () => {
@@ -185,10 +166,6 @@ describe("signing for the address, not the selected network", () => {
     const digest = "ab".repeat(32);
     const payloadSig = signLocalArchPayload(TEST_MNEMONIC, address, digest);
     expect(ecc.verifySchnorr(hexToBytes(digest), outputKey(address), hexToBytes(payloadSig))).toBe(true);
-
-    const hashSig = signLocalArchMessageHash(TEST_MNEMONIC, address, digest);
-    const sighash = computeBip322ToSignTaprootSighash({ signerAddress: address, message: digest });
-    expect(ecc.verifySchnorr(sighash, outputKey(address), hexToBytes(hashSig))).toBe(true);
   });
 
   it("refuses to sign for an address the phrase doesn't control", () => {

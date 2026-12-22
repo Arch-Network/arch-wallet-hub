@@ -113,7 +113,7 @@ export default function TestRecoveryEmailButton({ email, resourceId }: Props) {
 
       <p
         style={{
-          fontSize: 10,
+          fontSize: 11,
           color: "var(--text-muted)",
           marginTop: 8,
           marginBottom: 0,

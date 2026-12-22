@@ -4,26 +4,26 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppState } from "../types";
-import { loadRealm, stubExtensionStorage, stubWebLocks, walletAccount, walletState } from "./extension-realms";
+import { openPage, startWorker, stubExtensionStorage, stubWebLocks, walletAccount, walletState } from "./extension-realms";
 
 const PASSWORD = "correct horse";
 const KEYSTORE = "arch_wallet_keystore";
 const SITE = "https://dapp.example";
 
-type Realm = Awaited<ReturnType<typeof loadRealm>>;
+type Page = Awaited<ReturnType<typeof openPage>>;
 
 describe("encrypted state written from several contexts", () => {
   let storage: ReturnType<typeof stubExtensionStorage>;
   let locks: ReturnType<typeof stubWebLocks>;
-  let popup: Realm;
-  let sidePanel: Realm;
-  let worker: Realm;
+  let popup: Page;
+  let sidePanel: Page;
+  let worker: Awaited<ReturnType<typeof startWorker>>;
 
   beforeEach(async () => {
     storage = stubExtensionStorage();
     locks = stubWebLocks();
-    [popup, sidePanel, worker] = [await loadRealm(), await loadRealm(), await loadRealm()];
-    await popup.keystore.seal(PASSWORD, walletState());
+    [worker, popup, sidePanel] = [await startWorker(), await openPage(), await openPage()];
+    await worker.keystore.seal(PASSWORD, walletState());
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -32,7 +32,7 @@ describe("encrypted state written from several contexts", () => {
 
   /** What a user would get after typing the password in a new window. */
   const stored = async (password = PASSWORD) =>
-    (await (await loadRealm()).keystore.readWithPassword(password)) as AppState;
+    (await worker.keystore.readWithPassword(password)) as AppState;
   const site = (origin: string) => ({ origin, connectedAt: 1, accountId: "a" });
 
   it("keeps every change made at the same time", async () => {
@@ -93,8 +93,6 @@ describe("encrypted state written from several contexts", () => {
   });
 
   it("keeps changes made during a password change, readable with the new password", async () => {
-    // Every context has the old key cached.
-    await Promise.all([popup, sidePanel, worker].map((r) => r.keystore.read()));
     await Promise.all([
       sidePanel.walletStore.setAutoLockMinutes(7),
       popup.walletStore.changePassword(PASSWORD, "battery staple"),
@@ -109,14 +107,14 @@ describe("encrypted state written from several contexts", () => {
     await expect(stored(PASSWORD)).rejects.toMatchObject({ name: "WrongPasswordError" });
     // And nobody was locked out by it.
     expect(await worker.keystore.read()).toMatchObject({ autoLockMinutes: 7 });
-    expect(await popup.keystore.isUnlocked()).toBe(true);
+    expect(await popup.walletStore.isUnlocked()).toBe(true);
   });
 
   it("a password change doesn't unlock a wallet that was locked meanwhile", async () => {
     const changing = popup.walletStore.changePassword(PASSWORD, "battery staple");
     await worker.walletStore.lock();
     await changing;
-    expect(await popup.keystore.isUnlocked()).toBe(false);
+    expect(await popup.walletStore.isUnlocked()).toBe(false);
     expect(await stored("battery staple")).toMatchObject({ activeAccountId: "a" });
   });
 
@@ -139,7 +137,7 @@ describe("encrypted state written from several contexts", () => {
 
   it("saving a migrated state keeps a change made after it was read", async () => {
     const old = { ...walletState(), schemaVersion: 1 };
-    await popup.keystore.seal(PASSWORD, old);
+    await worker.keystore.seal(PASSWORD, old);
     await Promise.all([
       popup.walletStore.getState(),
       worker.walletStore.connectSite(SITE, site(SITE)),
