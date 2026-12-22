@@ -1,3 +1,6 @@
+@import "./surfaces.css";
+@import "./motion.css";
+
 /* ───────────────────────── Self-hosted fonts ─────────────────────────
    MV3 CSP + offline support forbid remote @import from Google Fonts, so
    the two OFL families are bundled in `public/fonts/` and loaded here.
@@ -1177,7 +1180,7 @@ html[data-layout="fluid"] .account-switcher-label {
   margin: -14px -14px 10px;
   position: relative;
   overflow: hidden;
-  background: transparent;
+  background: var(--hero-band-bg);
 }
 
 .balance-hero > * {
@@ -1282,16 +1285,16 @@ html[data-layout="fluid"] .account-switcher-label {
   background: var(--surface-card);
   border: 1px solid var(--border-card);
   border-radius: var(--radius-tile);
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--surface-machined-shadow);
   color: var(--text-primary);
   font-size: 12px;
   font-weight: 600;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color 0.15s, box-shadow 0.2s;
 }
 
 .action-btn:hover:not(:disabled) {
   border-color: var(--border-field);
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--surface-machined-shadow-hover);
 }
 
 .action-btn:disabled {
@@ -3216,10 +3219,7 @@ html[data-layout="fluid"] .account-switcher-label {
   padding: 10px;
   background: #ffffff;
   border-radius: var(--radius-card);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.08) inset,
-    0 10px 24px rgba(0, 0, 0, 0.3),
-    0 0 0 1px color-mix(in srgb, var(--color-primary) 25%, transparent);
+  box-shadow: var(--qr-bezel-shadow);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3858,9 +3858,7 @@ button.address-chip-link:hover {
   gap: 14px;
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.04) inset,
-    0 12px 32px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--surface-machined-shadow);
 }
 
 .onboarding-section-label {
@@ -4024,10 +4022,11 @@ button.address-chip-link:hover {
   background: var(--bg-card);
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-input);
+  box-shadow: var(--surface-machined-shadow);
   cursor: pointer;
   text-align: left;
-  transition: transform 0.15s ease, border-color 0.15s ease,
-              background 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.28s var(--ease-spring-gentle), border-color 0.15s ease,
+              background 0.15s ease, box-shadow 0.2s ease;
   color: var(--text-primary);
   font-family: inherit;
   width: 100%;
@@ -4038,14 +4037,13 @@ button.address-chip-link:hover {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--color-primary) 6%, transparent);
   transform: translateY(-1px);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--surface-machined-shadow-hover);
 }
 
 .onboarding-choice-card[data-selected="true"] {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--color-primary) 12%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-primary) 35%, transparent),
-              0 8px 22px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--surface-selected-shadow);
 }
 
 .onboarding-choice-card[data-selected="true"]::after {
@@ -6160,7 +6158,7 @@ button.address-chip-link:hover {
 
 :root {
   --ease-settle: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-spring: var(--ease-spring-snappy);
   --hero-glow: 22%;
 }
 
@@ -6324,15 +6322,15 @@ button.address-chip-link:hover {
 
   .action-btn {
     position: relative;
-    transition: transform 0.24s var(--ease-spring), border-color 0.15s, box-shadow 0.2s;
+    transition: transform 0.36s var(--ease-spring-snappy), border-color 0.15s, box-shadow 0.2s;
   }
 
   .action-btn-icon svg {
-    transition: transform 0.3s var(--ease-spring);
+    transition: transform 0.38s var(--ease-spring-snappy);
   }
 
   .dashboard-links .link-btn {
-    transition: transform 0.2s var(--ease-spring), border-color 0.15s, background 0.15s, color 0.15s;
+    transition: transform 0.32s var(--ease-spring-gentle), border-color 0.15s, background 0.15s, color 0.15s;
   }
 
   @media (hover: hover) and (pointer: fine) {

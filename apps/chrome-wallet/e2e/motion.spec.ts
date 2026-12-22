@@ -104,11 +104,14 @@ test.describe("Motion", () => {
 
   test("recovery phrase and key export screens hold still", async () => {
     await popup.goto(baseUrl);
+    await expect(popup.locator(".signal-field-canvas")).toHaveCount(1);
     await popup.locator(".onboarding-choice-card-title", { hasText: "Create a new wallet" }).click();
+    await expect(popup.locator(".signal-field-canvas")).toHaveCount(1);
     await popup.waitForTimeout(1_000);
     await takeMotion();
     await popup.getByText("Recovery phrase (12 words)").click();
     await expect(popup.getByRole("group", { name: "Recovery phrase" })).toBeVisible();
+    await expect(popup.locator(".signal-field-canvas")).toHaveCount(0);
     await popup.getByRole("button", { name: "Import existing" }).click();
     await popup.getByRole("button", { name: "Create new phrase" }).click();
     await popup.getByRole("button", { name: "Copy phrase" }).click();
@@ -142,6 +145,21 @@ test.describe("Motion", () => {
     await popup.locator(".app-nav").getByRole("button", { name: "Settings" }).click();
     await expect(popup.locator(".segmented").first()).toBeVisible();
     expect(await takeMotion()).toEqual([]);
+  });
+
+  test("unlock shows the signal field and shakes the vault card on wrong password", async () => {
+    await openWallet("/dashboard", { unlocked: false });
+    await expect(popup.locator(".unlock .signal-field-canvas")).toHaveCount(1);
+    await expect(popup.locator(".unlock-vault-card")).toBeVisible();
+    await expect(popup.locator(".unlock-logo-ring")).toHaveCount(1);
+    await takeMotion();
+
+    await popup.locator("#unlock-password").fill("wrong-password-123");
+    await popup.getByRole("button", { name: "Unlock", exact: true }).click();
+    await expect(popup.locator("#unlock-error")).toContainText("Incorrect password");
+    await expect(popup.locator(".unlock-vault-card")).toHaveClass(/has-error/);
+    const motion = await takeMotion();
+    expect(motion).toContain("unlock-vault-shake");
   });
 });
 

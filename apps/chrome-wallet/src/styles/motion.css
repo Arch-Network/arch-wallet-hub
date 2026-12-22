@@ -1,0 +1,161 @@
+/* ───────────────────────── Physical Spring Curves & Surface Motion ─────────────────────────
+   Real CSS linear() spring curves, Receive badge sheen, staggered onboarding
+   choice entrance, Unlock keystroke ring pulse, and wrong-password shake.
+   All decorative motion stays strictly inside prefers-reduced-motion: no-preference
+   and never targets Approve, BlindSign, ExportKey, RecoveryPhrase, Recover,
+   ImportWallet, Send Review, or Onboarding's seed step. */
+
+:root {
+  /* Physically-derived damped harmonic oscillator spring curves */
+  --ease-spring-snappy: linear(
+    0,
+    0.011 1.5%,
+    0.044 3.2%,
+    0.175 7%,
+    0.436 13.5%,
+    0.696 20%,
+    0.889 27%,
+    1.006 34.5%,
+    1.056 42.5%,
+    1.058 50%,
+    1.037 59%,
+    1.015 69%,
+    1.002 80%,
+    0.999 90%,
+    1
+  );
+  --ease-spring-gentle: linear(
+    0,
+    0.008 1.8%,
+    0.032 3.8%,
+    0.125 8%,
+    0.312 14.5%,
+    0.535 22%,
+    0.733 30%,
+    0.88 38.5%,
+    0.971 47.5%,
+    1.017 57%,
+    1.028 66.5%,
+    1.02 76%,
+    1.008 86%,
+    1.001 94%,
+    1
+  );
+}
+
+/* Receive primary icon badge sheen layer */
+.action-btn-primary .action-btn-icon {
+  position: relative;
+  overflow: hidden;
+}
+
+.action-btn-primary .action-btn-icon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent calc(var(--sheen-pos) - 28%),
+    color-mix(in oklch, #ffffff 42%, transparent) var(--sheen-pos),
+    transparent calc(var(--sheen-pos) + 28%)
+  );
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Receive badge @property sheen sweep on hover */
+  @media (hover: hover) and (pointer: fine) {
+    .action-btn-primary:hover:not(:disabled) .action-btn-icon::after {
+      --sheen-pos: 240%;
+      transition: --sheen-pos 560ms var(--ease-settle);
+    }
+  }
+
+  /* 40ms staggered linear() spring entrance for IntentStep / CreateMethodStep */
+  .onboarding-choice-stagger > .onboarding-choice-card {
+    animation: choice-spring-in 380ms var(--ease-spring-snappy) backwards;
+  }
+
+  .onboarding-choice-stagger > .onboarding-choice-card:nth-child(1) {
+    animation-delay: 20ms;
+  }
+
+  .onboarding-choice-stagger > .onboarding-choice-card:nth-child(2) {
+    animation-delay: 60ms;
+  }
+
+  .onboarding-choice-stagger > .onboarding-choice-card:nth-child(3) {
+    animation-delay: 100ms;
+  }
+
+  .onboarding-choice-stagger > .onboarding-choice-card:nth-child(4) {
+    animation-delay: 140ms;
+  }
+
+  .onboarding-choice-card {
+    transition:
+      transform 280ms var(--ease-spring-gentle),
+      border-color 150ms ease,
+      background 150ms ease,
+      box-shadow 200ms ease;
+  }
+
+  /* Unlock concentric hairline ring keystroke pulse (180ms ambient rhythm) */
+  .unlock-logo-ring.is-pulsing {
+    animation: unlock-ring-pulse 180ms ease-out;
+  }
+
+  /* Unlock wrong-password damped-spring horizontal shake + --color-negative border flash */
+  .unlock-vault-card.is-error-shake {
+    animation:
+      unlock-vault-shake 420ms ease-out,
+      unlock-vault-border-flash 520ms ease-out;
+  }
+}
+
+@keyframes choice-spring-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+
+@keyframes unlock-ring-pulse {
+  0% {
+    transform: scale(1);
+    border-color: var(--unlock-ring-border);
+  }
+  42% {
+    transform: scale(1.085);
+    border-color: var(--unlock-ring-pulse-border);
+  }
+  100% {
+    transform: scale(1);
+    border-color: var(--unlock-ring-border);
+  }
+}
+
+@keyframes unlock-vault-shake {
+  0% { transform: translateX(0); }
+  14% { transform: translateX(-8px); }
+  30% { transform: translateX(7px); }
+  46% { transform: translateX(-5px); }
+  62% { transform: translateX(3.5px); }
+  78% { transform: translateX(-1.5px); }
+  90% { transform: translateX(0.5px); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes unlock-vault-border-flash {
+  0% {
+    border-color: var(--color-negative);
+    box-shadow:
+      var(--surface-machined-shadow),
+      0 0 0 2px color-mix(in oklch, var(--color-negative) 28%, transparent);
+  }
+  100% {
+    border-color: color-mix(in oklch, var(--color-negative) 65%, var(--border-card));
+    box-shadow: var(--surface-machined-shadow);
+  }
+}

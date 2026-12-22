@@ -10,6 +10,7 @@ import { isAnsEnabledForNetwork, openAnsManager, resolvePrimaryName } from "../.
 import CopyButton from "../../components/CopyButton";
 import ArchIcon from "../../components/ArchIcon";
 import { AddressGapNotice } from "../../components/AddressGapNotice";
+import { usePointerGlow } from "../../components/motion/usePointerGlow";
 import { receiveDestinations, type ReceiveTab } from "./receive-destinations";
 
 export default function Receive() {
@@ -18,6 +19,7 @@ export default function Receive() {
   // while the user is viewing it to move funds out.
   const activeAccount = selectedAccount && withStandardLocalKey(selectedAccount, state.network);
   const wide = useWideMode(720);
+  const pointerGlow = usePointerGlow();
   const [tab, setTab] = useState<ReceiveTab>("btc");
   const [resolvedName, setResolvedName] = useState<{ key: string; name: string | null } | null>(null);
 
@@ -122,7 +124,7 @@ export default function Receive() {
 
         {address ? (
           <>
-            <div className="receive-qr-frame">
+            <div className="receive-qr-frame" {...pointerGlow}>
               <QRCodeSVG
                 value={address}
                 size={wide ? 176 : 148}
