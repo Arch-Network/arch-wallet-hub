@@ -27,7 +27,18 @@ Covered flows:
   request rejection;
 - a page left open while the extension reloads: its waiting request is failed
   by name and its next one is answered without a page reload; and a page whose
-  extension was turned off, which is told to reload.
+  extension was turned off, which is told to reload;
+- `arch.getBalance()` through the real provider and bridge: its answer, and
+  its errors for an unconnected site, a site without read access and a failed
+  read;
+- 12 `connect()` calls at once, or calls from two tabs of one site, sharing one
+  approval window and all getting its answer;
+- a connection that can't be saved being reported instead of shown as approved;
+- failed balance reads on Send and Swap shown as unavailable, then loaded by
+  Retry;
+- a damaged spend log blocking a site that has a daily spend cap;
+- a transaction hash signed only after its blind-signing risk is accepted;
+- an indexer route that failed being asked again after its cooldown.
 
 A passkey sign-in that succeeds, email OTP, and transaction broadcast are
 deliberately outside this suite: they require a live credential or
