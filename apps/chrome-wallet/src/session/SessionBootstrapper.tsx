@@ -52,6 +52,7 @@ import { isSpentRecoveryChallenge } from "../state/recovery-session";
 import { createStandaloneHubClient } from "../utils/sdk";
 import { log } from "../utils/log";
 import ErrorBanner from "../components/ErrorBanner";
+import ArchIcon from "../components/ArchIcon";
 
 interface Props {
   account: WalletAccount;
@@ -473,8 +474,7 @@ export default function SessionBootstrapper({
   return (
     <div className="onboarding">
       <div className="onboarding-logo">
-        <img src="/arch-mark-orange.svg" alt="Arch" className="brand-swap-light" style={{ width: 64, height: 64 }} />
-        <img src="/arch-mark-white.svg" alt="Arch" className="brand-swap-dark" style={{ width: 64, height: 64 }} />
+        <ArchIcon size={56} color="var(--color-brand)" label="Arch" />
       </div>
       <h1 className="onboarding-title">Verify by email</h1>
       <p className="onboarding-sub">{subheader}</p>

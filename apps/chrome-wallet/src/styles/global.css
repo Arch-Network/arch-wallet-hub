@@ -37,8 +37,7 @@
    - --color-primary      focus rings, borders, tints
    - --color-primary-text accent text and links
    Primary CTAs are not orange: they use the near-black / white ink of
-   --color-cta.
-   The logo SVG files in public/ still carry their own hue (#EC641D). */
+   --color-cta. */
 :root {
   color-scheme: light;
 
@@ -636,9 +635,7 @@ a {
   margin-bottom: 6px;
 }
 
-.side-nav-brand-logo {
-  width: 28px;
-  height: 28px;
+.side-nav-brand svg {
   flex-shrink: 0;
 }
 
@@ -739,39 +736,22 @@ a {
   flex-shrink: 0;
 }
 
-/* Horizontal brand lockup. Light surfaces show the orange logo; dark
-   surfaces swap to the cream logo (handoff brand rule). */
-.header-logo-img {
-  height: 19px;
-  width: auto;
-  object-fit: contain;
-  display: block;
+/* Two-line wordmark: a one-line "Arch Prime" would squeeze the account
+   pill in the 400px popup. */
+.header-wordmark {
+  width: min-content;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
 }
 
-.header-logo-dark {
-  display: none;
-}
-
-[data-theme="dark"] .header-logo-light {
-  display: none;
-}
-
-[data-theme="dark"] .header-logo-dark {
-  display: block;
-}
-
-/* Generic brand-asset theme swap (logos/marks outside the header):
-   light surfaces show the orange asset, dark surfaces the cream/white one. */
-.brand-swap-dark {
-  display: none;
-}
-
-[data-theme="dark"] .brand-swap-light {
-  display: none;
-}
-
-[data-theme="dark"] .brand-swap-dark {
-  display: block;
+/* The sidebar already carries the lockup. */
+@media (min-width: 560px) {
+  html[data-layout="fluid"] .header-brand {
+    display: none;
+  }
 }
 
 .header-controls {
@@ -3768,90 +3748,31 @@ button.address-chip-link:hover {
   margin-bottom: -4px; /* tighten the gap to title without changing the parent's gap */
 }
 
-.onboarding-logo img {
-  width: 56px;
-  height: 56px;
-}
-
-/* ── Animated hero logo (ArchLogoAnimated) ──────────────────
-   Two layered effects:
-   - On mount, each chevron rises + fades in with a stagger
-     (innermost first → outermost last), reading as a "build up"
-     of the mark.
-   - After the build-up, a slow continuous shimmer cycles through
-     the chevrons so the hero never goes fully static. */
-
+/* ── Onboarding brand lockup (ArchLogoAnimated) ───────────── */
 .arch-logo-animated {
-  width: 56px;
-  height: 56px;
-  display: block;
-  overflow: visible;
-  /* Counter-scale the halo's breath so the glyph itself stays
-     visually fixed while the surrounding glow swells. */
-  animation: arch-logo-counter 4.2s ease-in-out infinite;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  animation: arch-logo-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
-.arch-logo-animated__chevron {
-  opacity: 0;
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
-  /* Continuous cascade: each chevron rises in, holds, then
-     dissolves upward, looping forever. The per-chevron --i
-     staggers the start so the cascade reads as a wave
-     (innermost → outermost), then the whole mark briefly
-     dissolves before rebuilding. */
-  animation: arch-chevron-loop 4.2s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
-  animation-delay: calc(var(--i, 0) * 180ms);
+.onboarding-wordmark {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: var(--text-primary);
 }
 
-@keyframes arch-chevron-loop {
-  0%   { opacity: 0; transform: translateY(8%) scale(0.9); }
-  18%  { opacity: 1; transform: translateY(0)  scale(1); }
-  70%  { opacity: 1; transform: translateY(0)  scale(1); }
-  88%  { opacity: 0; transform: translateY(-4%) scale(1.04); }
-  100% { opacity: 0; transform: translateY(8%) scale(0.9); }
-}
-
-/* Metallic flare: a bright specular streak that travels left → right
-   across the chevron silhouette once per cycle. The rect starts
-   parked off-screen left, glides across during the cascade's peak
-   visibility window (~25–70% of the cycle), then sits parked
-   off-screen right until the next loop. Same total duration as the
-   chevron loop so the sweep and the cascade stay in lockstep. */
-.arch-logo-animated__flare {
-  transform-box: fill-box;
-  transform-origin: 0 0;
-  mix-blend-mode: screen;
-  will-change: transform;
-  animation: arch-logo-flare 4.2s ease-in-out infinite;
-}
-
-@keyframes arch-logo-flare {
-  0%, 25%   { transform: translateX(0); }
-  70%, 100% { transform: translateX(1700px); }
-}
-
-@keyframes arch-logo-halo {
-  0%, 100% { transform: scale(1); }
-  50%      { transform: scale(1.08); }
-}
-
-@keyframes arch-logo-counter {
-  /* Inverse of arch-logo-halo so the glyph stays put while the
-     halo breathes. 1 / 1.08 ≈ 0.9259. */
-  0%, 100% { transform: scale(1); }
-  50%      { transform: scale(0.9259); }
+@keyframes arch-logo-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .onboarding-logo,
-  .arch-logo-animated,
-  .arch-logo-animated__flare {
-    animation: none;
-  }
-  .arch-logo-animated__chevron {
-    opacity: 1;
-    transform: none;
+  .arch-logo-animated {
     animation: none;
   }
 }

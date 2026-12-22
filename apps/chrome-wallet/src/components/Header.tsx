@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMainnetSwitchConfirm } from "../hooks/useMainnetSwitchConfirm";
 import { resolvePrimaryName } from "../utils/name-service";
 import AccountSwitcher from "./AccountSwitcher";
+import ArchIcon from "./ArchIcon";
 import MainnetSwitchConfirm from "./MainnetSwitchConfirm";
 import type { WalletAccount, NetworkId } from "../state/types";
 import type { NetworkStatus } from "../hooks/useApiStatus";
@@ -180,8 +181,8 @@ export default function Header({
     <header className="app-header">
       <div className="header-inner">
         <div className="header-brand">
-          <img src="/arch-logo-orange.svg" alt="Arch Network" className="header-logo-img header-logo-light" />
-          <img src="/arch-logo-cream.svg" alt="Arch Network" className="header-logo-img header-logo-dark" />
+          <ArchIcon size={20} color="var(--color-brand)" />
+          <span className="header-wordmark">Arch Prime</span>
         </div>
 
         <div className="header-controls">
