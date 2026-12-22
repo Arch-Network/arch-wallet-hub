@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -73,6 +76,13 @@ describe("RollingNumber component", () => {
       "5",
       "6",
     ]);
+  });
+
+  it("keeps the digit reels out of the clipboard", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../styles/motion.css"), "utf8");
+    const rule = /\.rolling-number-reels\s*{[^}]*}/.exec(css)![0];
+    expect(rule).toContain("-webkit-user-select: none;");
+    expect(rule).toMatch(/\n\s*user-select: none;/);
   });
 
   it("updates --digit custom properties in place when the value changes", () => {
