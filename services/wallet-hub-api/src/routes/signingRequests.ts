@@ -22,6 +22,7 @@ import { resolveArchAccountAddress, archAccountFromInternalKey, archAccountFromW
 import { address as btcAddress } from "bitcoinjs-lib";
 import { optionalIndexerForRequest, archRpcUrlForRequest, requestNetwork } from "../indexer/forRequest.js";
 import type { IndexerClient } from "../indexer/client.js";
+import { timeoutCodeOf, withTimeout } from "../errors/timeout.js";
 
 const U64_DECIMAL_PATTERN = "^[0-9]{1,20}$";
 const U64_MAX = (1n << 64n) - 1n;
@@ -786,17 +787,14 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
       // Add timeout to prevent hanging on slow/unresponsive Arch RPC.
       let recentBlockhashHex: string;
       try {
-        const blockhashPromise = getFinalizedBlockhash(archRpcUrl);
-        const timeoutPromise = new Promise<never>((_, reject) => {
-          setTimeout(() => reject(new Error("Blockhash fetch timeout")), 5000); // 5 second timeout
-        });
-        recentBlockhashHex = await Promise.race([blockhashPromise, timeoutPromise]);
+        recentBlockhashHex = await withTimeout(getFinalizedBlockhash(archRpcUrl), 5000, "Blockhash fetch timeout");
       } catch (err: any) {
         server.log.error({ err: String(err?.message ?? err) }, "Failed to get blockhash from Arch RPC");
         return reply.code(503).send({
           statusCode: 503,
           error: "Service Unavailable",
-          message: `Arch RPC unavailable: ${String(err?.message ?? err)}`
+          message: `Arch RPC unavailable: ${String(err?.message ?? err)}`,
+          ...timeoutCodeOf(err)
         });
       }
       if (!recentBlockhashHex || recentBlockhashHex.length !== 64) {

@@ -48,6 +48,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { Type } from "@sinclair/typebox";
 import { createHash } from "node:crypto";
 import { indexerForRequest, requestNetwork } from "../indexer/forRequest.js";
+import { timeoutCodeOf } from "../errors/timeout.js";
 import { IndexerHttpError, type IndexerClient } from "../indexer/client.js";
 import { isAllowedArchRpcMethod } from "../indexer/archRpcAllowlist.js";
 import {
@@ -199,7 +200,7 @@ async function forward<T>(
     }
     reply
       .code(502)
-      .send({ statusCode: 502, error: "BadGateway", message });
+      .send({ statusCode: 502, error: "BadGateway", message, ...timeoutCodeOf(err) });
     return undefined;
   }
 }
@@ -630,6 +631,7 @@ export const registerIndexerRoutes: FastifyPluginAsync = async (server) => {
           statusCode: 502,
           error: "BadGateway",
           message: err?.message ?? "Faucet airdrop failed",
+          ...timeoutCodeOf(err),
         });
       }
     },
@@ -876,7 +878,7 @@ export const registerIndexerRoutes: FastifyPluginAsync = async (server) => {
         const message = err?.message ? String(err.message) : "Inscription proxy failed";
         return reply
           .code(502)
-          .send({ statusCode: 502, error: "BadGateway", message });
+          .send({ statusCode: 502, error: "BadGateway", message, ...timeoutCodeOf(err) });
       }
     },
   );
@@ -1113,6 +1115,7 @@ export const registerIndexerRoutes: FastifyPluginAsync = async (server) => {
           statusCode: 502,
           error: "BadGateway",
           message: err?.message ?? "BTC broadcast failed",
+          ...timeoutCodeOf(err),
         });
       }
     },

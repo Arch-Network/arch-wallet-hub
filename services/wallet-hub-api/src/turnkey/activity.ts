@@ -8,6 +8,8 @@
  * submit response is often already COMPLETED with an otpId.
  */
 
+import { UpstreamTimeoutError } from "../errors/timeout.js";
+
 export const TERMINAL_ACTIVITY_STATUSES = [
   "ACTIVITY_STATUS_COMPLETED",
   "ACTIVITY_STATUS_FAILED",
@@ -84,5 +86,5 @@ export async function waitForActivity(params: {
     if (attempt < maxAttempts) await sleep(delayMs);
   }
 
-  throw new Error(`Turnkey activity polling timed out: ${params.activityId}`);
+  throw new UpstreamTimeoutError(`Turnkey activity polling timed out: ${params.activityId}`);
 }
