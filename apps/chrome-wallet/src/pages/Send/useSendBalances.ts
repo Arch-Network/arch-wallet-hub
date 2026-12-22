@@ -4,6 +4,7 @@ import { localArchAddress } from "../../utils/account-arch-address";
 import { enrichIndexerTokens } from "../../utils/enrich-token";
 import { getIndexer, type AccountTokensResponse, type BtcAddressSummary } from "../../utils/indexer";
 import { isEmptyResultError } from "../../utils/load-failure";
+import { TimeoutError } from "../../utils/timeout";
 import { fetchWalletOverview } from "../../utils/wallet-overview";
 
 /** A failed read stays `error`: it must never be shown as a zero balance. */
@@ -122,7 +123,7 @@ export function useSendBalances(account: WalletAccount | null, btcAddress: strin
     setTokens(LOADING);
 
     const timeout = setTimeout(() => {
-      const timedOut = failed(new Error("Timed out"));
+      const timedOut = failed(new TimeoutError("Timed out"));
       setBtc((prev) => (prev.status === "loading" ? timedOut : prev));
       setArchLamports((prev) => (prev.status === "loading" ? timedOut : prev));
       setTokens((prev) => (prev.status === "loading" ? timedOut : prev));
@@ -139,12 +140,12 @@ export function useSendBalances(account: WalletAccount | null, btcAddress: strin
       if (cancelled) return;
       setBtc(
         b.summaryError || b.summaryTimedOut
-          ? failed(b.summaryError ?? new Error("Timed out"))
+          ? failed(b.summaryError ?? new TimeoutError("Timed out"))
           : { status: "loaded", value: btcBalanceFromSummary(b.summary) },
       );
       setArchLamports(
         a.accountError || a.accountTimedOut
-          ? failed(a.accountError ?? new Error("Timed out"))
+          ? failed(a.accountError ?? new TimeoutError("Timed out"))
           : { status: "loaded", value: String(a.account?.lamports_balance ?? 0) },
       );
     };

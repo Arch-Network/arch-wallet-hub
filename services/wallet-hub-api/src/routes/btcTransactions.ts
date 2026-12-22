@@ -34,6 +34,7 @@ import { getOrCreateUserByExternalId } from "../db/apps.js";
 import { getTurnkeyResourceByIdForApp } from "../db/queries.js";
 import { indexerForRequest } from "../indexer/forRequest.js";
 import type { IndexerClient } from "../indexer/client.js";
+import { timeoutCodeOf } from "../errors/timeout.js";
 import * as bitcoin from "bitcoinjs-lib";
 import { partitionByProtection, type BtcUtxo } from "../bitcoin/protection.js";
 import { dustThresholdForAddress } from "../bitcoin/dust.js";
@@ -269,7 +270,7 @@ export const registerBtcTransactionRoutes: FastifyPluginAsync = async (server) =
         if (err.code === "INSUFFICIENT_BALANCE") {
           return reply.code(409).send({ error: "InsufficientBalance", message: err.message });
         }
-        return reply.code(502).send({ error: "PsbtBuildFailed", message: err.message });
+        return reply.code(502).send({ error: "PsbtBuildFailed", message: err.message, ...timeoutCodeOf(err) });
       }
     },
   );
@@ -297,7 +298,7 @@ export const registerBtcTransactionRoutes: FastifyPluginAsync = async (server) =
         return { txid };
       } catch (err: any) {
         request.log.error({ err }, "btc.broadcast_failed");
-        return reply.code(502).send({ error: "BroadcastFailed", message: err.message });
+        return reply.code(502).send({ error: "BroadcastFailed", message: err.message, ...timeoutCodeOf(err) });
       }
     },
   );
@@ -363,7 +364,7 @@ export const registerBtcTransactionRoutes: FastifyPluginAsync = async (server) =
         if (err.code === "INSUFFICIENT_BALANCE") {
           return reply.code(409).send({ error: "InsufficientBalance", message: err.message });
         }
-        return reply.code(502).send({ error: "EstimateFailed", message: err.message });
+        return reply.code(502).send({ error: "EstimateFailed", message: err.message, ...timeoutCodeOf(err) });
       }
     },
   );

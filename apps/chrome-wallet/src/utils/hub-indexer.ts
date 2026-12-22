@@ -45,7 +45,7 @@ import type {
   IndexerNetwork
 } from "./indexer";
 import { IndexerApiKeyRejectedError } from "./indexer";
-import { HubIndexerError, hubErrorBodyMessage, upstreamStatusOf } from "./hub-error";
+import { HubIndexerError, hubErrorBodyMessage, hubErrorCode, upstreamStatusOf } from "./hub-error";
 import { hubIndexerRouteBackoff, stableRpcParamsKey } from "./hub-indexer-backoff";
 import { fetchWithHubRateLimit, parseRetryAfterMs } from "./hub-rate-limit";
 
@@ -138,6 +138,7 @@ export class ArchHubIndexerClient {
     const message = `Hub indexer ${method} ${path} ${res.status} ${res.statusText}: ${upstreamMsg}`;
     const upstreamStatus = upstreamStatusOf(upstreamMsg);
     const requestId = res.headers.get("x-request-id") ?? undefined;
+    const code = hubErrorCode(res.status, text);
     if (backoffKey) {
       hubIndexerRouteBackoff.recordFailure(backoffKey, {
         status: res.status,
@@ -145,12 +146,14 @@ export class ArchHubIndexerClient {
         retryAfterMs: parseRetryAfterMs(res.headers),
         message,
         requestId,
+        code,
       });
     }
     throw new HubIndexerError(message, {
       status: res.status,
       upstreamStatus,
       requestId,
+      code,
     });
   }
 

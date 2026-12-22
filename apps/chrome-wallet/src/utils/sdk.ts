@@ -1,4 +1,5 @@
-import { WalletHubClient, WalletHubError } from "@arch-network/wallet-hub-sdk";
+import { WalletHubClient, WalletHubError, WalletHubTimeoutError } from "@arch-network/wallet-hub-sdk";
+import { TIMEOUT_ERROR_CODE } from "./timeout";
 import type { ArchNetwork } from "@arch-network/wallet-hub-sdk";
 import { walletStore } from "../state/wallet-store";
 import type { AppState, NetworkId, WalletAccount } from "../state/types";
@@ -262,6 +263,10 @@ function walletHubErrorText(err: unknown, fallback: string): string {
 
   if (isWalletHubUnknownResourceError(err)) {
     return "Wallet Hub does not recognize this wallet yet. Reload the extension and try again; passkey wallets will be registered with the current Hub automatically.";
+  }
+
+  if (err instanceof WalletHubTimeoutError || (err instanceof WalletHubError && err.code === TIMEOUT_ERROR_CODE)) {
+    return "Wallet Hub didn't respond in time. If you were sending, check your activity before trying again.";
   }
 
   const jsonMatch = message.match(/\{.*\}$/s);

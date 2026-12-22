@@ -23,6 +23,7 @@ import { WebauthnStamper } from "@turnkey/webauthn-stamper";
 import { PASSKEY_RP_ID } from "./constants";
 import { effectivePasskeyRpId, passkeyCreationSelection } from "./passkey-webauthn";
 import { withWalletWindowHeld } from "../utils/wallet-autoclose";
+import { TimeoutError } from "../utils/timeout";
 import { getPasskeyWait, setPasskeyWait, type PasskeyWait } from "./passkey-wait";
 
 export const PASSKEY_PAGE_URL = "https://wallet.arch.network/passkey.html";
@@ -254,7 +255,7 @@ async function runHostedPasskey(request: CeremonyRequest): Promise<CeremonyResul
       for (;;) {
         if (cancelled) throw new Error(PASSKEY_CANCELLED_MESSAGE);
         if (Date.now() - started > CEREMONY_TIMEOUT_MS) {
-          throw new Error("Timed out waiting for a passkey");
+          throw new TimeoutError("Timed out waiting for a passkey");
         }
         let result: unknown;
         try {

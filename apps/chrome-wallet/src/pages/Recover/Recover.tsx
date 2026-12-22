@@ -73,6 +73,7 @@ import { encryptOtpCodeToBundle } from "@turnkey/crypto";
 import { TurnkeyClient } from "@turnkey/http";
 import { ApiKeyStamper } from "@turnkey/api-key-stamper";
 import { walletStore } from "../../state/wallet-store";
+import { TimeoutError, withTimeout } from "../../utils/timeout";
 import { keystoreStatus, scorePasswordStrength } from "../../crypto/keystore-public";
 import { createStandaloneHubClient, deriveArchAccountAddress } from "../../utils/sdk";
 import { generateRecoveryKeypair } from "../../crypto/turnkey-bundle";
@@ -213,19 +214,6 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function withTimeout<T>(
-  promise: Promise<T>,
-  ms: number,
-  label: string,
-): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => {
-      setTimeout(() => reject(new Error(`${label} timed out`)), ms);
-    }),
-  ]);
-}
-
 async function waitForTurnkeyActivity(
   client: TurnkeyClient,
   organizationId: string,
@@ -248,7 +236,7 @@ async function waitForTurnkeyActivity(
     await sleep(delayMs);
   }
 
-  throw new Error("Timed out waiting for Turnkey to register the recovery passkey");
+  throw new TimeoutError("Timed out waiting for Turnkey to register the recovery passkey");
 }
 
 export default function Recover({ onRecovered }: RecoverProps) {
@@ -829,7 +817,7 @@ export default function Recover({ onRecovered }: RecoverProps) {
             displayName,
           }),
           180_000,
-          "Creating passkey",
+          "Creating passkey timed out",
         );
 
         setStatusMessage("Registering new passkey with Turnkey...");

@@ -1,8 +1,12 @@
 import { ProviderEventEmitter } from "./events";
 import { RpcChannel } from "./rpc-channel";
+import { relayWalletEvents, type ConnectResult } from "./wallet-events";
 
 const channel = new RpcChannel({ prefix: "btc" });
 const emitter = new ProviderEventEmitter();
+const connection = relayWalletEvents(emitter, (account) =>
+  emitter.emit("accountsChanged", account ? [account.address] : []),
+);
 
 /**
  * `window.bitcoinArch`: the Bitcoin-facing surface of Arch Wallet. It
@@ -20,7 +24,8 @@ export const bitcoinProvider = {
   name: "Arch Wallet" as const,
 
   async connect() {
-    const result = await channel.request<{ address: string; publicKey: string }>("CONNECT");
+    const result = await channel.request<ConnectResult>("CONNECT");
+    connection.opened();
     emitter.emit("connect", result);
     return result;
   },

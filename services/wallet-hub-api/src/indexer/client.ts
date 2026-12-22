@@ -3,6 +3,7 @@ import {
   MAX_INSCRIPTION_CONTENT_BYTES,
   readResponseBodyCapped,
 } from "./inscriptionContentCap.js";
+import { isTimeoutError, UpstreamTimeoutError } from "../errors/timeout.js";
 
 export {
   InscriptionContentTooLargeError,
@@ -175,17 +176,22 @@ export function createIndexerClient(server: FastifyInstance, baseUrlOverride?: s
       : undefined;
   }
 
+  function fetchFailure(err: any, url: string): unknown {
+    const timedOut =
+      isTimeoutError(err) ||
+      err?.name === "AbortError" ||
+      String(err?.message ?? "").toLowerCase().includes("abort");
+    if (!timedOut) return err;
+    return new UpstreamTimeoutError(`Indexer request timeout after ${timeoutMs}ms: ${url}`, { cause: err });
+  }
+
   async function getJson(path: string) {
     const url = joinUrl(path);
     let res: Response;
     try {
       res = await fetch(url, { headers: headers(), signal: abortSignal() });
     } catch (err: any) {
-      const isAbort =
-        err?.name === "AbortError" ||
-        String(err?.message ?? "").toLowerCase().includes("abort");
-      if (isAbort) throw new Error(`Indexer request timeout after ${timeoutMs}ms: ${url}`);
-      throw err;
+      throw fetchFailure(err, url);
     }
     if (!res.ok) {
       const text = await res.text().catch(() => "");
@@ -205,11 +211,7 @@ export function createIndexerClient(server: FastifyInstance, baseUrlOverride?: s
         signal: abortSignal()
       });
     } catch (err: any) {
-      const isAbort =
-        err?.name === "AbortError" ||
-        String(err?.message ?? "").toLowerCase().includes("abort");
-      if (isAbort) throw new Error(`Indexer request timeout after ${timeoutMs}ms: ${url}`);
-      throw err;
+      throw fetchFailure(err, url);
     }
     if (!res.ok) {
       const text = await res.text().catch(() => "");
@@ -229,11 +231,7 @@ export function createIndexerClient(server: FastifyInstance, baseUrlOverride?: s
         signal: abortSignal()
       });
     } catch (err: any) {
-      const isAbort =
-        err?.name === "AbortError" ||
-        String(err?.message ?? "").toLowerCase().includes("abort");
-      if (isAbort) throw new Error(`Indexer request timeout after ${timeoutMs}ms: ${url}`);
-      throw err;
+      throw fetchFailure(err, url);
     }
     if (!res.ok) {
       const body = await res.text().catch(() => "");
@@ -327,11 +325,7 @@ export function createIndexerClient(server: FastifyInstance, baseUrlOverride?: s
       try {
         res = await fetch(url, { headers: headers(), signal: abortSignal() });
       } catch (err: any) {
-        const isAbort =
-          err?.name === "AbortError" ||
-          String(err?.message ?? "").toLowerCase().includes("abort");
-        if (isAbort) throw new Error(`Indexer request timeout after ${timeoutMs}ms: ${url}`);
-        throw err;
+        throw fetchFailure(err, url);
       }
       if (!res.ok) {
         const body = await res.text().catch(() => "");

@@ -51,6 +51,7 @@ import type { WalletAccount } from "../state/types";
 import { isSpentRecoveryChallenge } from "../state/recovery-session";
 import { createStandaloneHubClient } from "../utils/sdk";
 import { log } from "../utils/log";
+import { isTimeoutError, withTimeout } from "../utils/timeout";
 import ErrorBanner from "../components/ErrorBanner";
 import ArchIcon from "../components/ArchIcon";
 
@@ -102,19 +103,6 @@ function candidateMatchesAccount(
     return true;
   }
   return false;
-}
-
-function withTimeout<T>(
-  promise: Promise<T>,
-  ms: number,
-  code: string,
-): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => {
-      setTimeout(() => reject(new Error(code)), ms);
-    }),
-  ]);
 }
 
 export default function SessionBootstrapper({
@@ -219,15 +207,11 @@ export default function SessionBootstrapper({
       try {
         const client = await buildClient();
         const timeoutMs = 20_000;
-        const res = await Promise.race([
+        const res = await withTimeout(
           client.initRecoveryEmail({ email: recoveryEmail }),
-          new Promise<never>((_, reject) =>
-            setTimeout(
-              () => reject(new Error("init-timeout")),
-              timeoutMs,
-            ),
-          ),
-        ]);
+          timeoutMs,
+          "init-timeout",
+        );
         if (cancelled) return;
         if (res.candidates.length === 0) {
           // Definitive: the Hub has nothing to send a code to. Stay on
@@ -268,7 +252,7 @@ export default function SessionBootstrapper({
       } catch (e: any) {
         if (cancelled) return;
         setEmptyCandidates(false);
-        const isTimeout = e?.message === "init-timeout";
+        const isTimeout = isTimeoutError(e);
         setError(
           isTimeout
             ? "Couldn't reach the recovery server. Check your connection and retry, or forget this wallet to start over."
@@ -289,6 +273,9 @@ export default function SessionBootstrapper({
     // Set once the Hub has answered verify: the code is spent from then
     // on, whatever fails afterwards.
     let codeSpent = false;
+    // Which wait a timeout came from. A Hub call can hit the SDK's own
+    // deadline before ours, so the error alone doesn't say.
+    let step: "keygen" | "verify" | "bootstrap" = "keygen";
     try {
       const client = await buildClient();
       log.info("email-session.verify.start", {
@@ -303,6 +290,7 @@ export default function SessionBootstrapper({
       );
       const encryptedOtpBundle = await encryptOtpCodeToBundle(code, otpTargetBundle, publicKeyHex);
 
+      step = "verify";
       // The Hub sees the encrypted bundle, never the code. A stuck
       // upstream must not trap the user on "Verifying..." forever.
       const verifyRes = await withTimeout(
@@ -343,6 +331,7 @@ export default function SessionBootstrapper({
         30_000,
         "verify-timeout",
       );
+      step = "bootstrap";
       log.info("email-session.bootstrap.start", { accountId: account.id });
       await sessionManager.releaseForKeyRotation();
       const stamper = await installEmailSessionKey(keyPair);
@@ -359,9 +348,10 @@ export default function SessionBootstrapper({
         accountId: account.id,
         message: e?.message,
       });
-      const isKeygenTimeout = e?.message === "keygen-timeout";
-      const isVerifyTimeout = e?.message === "verify-timeout";
-      const isBootstrapTimeout = e?.message === "bootstrap-timeout";
+      const timedOut = isTimeoutError(e);
+      const isKeygenTimeout = timedOut && step === "keygen";
+      const isVerifyTimeout = timedOut && step === "verify";
+      const isBootstrapTimeout = timedOut && step === "bootstrap";
       if (isVerifyTimeout || isSpentRecoveryChallenge(e)) {
         // The Hub may have spent the code (timeout) or says it did.
         // Typing it again can only 410.
@@ -443,7 +433,7 @@ export default function SessionBootstrapper({
       // exceed the cap; surface its message and keep the user on the
       // OTP screen rather than crashing.
       setError(
-        e?.message === "resend-timeout"
+        isTimeoutError(e)
           ? "Couldn't reach the recovery server to resend. Check your connection and try again."
           : e?.message || "Failed to resend verification code",
       );

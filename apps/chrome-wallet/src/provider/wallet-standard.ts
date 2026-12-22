@@ -19,6 +19,8 @@
  * without breaking the dispatched contract.
  */
 
+import type { ProviderAccount } from "./wallet-events";
+
 export interface ArchInjectedProviders {
   arch: any;
   bitcoin: any;
@@ -62,6 +64,7 @@ export function buildWalletStandardAdapter(providers: ArchInjectedProviders): Wa
   let accounts: WalletStandardAccount[] = [];
   const listeners = new Set<ChangeListener>();
   const setAccounts = (next: WalletStandardAccount[]) => {
+    if (next.length === 0 && accounts.length === 0) return;
     accounts = next;
     for (const listener of listeners) {
       try {
@@ -72,19 +75,23 @@ export function buildWalletStandardAdapter(providers: ArchInjectedProviders): Wa
     }
   };
 
+  const toStandardAccount = (account: ProviderAccount): WalletStandardAccount => ({
+    address: account.address,
+    publicKey: hexToBytes(account.publicKey ?? ""),
+    chains: chainsFor(account.address),
+    features: Object.keys(features),
+  });
+  providers.arch.on?.("accountChanged", (account: ProviderAccount | null) =>
+    setAccounts(account ? [toStandardAccount(account)] : []),
+  );
+  providers.arch.on?.("disconnect", () => setAccounts([]));
+
   const features: Record<string, unknown> = {
     "standard:connect": {
       version: "1.0.0",
       connect: async () => {
         const account = await providers.arch.connect();
-        setAccounts([
-          {
-            address: account.address,
-            publicKey: hexToBytes(account.publicKey ?? ""),
-            chains: chainsFor(account.address),
-            features: Object.keys(features),
-          },
-        ]);
+        setAccounts([toStandardAccount(account)]);
         return { accounts };
       },
     },

@@ -1,5 +1,6 @@
 import { STATUS_CODES } from "node:http";
 import type { FastifyError, FastifyReply, FastifyRequest } from "fastify";
+import { isTimeoutError, timeoutCodeOf } from "../errors/timeout.js";
 
 /** What a 5xx answer says in place of the error's own text. */
 export const SERVER_ERROR_MESSAGE = "The Hub could not complete the request";
@@ -35,12 +36,14 @@ export function isPostgresInvalidText(error: unknown): boolean {
  * Any other 5xx message is internal: a Postgres error, a Turnkey error that
  * can name the user's email, an upstream URL. The client gets a fixed message
  * and the request id (also sent as the `x-request-id` header), and the full
- * error is logged under that id.
+ * error is logged under that id. An upstream timeout is a 504 with
+ * `code: "TIMEOUT"`.
  */
 export function hubErrorHandler(error: FastifyError, request: FastifyRequest, reply: FastifyReply) {
   const declared = error?.statusCode ?? (error as { status?: number } | undefined)?.status;
+  const fallback = isTimeoutError(error) ? 504 : 500;
   const statusCode =
-    reply.statusCode >= 400 ? reply.statusCode : typeof declared === "number" && declared >= 400 ? declared : 500;
+    reply.statusCode >= 400 ? reply.statusCode : typeof declared === "number" && declared >= 400 ? declared : fallback;
 
   // Sending an Error from a custom handler passes it to Fastify's default
   // error handler. Plain 4xx objects (such as @fastify/rate-limit's 429
@@ -64,5 +67,6 @@ export function hubErrorHandler(error: FastifyError, request: FastifyRequest, re
     error: STATUS_CODES[statusCode] ?? "Internal Server Error",
     message: SERVER_ERROR_MESSAGE,
     requestId: request.id,
+    ...timeoutCodeOf(error),
   });
 }

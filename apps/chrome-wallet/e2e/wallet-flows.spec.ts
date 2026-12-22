@@ -452,6 +452,7 @@ test.describe("Chrome wallet functional flows", () => {
       publicKey: ACCOUNT.publicKeyHex,
       archAddress: ACCOUNT.archAddress,
       kind: ACCOUNT.kind,
+      network: "testnet4",
     });
 
     const rejectOpened = context.waitForEvent("page");

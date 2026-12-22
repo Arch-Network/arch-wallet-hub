@@ -10,6 +10,8 @@ import { keystore } from "../src/crypto/keystore";
 import { answerVaultRequest, startVaultHost } from "../src/messaging/vault-host";
 import { VAULT_MESSAGE } from "../src/messaging/vault-rpc";
 import { createConnectRequests } from "../src/messaging/connect-requests";
+import { startProviderEvents } from "../src/messaging/provider-events";
+import { toProviderAccount } from "../src/messaging/provider-view";
 import { readProviderBalance } from "../src/messaging/get-balance";
 import { isOriginInConnectedIndex } from "../src/state/connected-origins-index";
 import {
@@ -21,10 +23,10 @@ import type { PendingRequest } from "../src/messaging/types";
 import type { OpenAsMode } from "../src/state/types";
 import type { BridgeConnectResult, BridgeResponse } from "../src/wallets/bridge/protocol";
 import { BridgeError } from "../src/wallets/bridge/errors";
+import { isTimeoutError, TIMEOUT_ERROR_CODE, TimeoutError } from "../src/utils/timeout";
 import { relinkedAddresses } from "../src/wallets/relink";
 import { isInternalUiSenderFor } from "../src/utils/internal-sender";
 import { DEFAULT_HUB_BASE_URL } from "../src/state/types";
-import { identityAddress } from "../src/state/account-addresses";
 import { getIndexer } from "../src/utils/indexer";
 import { parseU64DecimalString } from "../src/utils/u64-amount";
 import {
@@ -186,6 +188,8 @@ async function lockNow(): Promise<void> {
   }
 }
 
+type ProviderResponse = { success: boolean; data?: unknown; error?: string; code?: string };
+
 /**
  * Deliver an RPC response back to the originating dapp tab only. We
  * used to broadcast to every tab via `chrome.tabs.query({})` which
@@ -196,7 +200,7 @@ async function lockNow(): Promise<void> {
 function deliverResponseToTab(
   sourceTabId: number | undefined,
   requestId: string,
-  response: { success: boolean; data?: unknown; error?: string },
+  response: ProviderResponse,
 ): void {
   if (typeof sourceTabId !== "number") return;
   chrome.tabs
@@ -212,7 +216,7 @@ function deliverResponseToTab(
 /** Answer the tab that made a request, and any tab that joined it. */
 function answerRequest(
   pending: PendingRequest,
-  response: { success: boolean; data?: unknown; error?: string },
+  response: ProviderResponse,
 ): void {
   for (const tabId of [pending.sourceTabId, ...(pending.joinedTabIds ?? [])]) {
     deliverResponseToTab(tabId, pending.id, response);
@@ -278,7 +282,7 @@ function waitForTabComplete(tabId: number, timeoutMs = 15_000): Promise<void> {
     };
     chrome.tabs.onUpdated.addListener(listener);
     const timer = setTimeout(
-      () => finish(new Error("Connector window did not finish loading in time")),
+      () => finish(new TimeoutError("Connector window did not finish loading in time")),
       timeoutMs,
     );
     chrome.tabs.get(tabId).then(
@@ -482,19 +486,29 @@ function transferMayBeSent(req: PendingRequest, claimId: string | undefined): bo
 async function rejectAndCleanup(
   requestId: string,
   reason: string,
-  opts: { closeWindow?: boolean; claimId?: string; onlyIf?: (req: PendingRequest) => boolean } = {},
+  opts: {
+    closeWindow?: boolean;
+    claimId?: string;
+    code?: string;
+    onlyIf?: (req: PendingRequest) => boolean;
+  } = {},
 ): Promise<boolean> {
   // take(): when the window X, the GC sweep and a Reject click race,
   // only the first one answers the dapp.
   const pending = await pendingRequestsStore.take(requestId, opts.onlyIf);
   if (!pending) return false;
-  answerRequest(pending, {
-    success: false,
-    // "Rejected" or "expired" would invite the dapp to send it again.
-    error: transferMayBeSent(pending, opts.claimId)
-      ? "Transfer status unknown: the wallet stopped before it finished, so it may have been sent. Check the wallet before retrying."
-      : reason,
-  });
+  // "Rejected" or "expired" would invite the dapp to send it again, and so
+  // would a timeout code.
+  answerRequest(
+    pending,
+    transferMayBeSent(pending, opts.claimId)
+      ? {
+          success: false,
+          error:
+            "Transfer status unknown: the wallet stopped before it finished, so it may have been sent. Check the wallet before retrying.",
+        }
+      : { success: false, error: reason, code: opts.code },
+  );
   // Pending is gone before the window closes, so onRemoved does not
   // deliver a second rejection.
   if (opts.closeWindow !== false) closeOwnedWindow(pending.windowId);
@@ -503,6 +517,7 @@ async function rejectAndCleanup(
 
 function rejectIfOverdue(requestId: string): Promise<boolean> {
   return rejectAndCleanup(requestId, "Request expired", {
+    code: TIMEOUT_ERROR_CODE,
     onlyIf: (req) => isPendingRequestOverdue(req, Date.now()),
   });
 }
@@ -581,6 +596,7 @@ export default defineBackground(() => {
   // notification. Failure-mode notifications have no click entry,
   // so this is a no-op for those.
   installNotificationClickHandler();
+  startProviderEvents();
 
   chrome.alarms.create(PENDING_GC_ALARM, { periodInMinutes: 1 });
 
@@ -726,7 +742,7 @@ export default defineBackground(() => {
           .catch((err) => {
             sendResponse({
               success: false,
-              code: "PROVIDER_ERROR",
+              code: isTimeoutError(err) ? TIMEOUT_ERROR_CODE : "PROVIDER_ERROR",
               error: err?.message || "External wallet request failed",
             } satisfies BridgeResponse);
           });
@@ -745,7 +761,7 @@ export default defineBackground(() => {
           .catch((err) => {
             sendResponse({
               success: false,
-              code: err instanceof BridgeError ? err.code : "PROVIDER_ERROR",
+              code: err instanceof BridgeError ? err.code : isTimeoutError(err) ? TIMEOUT_ERROR_CODE : "PROVIDER_ERROR",
               error: err?.message || "Couldn't reconnect the wallet",
             } satisfies BridgeResponse);
           });
@@ -841,9 +857,10 @@ export default defineBackground(() => {
               // (incl. daily spending caps) instead of resetting them.
               permissions: message.permissions,
             });
+            const { network } = await walletStore.getState();
             answerRequest(pending, {
               success: true,
-              data: message.account,
+              data: message.account && { ...message.account, network },
             });
             closeOwnedWindow(pending.windowId, APPROVAL_DISMISS_MS);
             sendResponse({ ok: true });
@@ -918,7 +935,12 @@ export default defineBackground(() => {
       handleProviderRequest(message, sender)
         .then(sendResponse)
         .catch((err) => {
-          sendResponse({ id: message?.id, success: false, error: err?.message || "Internal error" });
+          sendResponse({
+            id: message?.id,
+            success: false,
+            error: err?.message || "Internal error",
+            ...(isTimeoutError(err) && { code: TIMEOUT_ERROR_CODE }),
+          });
         });
       return true;
     },
@@ -1015,20 +1037,11 @@ export default defineBackground(() => {
         // Arch-held key, and for a linked wallet only an address that
         // wallet itself returned on this network.
         const { network } = await walletStore.getState();
-        const address = identityAddress(account, network);
-        if (!address) {
+        const data = toProviderAccount(account, network);
+        if (!data) {
           return { id: msg.id, success: false, error: "This account has no address on the current network" };
         }
-        return {
-          id: msg.id,
-          success: true,
-          data: {
-            address,
-            publicKey: account.publicKeyHex,
-            archAddress: account.archAddress,
-            kind: account.kind,
-          },
-        };
+        return { id: msg.id, success: true, data };
       }
 
       case "GET_BALANCE": {

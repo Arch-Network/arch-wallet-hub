@@ -55,6 +55,7 @@ import type {
   SubmitErrorReportRequest,
   SubmitErrorReportResponse
 } from "./types.js";
+import { TIMEOUT_ERROR_CODE, WalletHubTimeoutError } from "./errors.js";
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 /** Allow-listed hosts that we accept over plain HTTP for dev use. */
@@ -109,13 +110,26 @@ export class WalletHubError extends Error {
   readonly status: number;
   /** The response's `x-request-id`: the id the Hub logged the request under. */
   readonly requestId: string | undefined;
+  /** The body's machine-readable `code`; `"TIMEOUT"` also for a bare 408 or 504. */
+  readonly code: string | undefined;
 
-  constructor(message: string, status: number, requestId: string | undefined) {
+  constructor(message: string, status: number, requestId: string | undefined, code?: string) {
     super(message);
     this.name = "WalletHubError";
     this.status = status;
     this.requestId = requestId;
+    this.code = code;
   }
+}
+
+function errorCodeOf(status: number, bodyText: string): string | undefined {
+  try {
+    const code = (JSON.parse(bodyText) as { code?: unknown } | null)?.code;
+    if (typeof code === "string") return code;
+  } catch {
+    /* a gateway's error page is not JSON */
+  }
+  return status === 408 || status === 504 ? TIMEOUT_ERROR_CODE : undefined;
 }
 
 function errorFromResponse(res: Response, bodyText: string): WalletHubError {
@@ -123,6 +137,7 @@ function errorFromResponse(res: Response, bodyText: string): WalletHubError {
     `WalletHub error ${res.status} ${res.statusText}: ${summarizeErrorBody(bodyText)}`,
     res.status,
     res.headers.get("x-request-id") ?? undefined,
+    errorCodeOf(res.status, bodyText),
   );
 }
 
@@ -291,9 +306,11 @@ export class WalletHubClient {
         signal: init.signal ?? controller.signal,
       });
     } catch (err: any) {
-      if (err?.name === "AbortError") {
-        throw new Error(
+      if (err?.name === "AbortError" || err?.name === "TimeoutError") {
+        throw new WalletHubTimeoutError(
           `WalletHub request timed out after ${this.requestTimeoutMs}ms: ${path}`,
+          this.requestTimeoutMs,
+          { cause: err },
         );
       }
       throw new Error(`WalletHub network error: ${err?.message ?? String(err)}`);

@@ -135,6 +135,11 @@ export default defineContentScript({
       }
       if (message?.channel !== CHANNEL) return;
       if (message?.direction !== "to-page") return;
+      if (message.event) {
+        // The tab may have navigated since the service worker looked at its URL.
+        if (message.origin === pageOrigin) postToPage({ event: message.event, data: message.data });
+        return;
+      }
       if (!message?.requestId) return;
 
       const msgIds = pendingByRequestId.get(message.requestId) ?? [];

@@ -106,7 +106,12 @@ test.describe("The key and recovery phrases stay in the service worker", () => {
     await unlock(popup);
     await expect(popup.locator(".app-container")).toBeVisible();
   };
-  const sessionStorage = () => popup.evaluate(() => chrome.storage.session.get(null));
+  const allSessionStorage = () => popup.evaluate(() => chrome.storage.session.get(null));
+  /** Less the dapp events' record of what each connected site may see, which outlives a lock. */
+  const sessionStorage = async () => {
+    const { arch_wallet_provider_view: _view, ...rest } = await allSessionStorage();
+    return rest;
+  };
 
   /** The encryption key, derived here from the password, in the forms it could be stored in. */
   async function encodedKeys(): Promise<string[]> {
@@ -119,7 +124,7 @@ test.describe("The key and recovery phrases stay in the service worker", () => {
 
   async function expectNothingLeaked(): Promise<void> {
     const local = await popup.evaluate(() => chrome.storage.local.get(null));
-    const seen = JSON.stringify({ session: await sessionStorage(), local }) + answers.join("\n");
+    const seen = JSON.stringify({ session: await allSessionStorage(), local }) + answers.join("\n");
     for (const secret of [...(await encodedKeys()), "abandon", "localSeeds"]) expect(seen).not.toContain(secret);
   }
 

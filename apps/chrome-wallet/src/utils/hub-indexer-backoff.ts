@@ -36,6 +36,7 @@ export interface RouteFailureRecord {
     status: number;
     upstreamStatus?: number;
     requestId?: string;
+    code?: string;
   };
 }
 
@@ -99,6 +100,7 @@ export interface RouteBackoffTracker {
       retryAfterMs: number | null;
       message: string;
       requestId?: string;
+      code?: string;
     },
     now?: number,
     random?: () => number,
@@ -128,6 +130,7 @@ export function createRouteBackoffTracker(): RouteBackoffTracker {
           status: state.lastError.status,
           upstreamStatus: state.lastError.upstreamStatus,
           requestId: state.lastError.requestId,
+          code: state.lastError.code,
         });
       }
     },
@@ -142,6 +145,7 @@ export function createRouteBackoffTracker(): RouteBackoffTracker {
         status: info.status,
         upstreamStatus: info.upstreamStatus,
         requestId: info.requestId,
+        code: info.code,
       };
 
       if (isPermanentClientError(info.status, info.upstreamStatus)) {

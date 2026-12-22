@@ -12,8 +12,11 @@
  *     calls keep the text and drop the error. Code that replaces the
  *     Hub's wording with its own says so with `rememberShownError`.
  *
- * Imports nothing, like `hub-rate-limit.ts`, which uses it.
+ * Imports only `timeout.ts`, which imports nothing, so
+ * `hub-rate-limit.ts` can use it.
  */
+
+import { TIMEOUT_ERROR_CODE } from "./timeout";
 
 /** A read through the Hub's indexer proxy (`/v1/indexer/*`) that the Hub answered with an error. */
 export class HubIndexerError extends Error {
@@ -26,16 +29,19 @@ export class HubIndexerError extends Error {
   readonly upstreamStatus: number | undefined;
   /** The response's `x-request-id`: the id the Hub logged the request under. */
   readonly requestId: string | undefined;
+  /** The body's machine-readable `code`, e.g. `"TIMEOUT"`. */
+  readonly code: string | undefined;
 
   constructor(
     message: string,
-    fields: { status: number; upstreamStatus?: number; requestId?: string },
+    fields: { status: number; upstreamStatus?: number; requestId?: string; code?: string },
   ) {
     super(message);
     this.name = "HubIndexerError";
     this.status = fields.status;
     this.upstreamStatus = fields.upstreamStatus;
     this.requestId = fields.requestId;
+    this.code = fields.code;
   }
 }
 
@@ -48,6 +54,17 @@ export function hubErrorBodyMessage(bodyText: string): string {
     // Not JSON; the text is the message.
   }
   return bodyText;
+}
+
+/** The body's `code`; `"TIMEOUT"` also for a bare 408 or 504 from a gateway. */
+export function hubErrorCode(status: number, bodyText: string): string | undefined {
+  try {
+    const code = JSON.parse(bodyText)?.code;
+    if (typeof code === "string") return code;
+  } catch {
+    // Not JSON; only the status says anything.
+  }
+  return status === 408 || status === 504 ? TIMEOUT_ERROR_CODE : undefined;
 }
 
 /**

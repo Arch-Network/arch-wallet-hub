@@ -70,4 +70,21 @@ describe("how long a page waits for the wallet", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(balance).toHaveBeenCalledWith("Request timed out");
   });
+
+  it("rejects with a TimeoutError a dapp can check", async () => {
+    const rejected = new RpcChannel().request("GET_BALANCE", {}, 1_000).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await rejected).toMatchObject({ name: "TimeoutError", code: "TIMEOUT" });
+  });
+
+  it.each([
+    [{ error: "Request expired", code: "TIMEOUT" }, { name: "TimeoutError", code: "TIMEOUT", message: "Request expired" }],
+    [{ error: "Nope", code: "UNSUPPORTED" }, { name: "Error", code: "UNSUPPORTED", message: "Nope" }],
+  ])("keeps the wallet's code from %o", async (failure, expected) => {
+    const rejected = new RpcChannel().request("GET_BALANCE").catch((e: unknown) => e);
+    const { id } = sent[0].payload;
+    const data = { channel: "arch-wallet-provider", direction: "to-page", id, response: { success: false, ...failure } };
+    for (const listener of [...listeners]) listener({ source: window, origin: ORIGIN, data });
+    expect(await rejected).toMatchObject(expected);
+  });
 });
