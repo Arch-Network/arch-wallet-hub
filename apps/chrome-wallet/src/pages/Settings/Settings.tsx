@@ -454,7 +454,7 @@ export default function Settings() {
                       {acct.label}
                       <span
                         style={{
-                          fontSize: 9,
+                          fontSize: 11,
                           fontWeight: 700,
                           padding: "1px 5px",
                           borderRadius: 4,
@@ -467,12 +467,12 @@ export default function Settings() {
                         {accountAuthLabel(acct)}
                       </span>
                     </div>
-                    <div className="mono" style={{ fontSize: 10, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    <div className="mono" style={{ fontSize: 11, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {walletAddress ? truncateAddress(walletAddress, 10) : "No address on this network"}
                     </div>
                   </div>
                   {isActive && (
-                    <span style={{ fontSize: 10, color: "var(--color-primary-text)", fontWeight: 700 }}>Active</span>
+                    <span style={{ fontSize: 11, color: "var(--color-primary-text)", fontWeight: 700 }}>Active</span>
                   )}
                 </button>
                 {canDisconnect && (
@@ -561,7 +561,7 @@ export default function Settings() {
                 {activeAccount.label}
                 <span
                   style={{
-                    fontSize: 9,
+                    fontSize: 11,
                     fontWeight: 700,
                     padding: "1px 5px",
                     borderRadius: 4,
@@ -720,7 +720,7 @@ export default function Settings() {
       <div className="section">
         <div className="section-title">
           Connected Sites ({siteEntries.length})
-          <span style={{ marginLeft: 6, fontSize: 10, color: "var(--text-muted)", fontWeight: 400 }}>
+          <span style={{ marginLeft: 6, fontSize: 11, color: "var(--text-muted)", fontWeight: 400 }}>
             (your dapp bookmarks)
           </span>
         </div>

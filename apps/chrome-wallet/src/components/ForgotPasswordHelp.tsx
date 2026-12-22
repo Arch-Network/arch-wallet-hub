@@ -55,7 +55,7 @@ export default function ForgotPasswordHelp({ canRecoverViaEmail, hasSeedWallet }
           pinToActiveAccount={false}
           title="Forgot your password? Recover with the email you set during onboarding."
         />
-        <p style={{ ...mutedStyle, fontSize: 10, marginTop: 8 }}>
+        <p style={{ ...mutedStyle, fontSize: 11, marginTop: 8 }}>
           Requires the recovery email you set during onboarding. We'll send you a one-time code.
         </p>
         {seedWarning}

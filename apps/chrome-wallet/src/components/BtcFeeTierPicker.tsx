@@ -73,14 +73,14 @@ export default function BtcFeeTierPicker({
             }}
           >
             <span style={{ fontSize: 12, fontWeight: 600 }}>{tier.label}</span>
-            <span style={{ fontSize: 10, color: "var(--text-muted)" }}>
+            <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
               ~{formatEta(tier.etaMinutes)}
             </span>
             <span style={{ fontSize: 11 }}>
               {formatRate(tier.satPerVbyte)} sat/vB
             </span>
             {estFeeSats > 0 ? (
-              <span style={{ fontSize: 10, color: "var(--text-muted)" }}>
+              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
                 ≈ {estFeeSats.toLocaleString()} sats
                 {usdLabel ? ` (${usdLabel})` : ""}
               </span>
