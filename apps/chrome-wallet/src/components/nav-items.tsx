@@ -88,6 +88,16 @@ function IconSwap({ active }: NavIconProps) {
   );
 }
 
+/** Rising trend line for Arch Prime read-only perps & margin view. */
+function IconPrime({ active }: NavIconProps) {
+  return (
+    <Glyph active={active}>
+      <path d="M3.5 16.5 9 11l4 3.5 7.5-8" />
+      <path d="M16.5 6.5h4v4" />
+    </Glyph>
+  );
+}
+
 /** A framed picture with another behind it: a gallery, not one image. */
 function IconCollectibles({ active }: NavIconProps) {
   return (
@@ -108,25 +118,27 @@ export interface NavItem {
 
 /**
  * The popup (and narrow side panel) shows a bottom tab bar fixed to a
- * 400px-wide column. Send and Receive are *actions*, not destinations,
- * and live as hero buttons on the dashboard -- so we keep the bottom
- * bar to five destinations, including the gallery even when it is empty.
+ * 400px-wide column. Send and Receive are actions on the dashboard,
+ * while Prime, Swap, NFTs (Collectibles), Activity, and Settings sit
+ * beside Home on one line.
  */
 export const POPUP_NAV_ITEMS: NavItem[] = [
   { path: "/dashboard", label: "Home", Icon: IconHome },
+  { path: "/prime", label: "Prime", Icon: IconPrime },
   { path: "/swap", label: "Swap", Icon: IconSwap },
-  { path: "/collectibles", label: "Collectibles", Icon: IconCollectibles },
+  { path: "/collectibles", label: "NFTs", Icon: IconCollectibles },
   { path: "/history", label: "Activity", Icon: IconHistory },
   { path: "/settings", label: "Settings", Icon: IconSettings },
 ];
 
 /**
  * The wide side panel (>=560px) has a persistent left sidebar with
- * room to breathe, so it surfaces Send and Receive as first-class
- * destinations alongside the rest. Phase 3 adds Collectibles here.
+ * room to breathe, so it surfaces Arch Prime, Send, and Receive as
+ * first-class destinations alongside the rest.
  */
 export const SIDE_NAV_ITEMS: NavItem[] = [
   { path: "/dashboard", label: "Home", Icon: IconHome },
+  { path: "/prime", label: "Arch Prime", Icon: IconPrime },
   { path: "/send", label: "Send", Icon: IconSend },
   { path: "/receive", label: "Receive", Icon: IconReceive },
   { path: "/swap", label: "Swap", Icon: IconSwap },

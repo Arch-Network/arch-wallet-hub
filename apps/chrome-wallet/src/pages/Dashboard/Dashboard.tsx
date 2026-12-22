@@ -41,6 +41,7 @@ import { BtcAddressBreakdown } from "./BtcAddressBreakdown";
 import { TokenIcon } from "../../components/TokenIcon";
 import { ActivityRow, type ActivityRowTx } from "../../components/ActivityRow";
 import ErrorBanner from "../../components/ErrorBanner";
+import PrimeSummaryCard from "../../prime/PrimeSummaryCard";
 import { createFetchSequence } from "../../utils/fetch-sequence";
 
 interface TokenBalance {
@@ -888,6 +889,8 @@ export default function Dashboard() {
           wide side panels (>= 880px). */}
       <div className="dashboard-grid">
       <div className="dashboard-assets-col">
+
+      <PrimeSummaryCard />
 
       {/* Unified holdings list. BTC -> Arch -> APL tokens -> runes ->
           Collectibles, all rendered as uniform rows inside a single
