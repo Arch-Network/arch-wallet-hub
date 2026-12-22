@@ -13,7 +13,7 @@ import RecoverViaEmailCta from "../../components/RecoverViaEmailCta";
 import TestRecoveryEmailButton from "../../components/TestRecoveryEmailButton";
 import { ConnectedSiteRow } from "../../components/ConnectedSiteRow";
 import type { AccountAddress, ConnectedSite, NetworkId, WalletAccount } from "../../state/types";
-import { DEFAULT_HUB_BASE_URL, isAllowedHubBaseUrl, isExternalAccount, isTurnkeyAccount, isWatchAccount } from "../../state/types";
+import { DEFAULT_HUB_BASE_URL, isAllowedHubBaseUrl, isExternalAccount, isLocalAccount, isTurnkeyAccount, isWatchAccount } from "../../state/types";
 import { APP_VERSION } from "../../utils/version";
 import { isAnsEnabledForNetwork, openAnsManager } from "../../utils/name-service";
 import DiagnosticsLogView from "../../components/DiagnosticsLogView";
@@ -348,7 +348,9 @@ export default function Settings() {
           <button className="btn btn-secondary btn-full" onClick={lock} style={{ marginBottom: 8 }}>
             Lock wallet
           </button>
-          {/* Same OTP flow services both wallet types now -- passkey
+          {/* Turnkey wallets only: a seed wallet has nothing on the Hub
+              to recover, and its email actions would lead nowhere.
+              Same OTP flow services both wallet types now -- passkey
               wallets get a fresh authenticator, email wallets get a
               fresh IndexedDB session. The button is hidden only when
               there's no active account (e.g. mid-migration).
@@ -356,7 +358,7 @@ export default function Settings() {
               We pin to the active account so the Hub returns only
               this wallet's candidates, skipping the wallet-picker
               step when there's a single match. */}
-          {activeAccount && !isExternalAccount(activeAccount) && (
+          {isTurnkeyAccount(activeAccount) && (
             <>
               <RecoverViaEmailCta
                 pinToActiveAccount
@@ -906,8 +908,15 @@ export default function Settings() {
             <div className="card" style={{ borderColor: "var(--danger)" }}>
               <p style={{ fontSize: 12, marginBottom: 8, color: "var(--color-negative-text)" }}>
                 This erases the encrypted keystore and all local data from this extension.
-                Make sure your recovery email/passkey access is working before resetting.
+                {state.accounts.some(isTurnkeyAccount) &&
+                  " Make sure your recovery email/passkey access is working before resetting."}
               </p>
+              {state.accounts.some(isLocalAccount) && (
+                <p style={{ fontSize: 12, marginBottom: 8, color: "var(--color-negative-text)", fontWeight: 600 }}>
+                  Your recovery phrase is stored only here and will be deleted too. If you haven't backed it up, you
+                  will permanently lose that wallet and its funds.
+                </p>
+              )}
               <div style={{ display: "flex", gap: 8 }}>
                 <button className="btn btn-sm btn-secondary" style={{ flex: 1 }} onClick={() => setShowReset(false)}>
                   Cancel

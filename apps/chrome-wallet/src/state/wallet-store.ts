@@ -18,6 +18,7 @@ import {
   isAllowedHubBaseUrl,
   isAllowedIndexerBaseUrl,
   isExternalAccount,
+  isLocalAccount,
 } from "./types";
 import { deriveArchAccountAddress } from "../utils/sdk";
 import { INDEXER_BASE_URL, DEFAULT_INDEXER_API_KEY } from "../utils/explorer-config";
@@ -67,6 +68,8 @@ export const LEAKED_INDEXER_API_KEY =
   "arch_live_28FvKem4QudQx0uczFunu4plqIo1rwWpiajtkrkj2PVhSllF";
 const INSTALL_ID_KEY = "arch_wallet_install_id";
 const HAS_RECOVERABLE_ACCOUNT_HINT_KEY = "arch_wallet_has_recoverable_account_hint";
+/** Same kind of hint for seed wallets, whose only copy of the phrase is the keystore. */
+const HAS_SEED_WALLET_HINT_KEY = "arch_wallet_has_seed_wallet_hint";
 
 /**
  * Public hint -- "does the locked keystore contain at least one
@@ -92,10 +95,10 @@ const HAS_RECOVERABLE_ACCOUNT_HINT_KEY = "arch_wallet_has_recoverable_account_hi
  * this hint, so we never accidentally strip recovery from someone
  * who actually needs it.
  */
-async function writeRecoverableAccountHint(state: AppState | null): Promise<void> {
+async function writeAccountHints(state: AppState | null): Promise<void> {
   try {
     if (state === null) {
-      await chrome.storage.local.remove(HAS_RECOVERABLE_ACCOUNT_HINT_KEY);
+      await chrome.storage.local.remove([HAS_RECOVERABLE_ACCOUNT_HINT_KEY, HAS_SEED_WALLET_HINT_KEY]);
       return;
     }
     const hasRecoverable = state.accounts.some(
@@ -103,6 +106,7 @@ async function writeRecoverableAccountHint(state: AppState | null): Promise<void
     );
     await chrome.storage.local.set({
       [HAS_RECOVERABLE_ACCOUNT_HINT_KEY]: hasRecoverable,
+      [HAS_SEED_WALLET_HINT_KEY]: state.accounts.some(isLocalAccount),
     });
   } catch {
     /* best-effort hint; never block the real keystore write on it */
@@ -119,6 +123,16 @@ export async function hasRecoverableAccountHint(): Promise<boolean> {
     return true;
   } catch {
     return true;
+  }
+}
+
+/** Whether the locked keystore holds a seed wallet. Null when this install hasn't recorded it yet. */
+export async function hasSeedWalletHint(): Promise<boolean | null> {
+  try {
+    const value = (await chrome.storage.local.get(HAS_SEED_WALLET_HINT_KEY))?.[HAS_SEED_WALLET_HINT_KEY];
+    return typeof value === "boolean" ? value : null;
+  } catch {
+    return null;
   }
 }
 
@@ -232,7 +246,7 @@ async function savePlaintextState(state: AppState): Promise<void> {
   // keystore write so the Unlock screen never gets stale gating
   // information. Best-effort: hint write failures don't fail the
   // real save.
-  void writeRecoverableAccountHint(state);
+  void writeAccountHints(state);
   // Mirror connected origins into the index the service worker reads
   // while locked (see connected-origins-index.ts).
   await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
@@ -575,7 +589,7 @@ export const walletStore = {
         : {}),
     };
     await keystore.seal(password, initial);
-    void writeRecoverableAccountHint(initial);
+    void writeAccountHints(initial);
     await clearConnectedOriginsIndex();
     return initial;
   },
@@ -589,7 +603,7 @@ export const walletStore = {
     const { state } = migrateState(legacyState);
     state.locked = false;
     await keystore.seal(password, state);
-    void writeRecoverableAccountHint(state);
+    void writeAccountHints(state);
     await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
     return state;
   },
@@ -701,7 +715,7 @@ export const walletStore = {
       // "forget this wallet on this device" means when no accounts
       // remain, and it routes the next app boot to Onboarding.
       await keystore.wipe();
-      void writeRecoverableAccountHint(null);
+      void writeAccountHints(null);
       await clearConnectedOriginsIndex();
       // The old install id still names a Hub user with credentials;
       // keeping it would make the next onboarding fail with a 401.
@@ -842,9 +856,13 @@ export const walletStore = {
     const raw = await keystore.unlock(password);
     const { state, migrated } = migrateState(raw);
     state.locked = false;
-    if (migrated) await savePlaintextState(state);
-    // Builds the index for installs that predate it.
-    else await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
+    if (migrated) {
+      await savePlaintextState(state);
+    } else {
+      // Builds the index and the hints for installs that predate them.
+      void writeAccountHints(state);
+      await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
+    }
     return state;
   },
 
@@ -1198,7 +1216,7 @@ export const walletStore = {
 
   async reset(): Promise<void> {
     await keystore.wipe();
-    void writeRecoverableAccountHint(null);
+    void writeAccountHints(null);
     await clearConnectedOriginsIndex();
     // Start the next onboarding as a new Hub user. See rotateInstallId.
     await rotateInstallId();
