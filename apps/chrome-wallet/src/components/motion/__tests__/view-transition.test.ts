@@ -155,6 +155,32 @@ describe("runViewTransition", () => {
     expect(startSpy).not.toHaveBeenCalled();
   });
 
+  it("swallows AbortError from every transition promise when a transition is skipped", async () => {
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", record);
+    const skipped = () => Promise.reject(new DOMException("Transition was skipped", "AbortError"));
+    (document as any).startViewTransition = (cb: () => void) => {
+      cb();
+      return { ready: skipped(), updateCallbackDone: skipped(), finished: skipped() };
+    };
+
+    const res = runViewTransition(vi.fn(), {
+      type: "unlock",
+      flush: false,
+      doc: document,
+      win: makeFakeWindow({ hash: "#/unlock" }),
+    });
+    await expect(res.finished).resolves.toBeUndefined();
+    // Node reports unhandled rejections after the microtask queue drains.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    process.off("unhandledRejection", record);
+
+    expect(res.usedTransition).toBe(true);
+    expect(unhandled).toEqual([]);
+    expect(document.documentElement.dataset.vt).toBeUndefined();
+  });
+
   it("falls back cleanly if document.startViewTransition throws", () => {
     (document as any).startViewTransition = () => {
       throw new Error("Skipped");
