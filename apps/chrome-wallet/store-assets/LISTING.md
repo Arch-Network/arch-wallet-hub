@@ -10,38 +10,46 @@ Arch Wallet
 
 ## Short Description (132 characters max)
 
-A Bitcoin, ARCH & APL wallet for Arch Network — send, receive, and connect to dApps with passkey-secured keys.
+Bitcoin, ARCH and APL tokens in one wallet for Arch Prime. Send, receive, swap and connect to apps on Arch Network.
 
 ## Detailed Description
 
-Arch Wallet is a non-custodial browser extension for the Arch Network and Bitcoin. It gives you a single interface to manage BTC and ARCH assets, view transaction history, and connect to decentralized applications.
+Arch Wallet is a non-custodial browser extension for Arch Prime and Arch Network. Hold Bitcoin, ARCH and APL tokens, move them, and connect to apps from one place.
 
 KEY FEATURES
 
-• Unified Dashboard — View your Bitcoin and Arch balances, pending transactions, and token holdings in one place.
+• Portfolio: see your Bitcoin, ARCH, token and Rune balances together, with US dollar values on mainnet for assets that have a price.
 
-• Send & Receive — Send BTC and ARCH to any address. Generate QR codes for easy receiving.
+• Send and receive: send BTC, ARCH, APL tokens, Runes and inscriptions. Review the details before you sign, and receive with an address or QR code.
 
-• Transaction History — Browse confirmed and pending transactions across both Bitcoin (L1) and Arch (L2) with links to block explorers.
+• Swap: swap between Arch Bitcoin (aBTC) and Arch USD (aUSD) inside the wallet.
 
-• dApp Browser Integration — Arch Wallet injects a provider (window.arch) so compatible dApps can request wallet connections, account info, and transaction signing — just like MetaMask or Phantom.
+• Collectibles: view your Bitcoin inscriptions and APL NFTs.
 
-• Passkey-Secured Keys — Private keys are managed by Turnkey, a non-custodial key infrastructure. Signing uses device-bound passkeys (WebAuthn) so your keys never leave your hardware.
+• Activity: follow Bitcoin and Arch transactions in one history, with links to block explorers.
 
-• Token Support — View and manage APL tokens and other Arch Network fungible tokens.
+• Your choice of sign-in: create a wallet with a passkey, an email code, an Ethereum or Solana wallet, or a 12-word recovery phrase. You can also import an existing recovery phrase, link Xverse, UniSat or Phantom, or watch an address.
 
-• Testnet Ready — Built-in testnet4 support with one-click ARCH faucet airdrop for developers.
+• Connect to apps: compatible apps can request a connection and ask you to approve transactions and signatures.
 
-• Open Source — Fully open-source at https://github.com/Arch-Network/arch-wallet-hub
+• Light and dark: follow your system theme or pick one, and open the wallet as a popup or in the side panel.
+
+KEYS
+
+Keys for passkey and email wallets are held in Turnkey's non-custodial key infrastructure. Recovery phrase wallets are encrypted and stored on your device. Linked wallets keep their keys in the wallet you linked.
 
 SUPPORTED NETWORKS
 
-• Bitcoin (Testnet4 / Mainnet)
-• Arch Network (Testnet / Mainnet)
+• Bitcoin (Testnet4 and Mainnet)
+• Arch Network (Testnet and Mainnet)
+
+On testnet you can request test ARCH from the built-in faucet.
+
+Source code: https://github.com/Arch-Network/arch-wallet-hub
 
 PERMISSIONS
 
-This extension requests host access on all URLs to inject the dApp provider script, following the same pattern used by other wallet extensions (MetaMask, Phantom, Keplr). No browsing data is collected. See our privacy policy for details.
+This extension requests host access on all URLs to add the wallet provider to web pages, so that apps can ask to connect. See our privacy policy for details on data handling.
 
 ---
 
@@ -59,37 +67,31 @@ https://github.com/Arch-Network/arch-wallet-hub/blob/main/PRIVACY_POLICY.md
 
 ## Single Purpose Description
 
-Arch Wallet serves a single purpose: it is a cryptocurrency wallet that lets users manage Bitcoin and Arch Network assets and connect to decentralized applications. The extension requires host_permissions on all URLs because it injects a JavaScript provider object (window.arch) into web pages so that Arch-compatible dApps can communicate with the wallet. This is the standard pattern used by all major browser wallet extensions (MetaMask, Phantom, Keplr, etc.). No user browsing data is collected or transmitted.
+Arch Wallet serves a single purpose: it is a cryptocurrency wallet that lets users manage Bitcoin and Arch Network assets and connect to decentralized applications. The extension requires host_permissions on all URLs because it injects a JavaScript provider object (window.arch) into web pages so that Arch-compatible apps can communicate with the wallet.
 
-## Screenshots & Store Icon
+## Screenshots and Store Icon
 
-Generate the real extension captures before uploading:
+Screenshots (1280x800, 24-bit PNG, recommended upload order):
+
+1. `screenshot-home-light.png`: portfolio value and actions
+2. `screenshot-home-dark.png`: asset list and recent activity
+3. `screenshot-send-light.png`: review step of an ARCH transfer
+4. `screenshot-activity-dark.png`: Bitcoin and Arch history
+
+Store icon (128x128):
+
+- `store-icon-128.png`: the single-chevron mark, same file as `public/icon/128.png`
+
+There are no promo tiles (440x280 or 1400x560 marquee) in this repository.
+
+The screenshots are real renders of the built extension with a fixture mainnet
+wallet; no balance, address or transaction shown is real. Regenerate them after
+a UI change and commit the result:
 
 ```bash
 cd apps/chrome-wallet
 npm run screenshots
 ```
 
-The command loads the built MV3 extension with a synthetic encrypted testnet
-wallet and intercepted fixture responses. It needs no live credentials or
-services. The generated images are intentionally gitignored in
-`apps/chrome-wallet/.screenshots/`; review and upload them manually rather
-than adding them to this repository.
-
-Screenshots (1280x800, recommended upload order):
-
-1. `.screenshots/dashboard-light.png` — portfolio dashboard with fixture BTC and ARCH balances
-2. `.screenshots/send-light.png` — send flow with available asset balances and fee tiers
-3. `.screenshots/receive-dark.png` — receive screen and QR code
-4. `.screenshots/settings-dark.png` — wallet preferences
-
-Do not use the onboarding or unlock captures in the public listing. They are
-generated for visual regression coverage, not product marketing.
-
-Store icon (128x128):
-
-- store-icon-128.png — Rebranded store icon
-
-Chrome Web Store accepts screenshots at 1280×800 or 640×400; this harness
-outputs 1280×800. See `apps/chrome-wallet/screenshots/README.md` for
-prerequisites, capture details, and the manual dashboard upload steps.
+See `apps/chrome-wallet/screenshots/README.md` for prerequisites and capture
+details.
