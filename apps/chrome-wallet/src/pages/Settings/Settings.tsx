@@ -28,6 +28,7 @@ import ErrorBanner from "../../components/ErrorBanner";
 import MainnetSwitchConfirm from "../../components/MainnetSwitchConfirm";
 import { useMainnetSwitchConfirm } from "../../hooks/useMainnetSwitchConfirm";
 import SegmentedControl from "../../components/SegmentedControl";
+import PrimeAlertsToggle from "../../prime/PrimeAlertsToggle";
 
 const NETWORKS: { id: NetworkId; label: string }[] = [
   { id: "testnet4", label: "Testnet4" },
@@ -397,6 +398,8 @@ export default function Settings() {
           </p>
         </div>
       </div>
+
+      <PrimeAlertsToggle />
 
       <div className="section">
         <div className="section-title">Wallets ({state.accounts.length})</div>

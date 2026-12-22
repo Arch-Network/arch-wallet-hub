@@ -49,9 +49,30 @@ import {
   suppressWalletAutoClose,
   walletDismissAllowed,
 } from "../src/utils/wallet-autoclose";
+import { ArchPrimeClient } from "../src/prime/client";
+import { applyPrimeBadge, clearPrimeBadge, refreshPrimeBadge } from "../src/prime/badge";
+import { readPrimeBadgeAlertsEnabled } from "../src/prime/alerts-preference";
+import { evaluatePrimeHealth } from "../src/prime/health";
+import {
+  PRIME_BADGE_ALARM,
+  PRIME_BADGE_ALERTS_KEY,
+  PRIME_GET_PORTFOLIO_MESSAGE,
+  PRIME_REFRESH_BADGE_MESSAGE,
+} from "../src/prime/types";
 
 const AUTO_LOCK_ALARM = "arch-wallet-auto-lock";
 const PENDING_GC_ALARM = "arch-wallet-pending-gc";
+const primeClient = new ArchPrimeClient();
+
+function refreshPrimeBadgeNow(force = false) {
+  return refreshPrimeBadge({
+    isUnlocked: () => keystore.isUnlocked(),
+    isAlertsEnabled: readPrimeBadgeAlertsEnabled,
+    getState: () => walletStore.getState(),
+    client: primeClient,
+    force,
+  });
+}
 
 /**
  * Cryptographically random request id (122 bits of entropy).
@@ -178,6 +199,8 @@ const siteAccessDeps: SiteAccessDeps = {
 
 async function lockNow(): Promise<void> {
   const wasUnlocked = await keystore.isUnlocked();
+  primeClient.clearCache();
+  await clearPrimeBadge();
   await walletStore.lock();
   // Requests the user was looking at when the wallet locked are
   // answered and their windows closed, rather than dropped (which left
@@ -570,8 +593,16 @@ export default defineBackground(() => {
     onUnlock: () => {
       void rescheduleAutoLock();
       void syncDiagnosticsFromStorage();
+      void refreshPrimeBadgeNow();
     },
   });
+  keystore.onLockChange((unlocked) => {
+    if (!unlocked) {
+      primeClient.clearCache();
+      void clearPrimeBadge();
+    }
+  });
+  void clearPrimeBadge();
   walletStore.initialize();
   syncOpenAsFromStorage();
 
@@ -608,12 +639,16 @@ export default defineBackground(() => {
   startProviderEvents();
 
   chrome.alarms.create(PENDING_GC_ALARM, { periodInMinutes: 1 });
+  chrome.alarms.create(PRIME_BADGE_ALARM, { periodInMinutes: 1 });
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     if (changes.arch_wallet_keystore || changes[OPEN_AS_KEY]) {
       // Re-sync open-as in case the user toggled it from the UI.
       syncOpenAsFromStorage();
+    }
+    if (changes.arch_wallet_keystore || changes[PRIME_BADGE_ALERTS_KEY]) {
+      void refreshPrimeBadgeNow();
     }
     if (changes.arch_wallet_state) {
       // Persisted Diagnostics toggles live in the plaintext state
@@ -631,6 +666,9 @@ export default defineBackground(() => {
     }
     if (alarm.name === PENDING_GC_ALARM) {
       for (const req of await pendingRequestsStore.list()) await rejectIfOverdue(req.id);
+    }
+    if (alarm.name === PRIME_BADGE_ALARM) {
+      await refreshPrimeBadgeNow();
     }
     if (alarm.name === connectorIdleAlarmName && connectorInFlight.size === 0) {
       await closeConnectorTab();
@@ -739,6 +777,51 @@ export default defineBackground(() => {
         rescheduleAutoLock();
         sendResponse({ ok: true });
         return false;
+      }
+
+      if (message?.type === PRIME_GET_PORTFOLIO_MESSAGE) {
+        if (!isInternalUiSender(sender)) {
+          sendResponse({ ok: false, error: "Not authorized" });
+          return false;
+        }
+        (async () => {
+          if (!(await keystore.isUnlocked())) {
+            await clearPrimeBadge();
+            return { ok: false, error: "Wallet locked" };
+          }
+          const state = await walletStore.getState();
+          const account = state.accounts.find((a) => a.id === state.activeAccountId);
+          const snapshot = await primeClient.getPortfolio({
+            network: state.network,
+            publicKeyHex: account?.publicKeyHex,
+            archAddress: account?.archAddress,
+            force: message.force === true,
+          });
+          if (await readPrimeBadgeAlertsEnabled()) {
+            if (snapshot.status === "ok") {
+              await applyPrimeBadge(evaluatePrimeHealth(snapshot.account).badge);
+            } else {
+              await clearPrimeBadge();
+            }
+          } else {
+            await clearPrimeBadge();
+          }
+          return { ok: true, data: snapshot };
+        })()
+          .then(sendResponse)
+          .catch(() => sendResponse({ ok: false, error: "Could not load Arch Prime portfolio right now." }));
+        return true;
+      }
+
+      if (message?.type === PRIME_REFRESH_BADGE_MESSAGE) {
+        if (!isInternalUiSender(sender)) {
+          sendResponse({ ok: false, error: "Not authorized" });
+          return false;
+        }
+        refreshPrimeBadgeNow(message.force === true)
+          .then((badge) => sendResponse({ ok: true, badge }))
+          .catch(() => sendResponse({ ok: false, badge: "none" }));
+        return true;
       }
 
       if (message?.type === "EXTERNAL_WALLET_REQUEST") {
