@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useWallet } from "../../hooks/useWallet";
 import { getIndexer, isIndexerRateLimitError, type AccountTokensResponse } from "../../utils/indexer";
 import { aplTokenOwnerAddress } from "../../utils/account-arch-address";
@@ -14,6 +14,10 @@ import ArchIcon from "../../components/ArchIcon";
 import { TokenIcon } from "../../components/TokenIcon";
 import { ActivityRow, type ActivityRowTx } from "../../components/ActivityRow";
 import { NftImagePreview } from "../../components/NftImagePreview";
+import {
+  runViewTransition,
+  setActiveTokenMorphMint,
+} from "../../components/motion/viewTransition";
 
 interface TokenDetailData {
   mint: string;
@@ -328,14 +332,21 @@ function ReceiveIcon() {
 
 export default function TokenDetail() {
   const navigate = useNavigate();
+  const location = useLocation();
   // Back to where the user came from (Dashboard or the token list).
   const goBack = useBackOr("/tokens");
   const { mint } = useParams<{ mint: string }>();
   const { activeAccount, state } = useWallet();
 
-  const [token, setToken] = useState<TokenDetailData | null>(null);
+  const routePreview = (location.state as { tokenPreview?: TokenDetailData } | null)?.tokenPreview;
+  const initialPreview = routePreview && routePreview.mint === mint ? routePreview : null;
+  const initialPreviewKeyRef = useRef<string | null>(
+    initialPreview ? `${activeAccount?.id ?? ""}|${mint ?? ""}|${state.network}` : null,
+  );
+
+  const [token, setToken] = useState<TokenDetailData | null>(initialPreview);
   const [transactions, setTransactions] = useState<TxItem[]>([]);
-  const [loadingToken, setLoadingToken] = useState(true);
+  const [loadingToken, setLoadingToken] = useState(!initialPreview);
   const [loadingTxs, setLoadingTxs] = useState(true);
   const [error, setError] = useState<string | null>(null);
   /** The token read failed (vs. the token not being held): offer Retry. */
@@ -357,10 +368,16 @@ export default function TokenDetail() {
     if (!activeAccount || !mint) return;
 
     let cancelled = false;
-    // Drop the previous account's token so its activity isn't fetched
-    // or shown under this one.
-    setToken(null);
-    setLoadingToken(true);
+    // Keep the immediate navigation preview for the initial fetch so the
+    // shared-element morph has no spinner flash; still drop immediately on
+    // account, mint, network, or retry changes.
+    const fetchKey = `${activeAccount.id}|${mint}|${state.network}`;
+    const keepPreview = reloadKey === 0 && initialPreviewKeyRef.current === fetchKey;
+    initialPreviewKeyRef.current = null;
+    if (!keepPreview) {
+      setToken(null);
+      setLoadingToken(true);
+    }
     setError(null);
     setErrorRetryable(false);
     (async () => {
@@ -576,6 +593,14 @@ export default function TokenDetail() {
     return () => { cancelled = true; };
   }, [token?.tokenAccount, token?.decimals, explorerBase, txReloadKey]);
 
+  const handleBack = useCallback(() => {
+    if (mint) setActiveTokenMorphMint(mint);
+    runViewTransition(() => goBack(), {
+      type: "token",
+      from: location.pathname,
+    });
+  }, [goBack, location.pathname, mint]);
+
   const handleSend = useCallback(() => {
     if (!token) return;
     navigate(`/send?asset=apl&mint=${encodeURIComponent(token.mint)}`);
@@ -632,7 +657,7 @@ export default function TokenDetail() {
   return (
     <>
       <div className="token-list-header">
-        <button className="back-link" onClick={goBack}>
+        <button className="back-link" onClick={handleBack}>
           <BackArrow />
           <span>Back</span>
         </button>
@@ -645,13 +670,19 @@ export default function TokenDetail() {
       <div className="token-detail-summary">
       <div className="token-detail-hero">
         {isNft && token.image ? (
-          <NftImagePreview image={token.image} name={token.name} />
+          <div data-vt-token-icon="active">
+            <NftImagePreview image={token.image} name={token.name} />
+          </div>
         ) : (
-          <div className="token-detail-icon">
+          <div className="token-detail-icon" data-vt-token-icon="active">
             <TokenIcon image={token.image} symbol={token.symbol || "?"} size={48} />
           </div>
         )}
-        <div className="token-detail-name">{token.name}</div>
+        <div className="token-detail-name">
+          <span className="token-name-text" data-vt-token-name="active">
+            {token.name}
+          </span>
+        </div>
         <div className="token-detail-balance">
           {token.uiAmount}
           {token.symbol && <span className="token-detail-balance-symbol"> {token.symbol}</span>}

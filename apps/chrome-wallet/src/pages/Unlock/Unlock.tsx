@@ -86,7 +86,9 @@ export default function Unlock({ onUnlock }: UnlockProps) {
           aria-hidden="true"
           onAnimationEnd={(e) => e.currentTarget.classList.remove("is-pulsing")}
         />
-        <ArchLogoAnimated wordmark={false} />
+        <span className="unlock-brand-mark">
+          <ArchLogoAnimated wordmark={false} />
+        </span>
       </div>
       <h1 className="onboarding-title">Welcome back</h1>
       <p className="onboarding-sub">Enter your password to unlock the wallet.</p>

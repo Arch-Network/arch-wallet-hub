@@ -23,6 +23,8 @@ type Props = {
   isLoadingBalance?: boolean;
   /** Whether to show USD value alongside the input. */
   showUsd: boolean;
+  /** View-transition slot identity toggled when flipping sell/buy cards. */
+  swapSlot?: "a" | "b";
   onChange: (next: string) => void;
   onMax: () => void;
   onPickToken?: () => void;
@@ -45,6 +47,7 @@ export function SellAmountCard({
   balanceFailed,
   isLoadingBalance,
   showUsd,
+  swapSlot,
   onChange,
   onMax,
   onPickToken,
@@ -55,7 +58,7 @@ export function SellAmountCard({
   };
 
   return (
-    <div className="swap-card">
+    <div className="swap-card" data-swap-slot={swapSlot}>
       <div className="swap-card-header">
         <span className="swap-card-label">You pay</span>
         <span className="swap-card-balance">

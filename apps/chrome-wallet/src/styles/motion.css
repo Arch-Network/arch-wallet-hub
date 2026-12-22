@@ -159,3 +159,151 @@
     box-shadow: var(--surface-machined-shadow);
   }
 }
+
+/* ───────────────────────── RollingNumber Vertical Odometer ───────────────────────── */
+
+.rolling-number {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+}
+
+.rolling-number-reels {
+  display: inline-flex;
+  align-items: baseline;
+  line-height: 1.15;
+}
+
+.rolling-digit {
+  display: inline-block;
+  height: 1.15em;
+  line-height: 1.15em;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+.rolling-digit-track {
+  --digit: 0;
+  display: flex;
+  flex-direction: column;
+  transform: translateY(calc(var(--digit, 0) * -10%));
+}
+
+.rolling-digit-cell {
+  display: block;
+  height: 1.15em;
+  line-height: 1.15em;
+  text-align: center;
+  flex: 0 0 1.15em;
+}
+
+.rolling-static {
+  display: inline-block;
+  line-height: 1.15em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rolling-digit-track {
+    transition: transform 420ms var(--ease-spring-gentle);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rolling-digit-track {
+    transition: none;
+  }
+}
+
+/* ───────────────────────── Scoped View Transition Morphs ─────────────────────────
+   view-transition-name is attached only while html[data-vt] is active so idle
+   screens carry zero extra stacking contexts and security surfaces stay static. */
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-vt="unlock"] .unlock-brand-mark,
+  html[data-vt="unlock"] .header-brand-mark {
+    view-transition-name: arch-brand-mark;
+  }
+
+  @media (min-width: 560px) {
+    html[data-layout="fluid"][data-vt="unlock"] .header-brand-mark {
+      view-transition-name: none;
+    }
+
+    html[data-layout="fluid"][data-vt="unlock"] .side-nav-brand-mark {
+      view-transition-name: arch-brand-mark;
+    }
+  }
+
+  html[data-vt="collectible"] [data-vt-collectible="active"] {
+    view-transition-name: collectible-art;
+  }
+
+  html[data-vt="token"] [data-vt-token-icon="active"] {
+    view-transition-name: token-icon;
+  }
+
+  html[data-vt="token"] [data-vt-token-name="active"] {
+    view-transition-name: token-name;
+  }
+
+  html[data-vt="swap-flip"] [data-swap-slot="a"] {
+    view-transition-name: swap-slot-a;
+  }
+
+  html[data-vt="swap-flip"] [data-swap-slot="b"] {
+    view-transition-name: swap-slot-b;
+  }
+
+  html[data-vt="swap-flip"] .swap-direction-btn {
+    view-transition-name: swap-direction;
+  }
+}
+
+::view-transition-group(root) {
+  animation-duration: 210ms;
+  animation-timing-function: var(--ease-spring-gentle);
+}
+
+::view-transition-group(arch-brand-mark),
+::view-transition-group(collectible-art),
+::view-transition-group(token-icon),
+::view-transition-group(token-name),
+::view-transition-group(swap-slot-a),
+::view-transition-group(swap-slot-b),
+::view-transition-group(swap-direction) {
+  animation-duration: 260ms;
+  animation-timing-function: var(--ease-spring-snappy);
+}
+
+::view-transition-group(swap-direction) {
+  z-index: 3;
+}
+
+::view-transition-old(arch-brand-mark),
+::view-transition-new(arch-brand-mark),
+::view-transition-old(collectible-art),
+::view-transition-new(collectible-art),
+::view-transition-old(token-icon),
+::view-transition-new(token-icon) {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+}
+
+::view-transition-old(swap-slot-a),
+::view-transition-new(swap-slot-a),
+::view-transition-old(swap-slot-b),
+::view-transition-new(swap-slot-b) {
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0ms !important;
+    animation-delay: 0ms !important;
+  }
+}

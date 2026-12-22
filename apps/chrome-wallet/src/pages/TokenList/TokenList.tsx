@@ -10,6 +10,11 @@ import { formatUsd } from "../../utils/format";
 import { tokenUsdValue, usdPerUnitForMint } from "../../utils/token-usd";
 import ArchIcon from "../../components/ArchIcon";
 import { TokenIcon } from "../../components/TokenIcon";
+import {
+  getActiveTokenMorphMint,
+  runViewTransition,
+  setActiveTokenMorphMint,
+} from "../../components/motion/viewTransition";
 
 interface TokenHolding {
   mint: string;
@@ -213,17 +218,37 @@ export default function TokenList() {
               tk.decimals,
               usdPerUnitForMint(tk.mint, state.network, btcUsd),
             );
+            const isMorphActive = getActiveTokenMorphMint() === tk.mint;
+            const openToken = (rowEl: HTMLElement | null) => {
+              const to = `/tokens/${encodeURIComponent(tk.mint)}`;
+              rowEl
+                ?.closest(".card")
+                ?.querySelectorAll("[data-vt-token-icon], [data-vt-token-name]")
+                .forEach((node) => {
+                  node.removeAttribute("data-vt-token-icon");
+                  node.removeAttribute("data-vt-token-name");
+                });
+              rowEl?.querySelector(".asset-icon")?.setAttribute("data-vt-token-icon", "active");
+              rowEl?.querySelector(".token-name-text")?.setAttribute("data-vt-token-name", "active");
+              setActiveTokenMorphMint(tk.mint);
+              void import("../TokenDetail/TokenDetail").then(() => {
+                runViewTransition(
+                  () => navigate(to, { state: { tokenPreview: tk } }),
+                  { type: "token", from: "/tokens", to },
+                );
+              });
+            };
             return (
               <div
                 key={tk.mint}
                 className="token-row"
                 role="button"
                 tabIndex={0}
-                onClick={() => navigate(`/tokens/${encodeURIComponent(tk.mint)}`)}
+                onClick={(e) => openToken(e.currentTarget)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    navigate(`/tokens/${encodeURIComponent(tk.mint)}`);
+                    openToken(e.currentTarget);
                   }
                 }}
               >
@@ -232,9 +257,17 @@ export default function TokenList() {
                   symbol={tk.symbol}
                   size={28}
                   wrapperClassName="asset-icon apl"
+                  vtTokenIconActive={isMorphActive}
                 />
                 <div className="asset-info" style={{ flex: 1, minWidth: 0 }}>
-                  <div className="asset-name">{tk.name}</div>
+                  <div className="asset-name">
+                    <span
+                      className="token-name-text"
+                      data-vt-token-name={isMorphActive ? "active" : undefined}
+                    >
+                      {tk.name}
+                    </span>
+                  </div>
                   <div className="asset-sub">{tk.symbol}</div>
                 </div>
                 <div className="asset-balance-group">

@@ -44,11 +44,13 @@ type Props = {
    *  lets CSS own the wrapper geometry. When omitted, the component
    *  creates its own sized circle wrapper. */
   wrapperClassName?: string;
+  /** Marks the wrapped icon container as the active shared-element morph target. */
+  vtTokenIconActive?: boolean;
 };
 
 const DEFAULT_SIZE = 28;
 
-export function TokenIcon({ image, symbol, size, wrapperClassName }: Props) {
+export function TokenIcon({ image, symbol, size, wrapperClassName, vtTokenIconActive }: Props) {
   const dim = size ?? DEFAULT_SIZE;
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const showImage = !!image && image !== failedSrc;
@@ -63,7 +65,7 @@ export function TokenIcon({ image, symbol, size, wrapperClassName }: Props) {
   // fallback glyph follows the same proportions.
   if (wrapperClassName) {
     return (
-      <div className={wrapperClassName}>
+      <div className={wrapperClassName} data-vt-token-icon={vtTokenIconActive ? "active" : undefined}>
         {showImage ? (
           <img
             src={image as string}
