@@ -1994,14 +1994,15 @@ html[data-layout="fluid"] .account-switcher-label {
 .back-bar,
 .token-list-header {
   position: sticky;
-  top: 0;
+  /* Sticky offsets start inside the scroller's padding; without this the bar
+     stops a gutter short and content shows above it. */
+  top: calc(-1 * var(--body-gutter-y, 14px));
   z-index: 30;
   margin: calc(-1 * var(--body-gutter-y, 14px)) calc(-1 * var(--body-gutter-x, 10px)) 10px;
   padding: 8px var(--body-gutter-x, 10px);
-  background: color-mix(in srgb, var(--bg-primary) 88%, transparent);
+  background: var(--surface-app);
   border-bottom: 1px solid var(--border-primary);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  isolation: isolate;
 }
 
 .back-bar {
