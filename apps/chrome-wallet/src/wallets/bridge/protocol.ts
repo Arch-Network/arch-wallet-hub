@@ -1,7 +1,7 @@
 /**
- * Messages between the extension UI and the injected script on the Hub
+ * Messages between the extension UI and the connector script on the Hub
  * connector page, where Xverse, UniSat, and Phantom inject their providers. The
- * path is adapter → background → content script → injected script, and
+ * path is adapter → background → content script → connector script, and
  * back. Every hop forwards these shapes unchanged.
  */
 import type { AddressPurpose, BtcAddressType, ExternalWalletProvider } from "../../state/types";
@@ -98,7 +98,7 @@ export type BridgeResponse<T = unknown> =
   | { success: false; error: string; code: BridgeErrorCode };
 
 /**
- * How long the content script waits for the injected script: long enough
+ * How long the content script waits for the connector script: long enough
  * to unlock the provider and read what's being approved, and under
  * Chrome's five-minute limit on a service-worker event so the background
  * is still alive to report the timeout. The connector window is not

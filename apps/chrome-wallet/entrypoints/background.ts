@@ -347,6 +347,7 @@ function failConnectorInFlight(response: BridgeResponse): void {
 }
 
 const CONTENT_SCRIPT_FILE = "content-scripts/content.js";
+const CONNECTOR_SCRIPT_FILE = "connector.js";
 
 /**
  * Chrome injects a manifest content script at navigation only, so a tab
@@ -366,6 +367,12 @@ async function injectBridgeIntoOpenTabs(): Promise<void> {
 }
 
 async function sendToConnector(target: ConnectorTab, payload: unknown): Promise<BridgeResponse> {
+  // Every time, not once per window: a reload of the page drops the bridge.
+  await chrome.scripting.executeScript({
+    target: { tabId: target.tabId },
+    files: [CONNECTOR_SCRIPT_FILE],
+    world: "MAIN",
+  });
   try {
     return await chrome.tabs.sendMessage(target.tabId, payload);
   } catch (err: any) {
@@ -409,6 +416,7 @@ async function requestExternalWalletViaConnector(message: any): Promise<BridgeRe
         const msg = String(err?.message ?? "");
         if (
           connectorTab?.windowId !== target.windowId ||
+          msg.includes("No tab with id") ||
           msg.includes("message channel closed") ||
           msg.includes("message port closed")
         ) {

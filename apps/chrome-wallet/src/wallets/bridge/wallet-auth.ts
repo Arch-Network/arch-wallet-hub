@@ -2,7 +2,7 @@
  * MAIN-world bridge handlers for Ethereum (EIP-1193 / EIP-6963) and Solana
  * (Phantom / Solflare) wallet authentication.
  *
- * Kept free of heavy crypto dependencies so `injected.js` stays small;
+ * Kept free of heavy crypto dependencies so `connector.js` stays small;
  * secp256k1 public-key recovery happens in the extension UI (`wallet-auth.ts`).
  */
 import { BridgeError, bridgeErrors, shortAddress } from "./errors";
