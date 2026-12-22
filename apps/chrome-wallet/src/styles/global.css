@@ -63,6 +63,9 @@
   --color-info-text: #2b6a8f;
   --color-negative-text: #b91c1c;
   --color-positive-text: #166534; /* on positive tints */
+  --color-usd-text: #4338ca; /* on usd tints */
+  --color-btc-text: #8f4f08; /* on btc tints */
+  --color-primary-chip-text: #9a3408; /* on primary tints */
 
   /* ---- Primary CTA ink + disabled controls (light) ---- */
   --color-cta: #16161a;
@@ -155,7 +158,10 @@
   --color-warning-text: #e6a817;
   --color-info-text: #7eb8da;
   --color-negative-text: #f87171;
-  --color-positive-text: #16a34a;
+  --color-positive-text: #22c55e;
+  --color-usd-text: #a5b4fc;
+  --color-btc-text: #f7931a;
+  --color-primary-chip-text: #ff7a2e;
 
   --color-cta: #f3f2ee;
   --color-cta-hover: #dedcd6;
@@ -844,13 +850,13 @@ html[data-layout="fluid"] .account-switcher-label {
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  background: color-mix(in srgb, var(--color-positive) 15%, transparent);
-  color: var(--color-positive);
+  background: color-mix(in srgb, var(--color-positive) 12%, transparent);
+  color: var(--color-positive-text);
 }
 
 .signer-badge[data-kind="email"] {
-  background: color-mix(in srgb, var(--color-usd) 15%, transparent);
-  color: var(--color-usd);
+  background: color-mix(in srgb, var(--color-usd) 12%, transparent);
+  color: var(--color-usd-text);
 }
 
 .signer-badge[data-kind="xverse"],
@@ -861,8 +867,8 @@ html[data-layout="fluid"] .account-switcher-label {
 }
 
 .signer-badge[data-kind="watch"] {
-  background: color-mix(in srgb, var(--text-muted) 16%, transparent);
-  color: var(--text-muted);
+  background: color-mix(in srgb, var(--text-muted) 12%, transparent);
+  color: var(--text-secondary);
 }
 
 .account-menu {
@@ -1741,7 +1747,7 @@ html[data-layout="fluid"] .account-switcher-label {
 
 .asset-icon.btc {
   background: rgba(247, 147, 26, 0.15);
-  color: var(--btc-orange);
+  color: var(--color-btc-text);
   border: 1px solid rgba(247, 147, 26, 0.2);
 }
 
@@ -2220,7 +2226,7 @@ html[data-layout="fluid"] .account-switcher-label {
   border-radius: 9px;
   background: color-mix(in srgb, var(--color-primary) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-primary) 32%, transparent);
-  color: var(--color-primary-text);
+  color: var(--color-primary-chip-text);
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.08em;
@@ -2431,7 +2437,7 @@ html[data-layout="fluid"] .account-switcher-label {
 
 .send-inline-icon.btc {
   background: rgba(247, 147, 26, 0.15);
-  color: var(--btc-orange);
+  color: var(--color-btc-text);
   border: 1px solid rgba(247, 147, 26, 0.2);
 }
 
@@ -2920,7 +2926,6 @@ html[data-layout="fluid"] .account-switcher-label {
 
 .tx-activity-ref {
   margin-left: auto;
-  opacity: 0.6;
 }
 
 /* ═══════════════════ Badges ═══════════════════ */

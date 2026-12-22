@@ -77,8 +77,8 @@ function accountAuthLabel(account: WalletAccount): string {
 function accountAuthTone(account: WalletAccount): { background: string; color: string } {
   if (isWatchAccount(account)) {
     return {
-      background: "color-mix(in srgb, var(--text-muted) 16%, transparent)",
-      color: "var(--text-muted)",
+      background: "color-mix(in srgb, var(--text-muted) 12%, transparent)",
+      color: "var(--text-secondary)",
     };
   }
   if (isExternalAccount(account)) {
@@ -89,12 +89,12 @@ function accountAuthTone(account: WalletAccount): { background: string; color: s
   }
   return account.authMethod === "email"
     ? {
-        background: "color-mix(in srgb, var(--color-usd) 15%, transparent)",
-        color: "var(--color-usd)",
+        background: "color-mix(in srgb, var(--color-usd) 12%, transparent)",
+        color: "var(--color-usd-text)",
       }
     : {
-        background: "color-mix(in srgb, var(--color-positive) 15%, transparent)",
-        color: "var(--color-positive)",
+        background: "color-mix(in srgb, var(--color-positive) 12%, transparent)",
+        color: "var(--color-positive-text)",
       };
 }
 
