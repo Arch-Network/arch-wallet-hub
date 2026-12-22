@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { KeystoreLockedError } from "../../../crypto/keystore-public";
 
 const h = vi.hoisted(() => {
   const area = (data: () => Record<string, unknown>) => ({
@@ -29,6 +30,7 @@ const h = vi.hoisted(() => {
     wallet: null as any,
     signed: 0,
     closed: 0,
+    workerRestarted: false,
   };
   (globalThis as any).chrome = {
     storage: { session: area(() => ({})), local: area(() => h.local) },
@@ -59,6 +61,10 @@ vi.mock("../../../state/wallet-store", () => ({
     getSitePermissions: async () => h.permissions,
     isSiteConnected: async () => true,
     getState: async () => h.wallet.state,
+    requireUnlockedState: async () => {
+      if (h.workerRestarted) throw new KeystoreLockedError();
+      return h.wallet.state;
+    },
     getInstallId: async () => "install",
   },
 }));
@@ -133,6 +139,7 @@ beforeEach(() => {
   h.sent = [];
   h.signed = 0;
   h.closed = 0;
+  h.workerRestarted = false;
   h.permissions = { readState: true, signMessage: false, sendTransfer: false, signPsbt: false };
   vi.stubGlobal("fetch", async () => {
     throw new Error("network disabled in tests");
@@ -177,6 +184,19 @@ describe("connecting a site", () => {
 
     button("Close")!.click();
     expect(h.closed).toBe(1);
+  });
+});
+
+describe("approving after the service worker restarted, before this page noticed", () => {
+  it.each(["CONNECT", "SEND_TRANSFER"])("%s says the wallet is locked and leaves the request alone", async (type) => {
+    await open(type, { to: ACCOUNT.archAddress, lamports: "1000" });
+    h.workerRestarted = true;
+    h.sent = [];
+    button("Approve")!.click();
+    await settle();
+
+    expect(el.textContent).toContain("The wallet is locked.");
+    expect(sentTypes()).toEqual([]);
   });
 });
 

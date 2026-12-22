@@ -214,6 +214,11 @@ test.describe("The key and recovery phrases stay in the service worker", () => {
     const approval = await requestTransfer(dapp);
     await expect(approval.getByRole("button", { name: "Approve" })).toBeEnabled();
 
+    const otherHubs: string[] = [];
+    approval.on("request", (request) => {
+      if (request.url().startsWith("https:") && !request.url().startsWith(HUB_URL)) otherHubs.push(request.url());
+    });
+
     await stopServiceWorker(context, popup);
     // The approval's click is what wakes the new worker.
     await approval.getByRole("button", { name: "Approve" }).click();
@@ -227,6 +232,8 @@ test.describe("The key and recovery phrases stay in the service worker", () => {
     await approval.getByRole("button", { name: "Approve" }).click();
     await expect.poll(() => result(dapp)).toMatchObject({ txid: "cd".repeat(32) });
     expect(hub.transfers).toHaveLength(1);
+    // The first click must not carry on with a locked wallet's default settings.
+    expect(otherHubs).toEqual([]);
 
     // The other window noticed the unlock, and nothing stored was lost.
     await expect(popup.locator(".app-container")).toBeVisible();

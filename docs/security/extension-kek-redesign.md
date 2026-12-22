@@ -84,7 +84,8 @@ The Web Lock from PR #236 (`src/crypto/keystore-lock.ts`) is still held around
 every read-modify-write. One worker now does all of them, but its calls
 interleave at each `await`, so two windows could still overwrite each other's
 changes without it. The claim and release guard against double sends in
-`Approve.tsx` is unchanged.
+`Approve.tsx` is unchanged. Approve now also checks that the wallet is still
+unlocked before it claims a request (see below).
 
 ## Service worker lifetime
 
@@ -113,6 +114,8 @@ only effect is that the wallet locks sooner.
 - Open pages switch to Unlock when the worker next starts. That happens on
   the next message from any page, or within about a minute through the
   existing request-cleanup alarm.
+- An approval clicked before the page notices stops there and shows Unlock. It
+  doesn't claim the request or contact the Hub, so it can be approved again.
 - Reads that lost their answer are repeated once. Writes and signatures are
   not, because they may already have happened: the page says the wallet
   restarted and asks the user to check.
