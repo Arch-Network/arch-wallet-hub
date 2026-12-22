@@ -65,7 +65,7 @@ function DirectionGlyph({ tx, variant }: { tx: ActivityRowTx; variant: ActivityR
 
   if (tx.type === "btc") return <span style={{ fontSize: 14, lineHeight: 1 }}>₿</span>;
   if (tx.type === "apl") return <ArchIcon size={16} color="var(--color-usd)" />;
-  return <ArchIcon size={16} color="var(--color-primary)" />;
+  return <ArchIcon size={16} color="var(--color-brand)" />;
 }
 
 function ArrowDown() {

@@ -222,7 +222,7 @@ export default function RuneDetail() {
       <>
         {header("Rune")}
         <div className="empty-state">
-          <div className="empty-state-icon"><ArchIcon size={32} color="#7b68ee" /></div>
+          <div className="empty-state-icon"><ArchIcon size={32} color="var(--color-usd)" /></div>
           <div>{error || "Rune not found"}</div>
           {error && (
             <button className="btn btn-secondary btn-sm" onClick={() => setReloadKey((k) => k + 1)}>
@@ -251,9 +251,9 @@ export default function RuneDetail() {
             <div
               className="token-detail-icon"
               style={{
-                background: "rgba(193, 154, 91, 0.12)",
-                border: "1px solid rgba(193, 154, 91, 0.25)",
-                color: "var(--apl-gold)",
+                background: "color-mix(in srgb, var(--color-primary) 10%, transparent)",
+                border: "1px solid color-mix(in srgb, var(--color-primary) 18%, transparent)",
+                color: "var(--color-primary-text)",
                 fontSize: 24,
               }}
             >

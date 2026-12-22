@@ -133,6 +133,8 @@ export const FIXTURE_BTC_USD = 60_000;
 export interface FixtureMode {
   /** Force the Bitcoin history endpoint to fail, to capture the error state. */
   btcHistory: "ok" | "fail";
+  /** Balance every Arch `read_account_info` call reports, when set. */
+  archAccountLamports?: number;
 }
 
 export interface FixtureResponse {
@@ -165,7 +167,15 @@ function utxos(address: string): FixtureResponse {
  * shape the extension expects for that exact endpoint. Specific
  * sub-routes are matched before the address summary they share a prefix with.
  */
-export function fixtureResponse(pathname: string, mode: FixtureMode): FixtureResponse {
+export function fixtureResponse(
+  pathname: string,
+  mode: FixtureMode,
+  rpcMethod?: string,
+): FixtureResponse {
+  if (rpcMethod === "read_account_info" && mode.archAccountLamports !== undefined) {
+    return ok({ lamports: mode.archAccountLamports });
+  }
+
   const btc = pathname.match(/\/btc\/address\/([^/]+)(\/.*)?$/);
   if (btc) {
     const address = decodeURIComponent(btc[1]);
