@@ -238,6 +238,28 @@ describe("ArchPrimeClient", () => {
     expect(accountCalls).toBe(2);
   });
 
+  it("doesn't cache a read that was under way when the cache was cleared", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let accountCalls = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (!String(input).includes("/api/perps/v1/account")) return jsonResponse({});
+      accountCalls++;
+      await held;
+      return jsonResponse({ error: "unknown_account" }, 422);
+    });
+    const client = new ArchPrimeClient({ fetchImpl: fetchMock as unknown as typeof fetch });
+    const read = () =>
+      client.getPortfolio({ network: "mainnet", publicKeyHex: COMPRESSED_PUBKEY, archAddress: ARCH_ADDR });
+
+    const slow = read();
+    client.clearCache();
+    release();
+    await slow;
+    await read();
+    expect(accountCalls).toBe(2);
+  });
+
   it("returns typed TIMEOUT errorCode when upstream hangs past timeoutMs", async () => {
     const fetchMock = vi.fn(
       (_input: RequestInfo | URL, init?: RequestInit) =>

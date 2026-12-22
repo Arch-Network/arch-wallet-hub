@@ -50,7 +50,13 @@ import {
   walletDismissAllowed,
 } from "../src/utils/wallet-autoclose";
 import { ArchPrimeClient } from "../src/prime/client";
-import { applyPrimeBadge, clearPrimeBadge, refreshPrimeBadge } from "../src/prime/badge";
+import {
+  capturePrimeBadgeEpoch,
+  clearPrimeBadge,
+  commitPrimeBadge,
+  invalidatePrimeBadge,
+  refreshPrimeBadge,
+} from "../src/prime/badge";
 import { readPrimeBadgeAlertsEnabled } from "../src/prime/alerts-preference";
 import { createFunding } from "../src/prime/funding-service";
 import { PRIME_FUND_MESSAGE } from "../src/prime/funding-types";
@@ -73,14 +79,20 @@ const primeFunding = createFunding({
   onSent: () => primeClient.clearCache(),
 });
 
+const primeBadgeDeps = {
+  isUnlocked: () => keystore.isUnlocked(),
+  isAlertsEnabled: readPrimeBadgeAlertsEnabled,
+  getState: () => walletStore.getState(),
+};
+
 function refreshPrimeBadgeNow(force = false) {
-  return refreshPrimeBadge({
-    isUnlocked: () => keystore.isUnlocked(),
-    isAlertsEnabled: readPrimeBadgeAlertsEnabled,
-    getState: () => walletStore.getState(),
-    client: primeClient,
-    force,
-  });
+  return refreshPrimeBadge({ ...primeBadgeDeps, client: primeClient, force });
+}
+
+/** Lock or unlock: Prime reads already under way must not be badged or cached. */
+function invalidatePrimeReads(): void {
+  invalidatePrimeBadge();
+  primeClient.clearCache();
 }
 
 /**
@@ -208,8 +220,8 @@ const siteAccessDeps: SiteAccessDeps = {
 
 async function lockNow(): Promise<void> {
   primeFunding.wipe();
+  invalidatePrimeReads();
   const wasUnlocked = await keystore.isUnlocked();
-  primeClient.clearCache();
   await clearPrimeBadge();
   await walletStore.lock();
   // Requests the user was looking at when the wallet locked are
@@ -607,9 +619,9 @@ export default defineBackground(() => {
     },
   });
   keystore.onLockChange((unlocked) => {
+    invalidatePrimeReads();
     if (!unlocked) {
       primeFunding.wipe();
-      primeClient.clearCache();
       void clearPrimeBadge();
     }
   });
@@ -658,7 +670,11 @@ export default defineBackground(() => {
       // Re-sync open-as in case the user toggled it from the UI.
       syncOpenAsFromStorage();
     }
-    if (changes.arch_wallet_keystore) void primeFunding.onWalletChange().catch(() => primeFunding.wipe());
+    if (changes.arch_wallet_keystore) {
+      // An account or network switch is one of these writes. The cache is keyed by both.
+      invalidatePrimeBadge();
+      void primeFunding.onWalletChange().catch(() => primeFunding.wipe());
+    }
     if (changes.arch_wallet_keystore || changes[PRIME_BADGE_ALERTS_KEY]) {
       void refreshPrimeBadgeNow();
     }
@@ -803,21 +819,16 @@ export default defineBackground(() => {
           }
           const state = await walletStore.getState();
           const account = state.accounts.find((a) => a.id === state.activeAccountId);
+          const isCurrent = capturePrimeBadgeEpoch();
           const snapshot = await primeClient.getPortfolio({
             network: state.network,
             publicKeyHex: account?.publicKeyHex,
             archAddress: account?.archAddress,
             force: message.force === true,
           });
-          if (await readPrimeBadgeAlertsEnabled()) {
-            if (snapshot.status === "ok") {
-              await applyPrimeBadge(evaluatePrimeHealth(snapshot.account).badge);
-            } else {
-              await clearPrimeBadge();
-            }
-          } else {
-            await clearPrimeBadge();
-          }
+          const badge = snapshot.status === "ok" ? evaluatePrimeHealth(snapshot.account).badge : "none";
+          await commitPrimeBadge(badge, { accountId: account?.id, isCurrent }, primeBadgeDeps);
+          if (!(await keystore.isUnlocked())) return { ok: false, error: "Wallet locked" };
           return { ok: true, data: snapshot };
         })()
           .then(sendResponse)

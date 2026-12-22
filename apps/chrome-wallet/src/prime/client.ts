@@ -273,6 +273,7 @@ export class ArchPrimeClient {
   private infoCache: { decimals: number; expiresAt: number } | null = null;
   private marketsCache: { map: Map<number, MarketMeta>; expiresAt: number } | null = null;
   private portfolioCache = new Map<string, { snapshot: PrimePortfolioSnapshot; expiresAt: number }>();
+  private cacheGeneration = 0;
 
   constructor(options: PrimeClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? ARCH_PRIME_API_BASE_URL).replace(/\/+$/, "");
@@ -282,7 +283,9 @@ export class ArchPrimeClient {
     this.now = options.now ?? (() => Date.now());
   }
 
+  /** Also keeps reads already under way from being cached. */
   clearCache(): void {
+    this.cacheGeneration++;
     this.portfolioCache.clear();
   }
 
@@ -456,6 +459,7 @@ export class ArchPrimeClient {
       }
     }
 
+    const generation = this.cacheGeneration;
     try {
       const [decimals, markets, rawAccount, bridgeHistory, bridgeReadiness] = await Promise.all([
         this.getCollateralDecimals(),
@@ -489,10 +493,12 @@ export class ArchPrimeClient {
         nearestLiqDistancePct: evalResult.nearestLiqDistancePct,
       };
 
-      this.portfolioCache.set(cacheKey, {
-        snapshot,
-        expiresAt: this.now() + this.cacheTtlMs,
-      });
+      if (generation === this.cacheGeneration) {
+        this.portfolioCache.set(cacheKey, {
+          snapshot,
+          expiresAt: this.now() + this.cacheTtlMs,
+        });
+      }
       return snapshot;
     } catch (err) {
       const timedOut = isTimeoutError(err);
