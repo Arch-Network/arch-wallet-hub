@@ -44,6 +44,8 @@ describe("ForgotPasswordHelp", () => {
     const shown = text(false, null);
     expect(shown).toContain("If you made a wallet here with a recovery phrase");
     expect(shown.indexOf(DELETES_ONLY_COPY)).toBeLessThan(shown.indexOf("Reset Arch Wallet from"));
+    expect(shown).toContain("If you only ever linked Xverse or UniSat here");
+    expect(shown).not.toMatch(/stay safe/i);
   });
 
   it.each([[true, true], [true, false], [false, true], [false, false], [false, null]] as const)(

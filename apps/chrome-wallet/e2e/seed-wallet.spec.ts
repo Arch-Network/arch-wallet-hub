@@ -205,7 +205,7 @@ test.describe("Recovery-phrase wallets", () => {
     const hub = await startHub({ [LEGACY_MAINNET_ADDRESS]: 100_000, [TESTNET.archAddress]: 2_000_000_000 });
     await upgradeAndUnlock([SEED_ACCOUNT], "mainnet");
 
-    await expect(popup.getByText(/Your previous Mainnet address holds .*BTC.*ARCH/)).toBeVisible();
+    await expect(popup.getByText("Your previous Mainnet address holds 0.00100000 BTC, 2.0000 ARCH.")).toBeVisible();
     await popup.getByRole("button", { name: "View previous address" }).click();
     await expect(popup.getByText(/You're viewing this wallet's previous Mainnet address/)).toBeVisible();
     // New deposits still go to the current address.
@@ -248,6 +248,13 @@ test.describe("Recovery-phrase wallets", () => {
       expect(text).toMatch(byEmail);
       expect(text).not.toMatch(deletesPhrase);
     }
+
+    // Straight after the update nothing has recorded which kinds the locked keystore holds.
+    await writeKeystore(popup, previousVersionState([SEED_ACCOUNT], "testnet4"), false);
+    await popup.evaluate(() => chrome.storage.local.set({ arch_wallet_has_recoverable_account_hint: false }));
+    await popup.reload();
+    await expect(popup.getByText(deletesPhrase)).toBeVisible();
+    await expect(popup.getByText(safeElsewhere)).toHaveCount(0);
 
     const seedAndEmail = await unlockText([EMAIL_ACCOUNT, SEED_ACCOUNT]);
     expect(seedAndEmail).toMatch(byEmail);

@@ -74,14 +74,28 @@ export default function ForgotPasswordHelp({ canRecoverViaEmail, hasSeedWallet }
 
   // Linked external wallets have no Hub-side recovery: their keys live in
   // Xverse / UniSat, so the honest path is a local reset and re-link.
-  return (
+  const resetAndRelink = (
     <>
-      {seedWarning}
-      <p style={mutedStyle}>
-        Forgot your password? Linked external wallets (Xverse / UniSat) can't be recovered from here. Those wallets and
-        their funds stay safe in the external wallet itself. Reset Arch Wallet from <em>chrome://extensions → Remove</em>{" "}
-        and re-link from onboarding to regain access on this device.
-      </p>
+      Reset Arch Wallet from <em>chrome://extensions → Remove</em> and re-link from onboarding to regain access on this
+      device.
     </>
+  );
+  if (hasSeedWallet === null) {
+    return (
+      <>
+        <p style={headingStyle}>Forgot your password?</p>
+        {seedWarning}
+        <p style={{ ...mutedStyle, marginTop: 12 }}>
+          If you only ever linked Xverse or UniSat here, those wallets and their funds don't depend on this extension.{" "}
+          {resetAndRelink}
+        </p>
+      </>
+    );
+  }
+  return (
+    <p style={mutedStyle}>
+      Forgot your password? Linked external wallets (Xverse / UniSat) can't be recovered from here. Those wallets and
+      their funds stay safe in the external wallet itself. {resetAndRelink}
+    </p>
   );
 }
