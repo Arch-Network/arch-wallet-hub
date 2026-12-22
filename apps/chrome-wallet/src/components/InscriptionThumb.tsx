@@ -63,7 +63,7 @@ export function InscriptionThumb({ indexer, summary, size = 56 }: InscriptionThu
     alignItems: "center",
     justifyContent: "center",
     background: "var(--surface-subtle)",
-    color: "var(--text-muted, #9097a8)",
+    color: "var(--text-muted)",
     fontFamily: "var(--font-mono, monospace)",
     fontSize: 10,
     fontWeight: 600,

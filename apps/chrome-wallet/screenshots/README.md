@@ -70,7 +70,13 @@ one of them as active:
 | `unisat`         | UniSat (linked) | One Taproot address for both purposes, 64,000 sats |
 | `watch`          | Watch-only      | One Taproot address, 1,500,000 sats                |
 
-Surfaces: the 400×600 toolbar popup, a 360×600 narrow side panel, and a
+Home, Settings and two Approve requests (an ARCH transfer that exceeds the
+balance, and a blind Arch transaction signature) are captured in light and dark
+at every size, as `<screen>-<size>-<theme>.png`. The Approve requests are
+synthetic entries in session storage; nothing is signed or submitted.
+
+Surfaces: the 400×600 toolbar popup (400×640 for the captures above, the size
+of an approval window), a 360×600 narrow side panel, and a
 1000×800 wide side panel. The popup is fixed at 400px wide, so 360px only
 occurs in the side panel. `history-failure` makes the Bitcoin history endpoint
 return 502 to capture the error state.

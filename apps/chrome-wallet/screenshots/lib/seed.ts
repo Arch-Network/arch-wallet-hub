@@ -86,13 +86,14 @@ export async function makeLockedKeystoreSeed(): Promise<StorageSeed> {
 
 /**
  * Produce an unlocked, synthetic wallet holding `accounts`, with
- * `activeAccountId` selected. The matching capture fixture intercepts
+ * `activeAccountId` selected and `connectedSites` already approved. The matching capture fixture intercepts
  * every request to its private host, so no credentials, wallet, network,
  * or live service are used.
  */
 export async function makeDeterministicWalletSeed(
   accounts: Array<Record<string, unknown>>,
   activeAccountId: string,
+  connectedSites: Record<string, unknown> = {},
 ): Promise<StorageSeed> {
   const { keystore, sessionKey } = await sealState({
     schemaVersion: 5,
@@ -101,7 +102,7 @@ export async function makeDeterministicWalletSeed(
     network: "testnet4",
     activeAccountId,
     accounts,
-    connectedSites: {},
+    connectedSites,
     hubBaseUrl: "https://screenshots.arch.network",
     hubApiKey: "screenshot-key",
     indexerBaseUrl: "",

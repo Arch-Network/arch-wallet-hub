@@ -83,7 +83,7 @@ export default function Receive() {
           >
             <span className="receive-segment-icon" aria-hidden>
               {d.id === "arch" ? (
-                <ArchIcon size={12} color={current.id === "arch" ? "var(--color-primary)" : "var(--text-muted)"} />
+                <ArchIcon size={12} color={current.id === "arch" ? "currentColor" : "var(--text-muted)"} />
               ) : d.id === "ordinals" ? (
                 "◈"
               ) : (
