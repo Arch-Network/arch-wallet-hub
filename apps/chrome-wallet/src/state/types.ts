@@ -46,7 +46,7 @@ export type WalletAuthMethod = "passkey" | "email" | "wallet" | "seed" | "extern
  * Swap surfaces hide their action buttons.
  *
  * `local` accounts hold a BIP-39 mnemonic inside the encrypted
- * `AppState` (`localSeeds[accountId]`) and sign locally without
+ * `StoredState` (`localSeeds[accountId]`) and sign locally without
  * Turnkey or an external wallet.
  */
 export type WalletAccountKind = "turnkey" | "local" | "external" | "watch";
@@ -56,7 +56,7 @@ export type WalletAccountKind = "turnkey" | "local" | "external" | "watch";
  * Magic Eden was previously in this union but is no longer supported:
  * the Magic Eden wallet has been discontinued, so any `externalProvider
  * === "magiceden"` rows in stored state are migrated out by
- * `migrateState` (see `wallet-store.ts`). Anywhere downstream of that
+ * `migrateState` (see `wallet-migrations.ts`). Anywhere downstream of that
  * migration can safely assume only the values below appear at runtime.
  */
 export type ExternalWalletProvider = "xverse" | "unisat" | "phantom";
@@ -260,12 +260,8 @@ export interface AppState {
   network: NetworkId;
   activeAccountId: string | null;
   accounts: WalletAccount[];
-  /**
-   * BIP-39 mnemonics for `kind === "local"` accounts, keyed by
-   * `WalletAccount.id`. Stored inside the AES-GCM-encrypted `AppState`
-   * blob managed by `keystore`.
-   */
-  localSeeds?: Record<string, string>;
+  /** Only in `StoredState`: a state with recovery phrases can't be passed off as this one. */
+  localSeeds?: never;
   connectedSites: Record<string, ConnectedSite>;
   /**
    * Daily spending caps of sites that disconnected themselves, restored
@@ -303,6 +299,13 @@ export interface AppState {
   /** Toggles verbose console + Settings -> Diagnostics view. */
   debugMode: boolean;
 }
+
+/**
+ * What the keystore encrypts: the state plus the BIP-39 mnemonics of
+ * `kind === "local"` accounts, keyed by `WalletAccount.id`. Only the
+ * service worker (`wallet-vault.ts`) handles this type.
+ */
+export type StoredState = Omit<AppState, "localSeeds"> & { localSeeds?: Record<string, string> };
 
 export interface ConnectedSite {
   origin: string;

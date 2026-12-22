@@ -1,13 +1,17 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import * as bitcoin from "bitcoinjs-lib";
 import * as ecc from "@bitcoinerlab/secp256k1";
 import { LocalSeedSigner } from "../LocalSeedSigner";
 import { signerForAccount } from "../Signer";
+import { keystore } from "../../crypto/keystore";
 import { deriveLocalTaprootAccount } from "../../crypto/local-seed";
 import { ensureSigningSessionForAccount } from "../../session/ensure-signing-session";
-import type { WalletAccount } from "../../state/types";
+import { DEFAULT_STATE, type WalletAccount } from "../../state/types";
+import { provideVault } from "../../state/vault-client";
+import { walletVault } from "../../state/wallet-vault";
 
 bitcoin.initEccLib(ecc);
+provideVault(walletVault);
 
 const TEST_MNEMONIC =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -43,7 +47,12 @@ describe("LocalSeedSigner", () => {
 
   it("signs Arch payload, Arch message hash, and PSBT locally", async () => {
     const acct = localAccount();
-    const signer = new LocalSeedSigner(acct, async () => TEST_MNEMONIC);
+    const signer = new LocalSeedSigner(acct);
+    vi.spyOn(keystore, "read").mockResolvedValue({
+      ...DEFAULT_STATE,
+      accounts: [acct],
+      localSeeds: { [acct.id]: TEST_MNEMONIC },
+    });
 
     const payloadRes = await signer.signArchPayload({
       signingRequestId: "req-1",

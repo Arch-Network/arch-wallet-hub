@@ -7,6 +7,8 @@ import { OPEN_AS_KEY, readOpenAsPreference } from "../src/state/open-as-preferen
 import { pendingRequestsStore } from "../src/messaging/pending-requests";
 import { isPendingRequestOverdue } from "../src/messaging/request-timing";
 import { keystore } from "../src/crypto/keystore";
+import { answerVaultRequest, startVaultHost } from "../src/messaging/vault-host";
+import { VAULT_MESSAGE } from "../src/messaging/vault-rpc";
 import { createConnectRequests } from "../src/messaging/connect-requests";
 import { readProviderBalance } from "../src/messaging/get-balance";
 import { isOriginInConnectedIndex } from "../src/state/connected-origins-index";
@@ -536,6 +538,13 @@ async function sweepPendingRequestsOnBoot(): Promise<void> {
 }
 
 export default defineBackground(() => {
+  startVaultHost({
+    // The settings these read are encrypted, so a new worker gets them here.
+    onUnlock: () => {
+      void rescheduleAutoLock();
+      void syncDiagnosticsFromStorage();
+    },
+  });
   walletStore.initialize();
   syncOpenAsFromStorage();
 
@@ -645,6 +654,11 @@ export default defineBackground(() => {
       // These all mutate state on the user's behalf (consenting to a
       // dapp request) so they MUST originate from our own UI, never
       // from a content script. `isInternalUiSender` enforces that.
+
+      if (message?.type === VAULT_MESSAGE) {
+        void answerVaultRequest(message, isInternalUiSender(sender)).then(sendResponse);
+        return true;
+      }
 
       if (message?.type === "GET_PENDING_REQUEST") {
         if (!isInternalUiSender(sender)) {

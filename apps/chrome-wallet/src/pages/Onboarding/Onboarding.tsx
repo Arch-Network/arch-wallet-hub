@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useRef, type FormEvent } from "react"
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { encryptOtpCodeToBundle } from "@turnkey/crypto";
 import { walletStore } from "../../state/wallet-store";
-import { keystore, scorePasswordStrength } from "../../crypto/keystore";
+import { scorePasswordStrength } from "../../crypto/keystore-public";
 import {
   createStandaloneHubClient,
   getExternalUserId,
@@ -52,7 +52,6 @@ import {
   type WalletAuthConnection,
 } from "../../wallets/wallet-auth";
 import {
-  deriveLocalTaprootAccounts,
   generateMnemonic12,
   normalizeMnemonicPhrase,
   validateMnemonicPhrase,
@@ -1139,7 +1138,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     try {
       const existingState = await walletStore.getState().catch(() => null);
       const network = existingState?.network ?? "testnet4";
-      const localKeys = deriveLocalTaprootAccounts(mnemonic);
+      const localKeys = await walletStore.deriveLocalKeys(mnemonic);
       if (!isCurrentAttempt(attempt)) return;
 
       const id = `local-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`;

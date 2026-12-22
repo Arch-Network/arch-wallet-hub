@@ -3,7 +3,7 @@
  * derivation, and local BIP-340 Schnorr signing for Arch and Bitcoin.
  *
  * Used for `kind === "local"` accounts (`authMethod === "seed"`). The
- * mnemonic is stored only inside the AES-GCM-encrypted `AppState` blob
+ * mnemonic is stored only inside the AES-GCM-encrypted `StoredState` blob
  * managed by `keystore` — never sent to Turnkey or the Hub.
  */
 import * as bitcoin from "bitcoinjs-lib";
