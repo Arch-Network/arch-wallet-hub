@@ -58,7 +58,8 @@ export default defineContentScript({
       (document.head || document.documentElement).appendChild(script);
     });
 
-    const pendingByRequestId = new Map<string, string>();
+    /** Page message ids waiting on each request; several `connect()` calls can share one. */
+    const pendingByRequestId = new Map<string, string[]>();
     const externalRequests = new Map<string, (response: unknown) => void>();
 
     function postToPage(payload: Record<string, unknown>) {
@@ -75,7 +76,7 @@ export default defineContentScript({
 
     // The approval a pending request was waiting on went with the old service worker.
     function failPending(error: string) {
-      for (const msgId of pendingByRequestId.values()) {
+      for (const msgId of [...pendingByRequestId.values()].flat()) {
         postToPage({ id: msgId, response: { success: false, error } });
       }
       pendingByRequestId.clear();
@@ -93,7 +94,8 @@ export default defineContentScript({
             return;
           }
           if (response?.error === "__PENDING__" && response?.requestId) {
-            pendingByRequestId.set(response.requestId, msgId);
+            const waiting = pendingByRequestId.get(response.requestId) ?? [];
+            pendingByRequestId.set(response.requestId, [...waiting, msgId]);
             return;
           }
           postToPage({ id: msgId, response });
@@ -144,10 +146,9 @@ export default defineContentScript({
       if (message?.direction !== "to-page") return;
       if (!message?.requestId) return;
 
-      const msgId = pendingByRequestId.get(message.requestId);
-      if (!msgId) return;
+      const msgIds = pendingByRequestId.get(message.requestId) ?? [];
       pendingByRequestId.delete(message.requestId);
-      postToPage({ id: msgId, response: message.response });
+      for (const msgId of msgIds) postToPage({ id: msgId, response: message.response });
     });
 
     chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

@@ -6,6 +6,7 @@ import { walletStore } from "../src/state/wallet-store";
 import { OPEN_AS_KEY, readOpenAsPreference } from "../src/state/open-as-preference";
 import { PENDING_REQUEST_TTL_MS, pendingRequestsStore } from "../src/messaging/pending-requests";
 import { keystore } from "../src/crypto/keystore";
+import { createConnectRequests } from "../src/messaging/connect-requests";
 import { readProviderBalance } from "../src/messaging/get-balance";
 import { isOriginInConnectedIndex } from "../src/state/connected-origins-index";
 import {
@@ -207,6 +208,16 @@ function deliverResponseToTab(
       response,
     })
     .catch(() => {});
+}
+
+/** Answer the tab that made a request, and any tab that joined it. */
+function answerRequest(
+  pending: PendingRequest,
+  response: { success: boolean; data?: unknown; error?: string },
+): void {
+  for (const tabId of [pending.sourceTabId, ...(pending.joinedTabIds ?? [])]) {
+    deliverResponseToTab(tabId, pending.id, response);
+  }
 }
 
 // ── External-wallet connector window ─────────────────────────────────
@@ -464,7 +475,7 @@ async function rejectAndCleanup(
   // only the first one answers the dapp.
   const pending = await pendingRequestsStore.take(requestId);
   if (!pending) return;
-  deliverResponseToTab(pending.sourceTabId, requestId, { success: false, error: reason });
+  answerRequest(pending, { success: false, error: reason });
   // Pending is gone before the window closes, so onRemoved does not
   // deliver a second rejection.
   if (opts.closeWindow !== false) closeOwnedWindow(pending.windowId);
@@ -473,6 +484,15 @@ async function rejectAndCleanup(
 async function windowExists(windowId: number): Promise<boolean> {
   try {
     await chrome.windows.get(windowId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function focusWindow(windowId: number): Promise<boolean> {
+  try {
+    await chrome.windows.update(windowId, { focused: true });
     return true;
   } catch {
     return false;
@@ -778,7 +798,7 @@ export default defineBackground(() => {
               // (incl. daily spending caps) instead of resetting them.
               permissions: message.permissions,
             });
-            deliverResponseToTab(pending.sourceTabId, message.requestId, {
+            answerRequest(pending, {
               success: true,
               data: message.account,
             });
@@ -786,7 +806,7 @@ export default defineBackground(() => {
             sendResponse({ ok: true });
           } catch (err) {
             const reason = err instanceof Error ? err.message : "Failed to connect site";
-            deliverResponseToTab(pending.sourceTabId, message.requestId, {
+            answerRequest(pending, {
               success: false,
               error: reason,
             });
@@ -810,7 +830,7 @@ export default defineBackground(() => {
             sendResponse({ ok: false, error: "No matching pending request" });
             return;
           }
-          deliverResponseToTab(pending.sourceTabId, message.requestId, {
+          answerRequest(pending, {
             success: true,
             data: message.result,
           });
@@ -899,6 +919,12 @@ export default defineBackground(() => {
     }
   }
 
+  const connectRequests = createConnectRequests({
+    store: pendingRequestsStore,
+    openApproval: storeAndOpenApproval,
+    focusWindow,
+  });
+
   async function handleProviderRequest(msg: any, sender: chrome.runtime.MessageSender) {
     // Origin derivation: only from sender.tab.url. We already
     // rejected non-tab senders above, so `sender.tab.url` is the
@@ -979,17 +1005,15 @@ export default defineBackground(() => {
         // `/approve/:id` route renders Connect after unlock — no "Try again"
         // round-trip through the dapp. Always open Approve (including
         // returning sites) so the in-approve network switcher is reachable.
-        const reqId = genId();
-        const req: PendingRequest = {
-          id: reqId,
+        const reqId = await connectRequests.request({
+          id: genId(),
           type: "CONNECT",
           origin,
           dappName,
           dappIconUrl,
           createdAt: Date.now(),
           sourceTabId,
-        };
-        await storeAndOpenApproval(req);
+        });
 
         return { id: msg.id, success: false, error: "__PENDING__", requestId: reqId };
       }
