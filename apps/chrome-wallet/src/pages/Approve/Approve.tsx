@@ -60,7 +60,7 @@ import {
   selectPsbtInputsToSign,
 } from "../../utils/psbt-checks";
 import { signerForAccount } from "../../signers/Signer";
-import { isExternalAccount, isWatchAccount, type NetworkId, type WalletAccount } from "../../state/types";
+import { isExternalAccount, isWatchAccount, type NetworkId, type SitePermissions, type WalletAccount } from "../../state/types";
 import { getExternalWalletAdapter } from "../../wallets/external-wallets";
 import { signerInfo, supports } from "../../wallets/capabilities";
 import { signArchMessageHashWithExternalWallet } from "../../utils/external-arch-message-hash";
@@ -105,7 +105,7 @@ import {
   computeTokenTransferGate,
   computeArchSpendCapGate,
   spendCapGateBlocksApprove,
-  SPEND_CAP_UNAVAILABLE_MESSAGE,
+  spendCapErrorMessage,
   type ArchBalanceGate,
   type TokenBalanceGate,
   type ArchSpendCapGate,
@@ -158,6 +158,21 @@ async function assertDisplayHashMatches(sr: {
       `Display tamper detected: hub reported ${sr.displayHash}, local recompute ${computed}. Refusing to sign.`,
     );
   }
+}
+
+/**
+ * Only connected sites get this far, so missing permissions mean the read
+ * failed. Reading that as "no cap" would skip a cap the user set.
+ */
+async function requireSitePermissions(origin: string): Promise<SitePermissions> {
+  const permissions = await walletStore.getSitePermissions(origin);
+  if (!permissions) throw new Error("Couldn't read this site's permissions");
+  return permissions;
+}
+
+/** The transaction has already gone out, so this can only be logged. */
+function reportSpendNotRecorded(err: unknown): void {
+  console.warn("[arch-wallet] spend not recorded against the daily cap", err);
 }
 
 // Returns the Hub's outcome; a transfer whose broadcast reply was lost
@@ -1198,13 +1213,9 @@ export default function Approve() {
     setArchSpendCapGate({ state: "loading" });
     computeArchSpendCapGate({
       requestedLamports: requestedArchLamports,
-      // Cap lives in the site's permissions; absent permissions or
-      // an undefined cap mean "no enforcement". We do an explicit
-      // lookup rather than relying on a hook because the popup may
-      // be opened with no connectedSites entry for this origin yet
-      // (first-touch SEND_TRANSFER from a brand-new site).
+      // An undefined cap means "no enforcement".
       readCapLamports: async () =>
-        (await walletStore.getSitePermissions(request.origin))?.spendingLimitSatsPerDay,
+        (await requireSitePermissions(request.origin)).spendingLimitSatsPerDay,
       readRecentLamports: () =>
         getRecentSpend({
           origin: request.origin,
@@ -1213,10 +1224,10 @@ export default function Approve() {
         }),
     }).then((gate) => {
       if (!cancelled) setArchSpendCapGate(gate);
-    }).catch(() => {
+    }).catch((err) => {
       // Fail closed: the user opted into a cap, so a failed read
       // blocks Approve rather than skipping enforcement.
-      if (!cancelled) setArchSpendCapGate({ state: "error" });
+      if (!cancelled) setArchSpendCapGate({ state: "error", message: spendCapErrorMessage(err) });
     });
     return () => {
       cancelled = true;
@@ -1239,7 +1250,7 @@ export default function Approve() {
     | { state: "n/a" }
     | { state: "loading" }
     | { state: "ok" }
-    | { state: "error" }
+    | { state: "error"; message: string }
     | { state: "cap-blocked"; capSats: bigint; recentSats: bigint }
   >({ state: "n/a" });
 
@@ -1255,8 +1266,7 @@ export default function Approve() {
     let cancelled = false;
     setBtcSpendCapGate({ state: "loading" });
     (async () => {
-      const capRaw = (await walletStore.getSitePermissions(request.origin))
-        ?.btcSpendingLimitSatsPerDay;
+      const capRaw = (await requireSitePermissions(request.origin)).btcSpendingLimitSatsPerDay;
       if (capRaw === undefined || capRaw === null) {
         if (!cancelled) setBtcSpendCapGate({ state: "ok" });
         return;
@@ -1273,9 +1283,9 @@ export default function Approve() {
       } else {
         setBtcSpendCapGate({ state: "ok" });
       }
-    })().catch(() => {
+    })().catch((err) => {
       // Fail closed, same as the ARCH cap above.
-      if (!cancelled) setBtcSpendCapGate({ state: "error" });
+      if (!cancelled) setBtcSpendCapGate({ state: "error", message: spendCapErrorMessage(err) });
     });
     return () => {
       cancelled = true;
@@ -1427,14 +1437,13 @@ export default function Approve() {
       (request.type === "SEND_TRANSFER" && spendCapGateBlocksApprove(effectiveArchSpendCapGate)) ||
       (request.type === "SIGN_PSBT" && spendCapGateBlocksApprove(effectiveBtcSpendCapGate))
     ) {
-      const gateState =
-        request.type === "SEND_TRANSFER" ? effectiveArchSpendCapGate.state : effectiveBtcSpendCapGate.state;
+      const gate = request.type === "SEND_TRANSFER" ? effectiveArchSpendCapGate : effectiveBtcSpendCapGate;
       setError(
-        gateState === "cap-blocked"
+        gate.state === "cap-blocked"
           ? "Daily spend cap exceeded for this site. Refusing to send."
-          : gateState === "loading"
-            ? "Still checking this site's daily spend cap. Please wait a moment."
-            : SPEND_CAP_UNAVAILABLE_MESSAGE,
+          : gate.state === "error"
+            ? gate.message
+            : "Still checking this site's daily spend cap. Please wait a moment.",
       );
       return;
     }
@@ -1596,12 +1605,12 @@ export default function Approve() {
         // mint-specific (different decimals) and need ATA-level
         // accounting to be comparable to the ARCH cap.
         if (request.type === "SEND_TRANSFER") {
-          void recordSpend({
+          recordSpend({
             origin: request.origin,
             asset: "arch",
             network: submitNetwork,
             amount: String(request.payload.lamports),
-          });
+          }).catch(reportSpendNotRecorded);
         }
 
         // Fire a system notification for dapp-initiated transfers
@@ -1694,12 +1703,12 @@ export default function Approve() {
         const signedHex = await signPsbtLocally(parsePsbt(psbtPayload).toHex(), psbtPolicy.inputsToSign);
         sendApproved({ psbt: encodePsbtAs(signedHex, psbtEncoding(psbtPayload)) });
         if (deterministicPsbtSpend !== null) {
-          void recordSpend({
+          recordSpend({
             origin: request.origin,
             asset: "btc",
             network: state.network,
             amount: deterministicPsbtSpend,
-          });
+          }).catch(reportSpendNotRecorded);
         }
         return;
       }
@@ -1946,7 +1955,7 @@ export default function Approve() {
             )}
             {archSpendCapGate.state === "error" && (
               <div className="approve-risk approve-risk-danger" style={{ marginTop: 8 }}>
-                {SPEND_CAP_UNAVAILABLE_MESSAGE}
+                {archSpendCapGate.message}
               </div>
             )}
             {archSpendCapGate.state === "cap-blocked" && (
@@ -2060,7 +2069,7 @@ export default function Approve() {
             )}
             {deterministicPsbtSpend !== null && btcSpendCapGate.state === "error" && (
               <div className="approve-risk approve-risk-danger" style={{ marginTop: 8 }}>
-                {SPEND_CAP_UNAVAILABLE_MESSAGE}
+                {btcSpendCapGate.message}
               </div>
             )}
             {deterministicPsbtSpend !== null && btcSpendCapGate.state === "cap-blocked" && (
