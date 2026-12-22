@@ -73,6 +73,15 @@ describe("SessionManager.close() in the service worker", () => {
     expect(idb.closed).toBe(1);
   });
 
+  it("deletes it for a worker that never loaded SessionManager", async () => {
+    const idb = installFakeIndexedDb({ "turnkeyKeyPair-priv": { privateKey: "opaque CryptoKey" } });
+    const { closeSigningSession } = await import("../close-session");
+
+    await closeSigningSession();
+
+    expect([...idb.store!.keys()]).toEqual([]);
+  });
+
   it("is a no-op when no stamper database exists yet", async () => {
     const idb = installFakeIndexedDb(null);
     const { SessionManager } = await import("../SessionManager");

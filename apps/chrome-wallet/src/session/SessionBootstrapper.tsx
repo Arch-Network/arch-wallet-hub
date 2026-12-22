@@ -41,6 +41,7 @@ import { useNavigate } from "react-router-dom";
 import { encryptOtpCodeToBundle } from "@turnkey/crypto";
 import { walletStore } from "../state/wallet-store";
 import { sessionManager } from "./SessionManager";
+import { walletSessions } from "./wallet-sessions";
 import {
   createEmailSessionKey,
   installEmailSessionKey,
@@ -328,7 +329,7 @@ export default function SessionBootstrapper({
         verificationToken: verifyRes.verificationToken,
         sessionPublicKey: publicKeyHex,
       });
-      const ttl = await walletStore.emailSessionTtlSeconds();
+      const ttl = await walletSessions.emailSessionTtlSeconds();
       await withTimeout(
         client.openRecoveryEmailSessionV2({
           challengeId,
@@ -345,7 +346,7 @@ export default function SessionBootstrapper({
       await sessionManager.releaseForKeyRotation();
       const stamper = await installEmailSessionKey(keyPair);
       await withTimeout(
-        walletStore.openEmailSession({ stamper }),
+        walletSessions.openEmailSession({ stamper }),
         30_000,
         "bootstrap-timeout",
       );

@@ -6,6 +6,7 @@ const store = vi.hoisted(() => ({
 }));
 
 vi.mock("../../state/wallet-store", () => ({ walletStore: store }));
+vi.mock("../wallet-sessions", () => ({ walletSessions: store }));
 vi.mock("../passkey-hosted", () => ({
   hostedPasskeyClient: vi.fn(),
   PASSKEY_NOT_LISTED_LABEL: "My passkey isn't listed",

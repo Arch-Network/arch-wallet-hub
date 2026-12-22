@@ -17,20 +17,15 @@ import {
   DEFAULT_HUB_API_KEY,
   isAllowedHubBaseUrl,
   isAllowedIndexerBaseUrl,
-  isExternalAccount,
   isLocalAccount,
 } from "./types";
-import { deriveArchAccountAddress } from "../utils/sdk";
+import { deriveArchAccountAddress } from "../utils/arch-address";
 import { INDEXER_BASE_URL, DEFAULT_INDEXER_API_KEY } from "../utils/explorer-config";
 import { applyDiagnosticsRuntime } from "../utils/log";
 import { keystore, KeystoreLockedError } from "../crypto/keystore";
 import { withKeystoreLock } from "../crypto/keystore-lock";
 import { clearConnectedOriginsIndex, syncConnectedOriginsIndex } from "./connected-origins-index";
-import { sessionManager } from "../session/SessionManager";
-import { passkeyBootstrap } from "../session/bootstrap-passkey";
-import { walletBootstrap } from "../session/bootstrap-wallet";
-import type { IndexedDbStamper } from "@turnkey/indexed-db-stamper";
-import { ensureHubSession } from "../utils/hub-session";
+import { closeSigningSession } from "../session/close-session";
 import { clearAllHubTokens } from "../utils/hub-session-store";
 import { readOpenAsPreference, writeOpenAsPreference } from "./open-as-preference";
 import { permissionsForConnect, spendingCapsOf } from "./site-permissions";
@@ -697,7 +692,7 @@ export const walletStore = {
     });
     if (previousActive !== state.activeAccountId) {
       // Same rule as setActiveAccount: never stamp for the wrong wallet.
-      await sessionManager.close().catch(() => {});
+      await closeSigningSession().catch(() => {});
     }
     return state;
   },
@@ -707,7 +702,7 @@ export const walletStore = {
       // Switching accounts means the next sign needs a session bound
       // to the new sub-org. Drop the current one eagerly so we
       // never accidentally stamp on behalf of the wrong wallet.
-      await sessionManager.close();
+      await closeSigningSession();
     }
     await updateState((state) => {
       // Another window may have removed this account since the click.
@@ -773,7 +768,7 @@ export const walletStore = {
       // The old install id still names a Hub user with credentials;
       // keeping it would make the next onboarding fail with a 401.
       await rotateInstallId();
-      void sessionManager.close().catch(() => {});
+      void closeSigningSession().catch(() => {});
       return;
     }
 
@@ -783,7 +778,7 @@ export const walletStore = {
     // clears its in-memory active-session fields before its first
     // await, so callers stop seeing the removed account immediately
     // even though IndexedDB deletion finishes best-effort later.
-    void sessionManager.close().catch(() => {});
+    void closeSigningSession().catch(() => {});
   },
 
   async updateAccount(accountId: string, patch: Partial<WalletAccount>): Promise<void> {
@@ -895,14 +890,14 @@ export const walletStore = {
   async lock(): Promise<void> {
     // The keystore key goes first, and nothing waits for anything else:
     // session cleanup that is slow, hangs or fails must not leave the
-    // wallet unlocked. `keystore.lock()` and `sessionManager.close()`
+    // wallet unlocked. `keystore.lock()` and `closeSigningSession()`
     // drop their in-memory copies before their first await.
     //
     // The session goes too, since it isn't covered by the keystore key:
     // with its IndexedDB blob a stolen device could still stamp
     // activities for the remaining server-side expiration window. So do
     // cached Hub session tokens, so a re-unlock mints new ones.
-    await Promise.allSettled([keystore.lock(), sessionManager.close(), clearAllHubTokens()]);
+    await Promise.allSettled([keystore.lock(), closeSigningSession(), clearAllHubTokens()]);
   },
 
   async unlock(password: string): Promise<AppState> {
@@ -914,143 +909,6 @@ export const walletStore = {
     void writeAccountHints(state);
     await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
     return state;
-  },
-
-  /**
-   * Return the session TTL the next `openSession*` call should use.
-   * Tied to the user's auto-lock setting (minutes -> seconds), which
-   * gives us "the session lives exactly as long as the wallet would
-   * stay unlocked anyway." If the user explicitly disabled
-   * auto-lock (autoLockMinutes <= 0), we still cap at the
-   * MAX_SESSION_TTL_SECONDS hard ceiling via SessionManager.
-   */
-  sessionTtlSecondsFromState(state: AppState): number {
-    const mins = Number.isFinite(state.autoLockMinutes)
-      ? Math.max(1, Math.floor(state.autoLockMinutes))
-      : 60;
-    return mins * 60;
-  },
-
-  /**
-   * Open a Turnkey IndexedDB session for the active account using
-   * the user's existing passkey. Triggers exactly one WebAuthn
-   * prompt; subsequent signs within the session window are silent.
-   *
-   * Resolves with no return value; the session lives in the
-   * shared `sessionManager`, and `signerForAccount(...)` picks it
-   * up from there.
-   */
-  async openPasskeySession(): Promise<void> {
-    const state = await this.requireUnlockedState();
-    const account = state.activeAccountId
-      ? state.accounts.find((a) => a.id === state.activeAccountId)
-      : null;
-    if (!account) throw new Error("No active account to open a session for");
-    await this.openPasskeySessionForAccount(account);
-  },
-
-  /**
-   * Same as `openPasskeySession`, but for an explicitly-named account
-   * instead of the currently-active one. The Approve popup needs this:
-   * a dapp may have been granted access to account X while the user
-   * has since switched the dashboard's active account to Y. Re-opening
-   * the session for Y when the dapp wants to sign with X would produce
-   * a `SessionLockedError` on the next sign attempt.
-   */
-  async openPasskeySessionForAccount(account: WalletAccount): Promise<void> {
-    if (isExternalAccount(account)) {
-      throw new Error("External wallets sign in their source wallet; no Turnkey session is available");
-    }
-    if (account.authMethod !== "passkey") {
-      throw new Error(
-        `openPasskeySessionForAccount called for a ${account.authMethod} wallet; use openEmailSession instead`,
-      );
-    }
-    const state = await this.requireUnlockedState();
-    await sessionManager.open({
-      account,
-      ttlSeconds: this.sessionTtlSecondsFromState(state),
-      bootstrap: passkeyBootstrap,
-    });
-    // Phase 2a: opportunistically mint a Hub session token reusing the
-    // session we just opened. Fire-and-forget + fail-soft: never blocks
-    // or breaks unlock (see utils/hub-session.ts).
-    void ensureHubSession(account, state.network);
-  },
-
-  /**
-   * Open a Turnkey IndexedDB signing session for a wallet-authenticated
-   * (SIWE / SIWS) account by stamping one STAMP_LOGIN activity with the
-   * user's Ethereum or Solana wallet.
-   */
-  async openWalletSessionForAccount(account: WalletAccount): Promise<void> {
-    if (isExternalAccount(account)) {
-      throw new Error("External wallets sign in their source wallet; no Turnkey session is available");
-    }
-    if (account.authMethod !== "wallet") {
-      throw new Error(
-        `openWalletSessionForAccount called for a ${account.authMethod} wallet`,
-      );
-    }
-    const state = await this.requireUnlockedState();
-    await sessionManager.open({
-      account,
-      ttlSeconds: this.sessionTtlSecondsFromState(state),
-      bootstrap: walletBootstrap,
-    });
-    void ensureHubSession(account, state.network);
-  },
-
-  /**
-   * Session length the next OTP_LOGIN_V2 should request. Matches the
-   * auto-lock window `openEmailSession` adopts the key for.
-   */
-  async emailSessionTtlSeconds(): Promise<number> {
-    const state = await this.requireUnlockedState();
-    return this.sessionTtlSecondsFromState(state);
-  },
-
-  /**
-   * Open a Turnkey IndexedDB session for the active account. The
-   * stamper's public key was already registered by OTP_LOGIN_V2;
-   * this does not decrypt a credential bundle or stamp STAMP_LOGIN.
-   */
-  async openEmailSession(args: { stamper: IndexedDbStamper }): Promise<void> {
-    const state = await this.requireUnlockedState();
-    const account = state.activeAccountId
-      ? state.accounts.find((a) => a.id === state.activeAccountId)
-      : null;
-    if (!account) throw new Error("No active account to open a session for");
-    if (isExternalAccount(account)) {
-      throw new Error("External wallets sign in their source wallet; no Turnkey session is available");
-    }
-    if (account.authMethod !== "email") {
-      throw new Error(
-        `openEmailSession called for a ${account.authMethod} wallet; use openPasskeySession instead`,
-      );
-    }
-    await sessionManager.adoptRegisteredStamper({
-      account,
-      ttlSeconds: this.sessionTtlSecondsFromState(state),
-      stamper: args.stamper,
-    });
-    // Phase 2a: see openPasskeySessionForAccount.
-    void ensureHubSession(account, state.network);
-  },
-
-  /**
-   * Read-only view: does the active account currently have a live
-   * session? UI uses this to decide whether the next sign will be
-   * silent or will trigger a re-auth (passkey prompt / OTP).
-   */
-  async hasActiveSession(): Promise<boolean> {
-    try {
-      const state = await this.requireUnlockedState();
-      if (!state.activeAccountId) return false;
-      return sessionManager.getClient(state.activeAccountId) !== null;
-    } catch {
-      return false;
-    }
   },
 
   async changePassword(oldPassword: string, newPassword: string): Promise<void> {

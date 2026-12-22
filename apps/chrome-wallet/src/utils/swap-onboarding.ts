@@ -32,7 +32,7 @@ import {
 } from "@arch/swap-engine";
 
 import { isExternalAccount, isLocalAccount, type NetworkId, type WalletAccount } from "../state/types";
-import { walletStore } from "../state/wallet-store";
+import { walletSessions } from "../session/wallet-sessions";
 import {
   swapTransactionSignerForAccount,
   walletStateForEngine,
@@ -109,8 +109,8 @@ export async function ensureSwapSigningSession(account: WalletAccount): Promise<
   if (account.authMethod !== "passkey") {
     throw new Error("Swaps with email wallets are not supported yet.");
   }
-  if (await walletStore.hasActiveSession()) return;
-  await walletStore.openPasskeySession();
+  if (await walletSessions.hasActiveSession()) return;
+  await walletSessions.openPasskeySession();
 }
 
 /**

@@ -54,12 +54,7 @@ const PENDING_GC_ALARM = "arch-wallet-pending-gc";
  * and let an attacker forge APPROVE_/REJECT_REQUEST messages.
  */
 function genId(): string {
-  if (typeof globalThis.crypto?.randomUUID === "function") {
-    return globalThis.crypto.randomUUID();
-  }
-  const bytes = new Uint8Array(16);
-  (globalThis.crypto ?? (require("node:crypto") as Crypto)).getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return globalThis.crypto.randomUUID();
 }
 
 /**

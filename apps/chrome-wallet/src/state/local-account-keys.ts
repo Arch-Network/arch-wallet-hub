@@ -13,7 +13,7 @@
  * `applyLocalKey`, which the store runs on every read and network switch.
  */
 import type { LegacyLocalKey, LocalAccountKey, NetworkId, WalletAccount } from "./types";
-import { deriveLocalTaprootAccounts } from "../crypto/local-seed";
+import { deriveLocalTaprootAccounts } from "../crypto/local-derivation";
 import { reEncodeTaprootAddress } from "../utils/addressNetwork";
 
 /**

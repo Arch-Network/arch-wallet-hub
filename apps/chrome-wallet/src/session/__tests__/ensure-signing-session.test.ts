@@ -10,8 +10,8 @@ vi.mock("../SessionManager", () => ({
   sessionManager: { close: mocks.close, ensureClient: mocks.ensureClient },
 }));
 
-vi.mock("../../state/wallet-store", () => ({
-  walletStore: { openPasskeySessionForAccount: mocks.openPasskeySessionForAccount },
+vi.mock("../wallet-sessions", () => ({
+  walletSessions: { openPasskeySessionForAccount: mocks.openPasskeySessionForAccount },
 }));
 
 import {
