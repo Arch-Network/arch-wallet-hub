@@ -43,7 +43,8 @@
    - --color-brand        Arch mark and icon badges only
    - --color-primary      focus rings, borders, tints
    - --color-primary-text accent text and links
-   - --color-primary-fill solid fills that carry a label
+   Primary CTAs are not orange: they use the near-black / white ink of
+   --color-cta.
    The logo SVG files in public/ still carry their own hue (#EC641D). */
 :root {
   color-scheme: light;
@@ -67,9 +68,14 @@
   --color-info-text: #2b6a8f;
   --color-negative-text: #b91c1c;
   --color-positive-text: #166534; /* on positive tints */
-  --color-primary-fill: #c2410c;
-  --color-primary-fill-hover: #9a3412;
-  --color-on-primary: #ffffff;
+
+  /* ---- Primary CTA ink + disabled controls (light) ---- */
+  --color-cta: #16161a;
+  --color-cta-hover: #27272d;
+  --color-on-cta: #ffffff;
+  --color-disabled-bg: #e4e4e7;
+  --color-disabled-text: #8a8a93;
+  --color-disabled-border: #d6d6da;
 
   /* ---- Surfaces (light) ---- */
   --surface-app: #f2f2f2;
@@ -155,9 +161,13 @@
   --color-info-text: #7eb8da;
   --color-negative-text: #f87171;
   --color-positive-text: #16a34a;
-  --color-primary-fill: #f2640f;
-  --color-primary-fill-hover: #ff7a2e;
-  --color-on-primary: #16161a; /* white on #f2640f is 3.18:1 */
+
+  --color-cta: #f3f2ee;
+  --color-cta-hover: #dedcd6;
+  --color-on-cta: #16161a;
+  --color-disabled-bg: #222226;
+  --color-disabled-text: #6e6e76;
+  --color-disabled-border: #303036;
 
   --segment-track: rgba(243, 242, 238, 0.05);
   --segment-thumb: #2e2e34;
@@ -1046,18 +1056,22 @@ html[data-layout="fluid"] .account-switcher-label {
   transition: background 0.15s, border-color 0.15s, opacity 0.15s;
 }
 
+/* The transparent border keeps the same box as .btn-secondary, and the
+   disabled state can colour it without shifting layout. */
 .btn-primary {
-  background: var(--color-primary-fill);
-  color: var(--color-on-primary);
-  border: none;
+  background: var(--color-cta);
+  color: var(--color-on-cta);
+  border: 1px solid transparent;
 }
 
 .btn-primary:hover {
-  background: var(--color-primary-fill-hover);
+  background: var(--color-cta-hover);
 }
 
 .btn-primary:disabled {
-  opacity: 0.5;
+  background: var(--color-disabled-bg);
+  border-color: var(--color-disabled-border);
+  color: var(--color-disabled-text);
   cursor: not-allowed;
 }
 
@@ -1073,6 +1087,13 @@ html[data-layout="fluid"] .account-switcher-label {
   background: var(--surface-subtle);
 }
 
+.btn-secondary:disabled {
+  background: transparent;
+  border-color: var(--color-disabled-border);
+  color: var(--color-disabled-text);
+  cursor: not-allowed;
+}
+
 .btn-danger {
   background: var(--color-negative);
   color: #fff;
@@ -1084,11 +1105,9 @@ html[data-layout="fluid"] .account-switcher-label {
   border-radius: var(--radius-pill);
 }
 
-/* Full-width form CTA ("Review", "Confirm"…): flat rectangle, larger
-   type — NOT a pill (handoff spec). */
+/* Full-width form CTA ("Review", "Confirm"…): pill, larger type. */
 .btn-full {
   width: 100%;
-  border-radius: var(--radius-field);
   padding: 15px;
   font-size: 16px;
   font-weight: 700;
@@ -3389,14 +3408,19 @@ html[data-layout="fluid"] .account-switcher-label {
   min-height: 44px;
   justify-content: center;
   gap: 8px;
-  border-radius: var(--radius-input);
-  background: var(--color-primary-fill);
-  color: var(--color-on-primary);
+  border-radius: var(--radius-pill);
+  background: var(--color-cta);
+  color: var(--color-on-cta);
 }
 
 .copy-btn.receive-copy-full:hover {
-  color: var(--color-on-primary);
-  filter: brightness(1.05);
+  background: var(--color-cta-hover);
+  color: var(--color-on-cta);
+}
+
+/* The green "copied" tick is too dim on the ink fill. */
+.copy-btn.receive-copy-full svg {
+  stroke: currentColor;
 }
 
 .receive-accepts {
