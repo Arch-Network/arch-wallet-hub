@@ -13,6 +13,7 @@ const REFUSED: Record<Extract<ClaimResult, { ok: false }>["reason"], string> = {
   "in-flight": "This request is already being processed in another wallet window.",
   expired: "This request is too old to approve. Ask the site to send it again.",
   unavailable: "This request is no longer available. It may have been answered in another wallet window.",
+  unauthorized: "This request hasn't passed the site's spend caps. Nothing was sent. Try again.",
 };
 const NO_ANSWER = "The wallet could not start this request. Nothing was sent. Try again.";
 

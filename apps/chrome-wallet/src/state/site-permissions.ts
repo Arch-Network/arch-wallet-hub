@@ -3,37 +3,41 @@
  *
  * The daily spending caps on a site's permissions only protect the user
  * if the site can't reset them. Approving a connect for a site that's
- * already connected must keep what the user set, and a site that
- * disconnects itself and connects again must get its caps back. Only
- * the user removing the site in Settings clears them.
+ * already connected must keep what the user set, and a site that is
+ * disconnected and connects again must get its caps back. They change
+ * only with the wallet password (`setSiteSpendingCaps`).
  */
 import {
   DEFAULT_SITE_PERMISSIONS,
   type ConnectedSite,
+  type SiteCapabilities,
   type SitePermissions,
+  type SiteSpendingCaps,
 } from "./types";
-
-export type SiteSpendingCaps = Pick<
-  SitePermissions,
-  "spendingLimitSatsPerDay" | "btcSpendingLimitSatsPerDay"
->;
 
 /**
  * Permissions to store when a connect is approved. Explicitly supplied
- * permissions win; otherwise what's stored for the origin (or the caps
- * kept after the site disconnected itself) is laid over the defaults.
+ * ones win over what's stored for the origin, except for the caps, which
+ * are always the stored ones (or those kept from before a disconnect).
  */
 export function permissionsForConnect(opts: {
   supplied?: SitePermissions;
   existing?: ConnectedSite;
   retainedCaps?: SiteSpendingCaps;
 }): SitePermissions {
-  if (opts.supplied) return { ...opts.supplied };
-  return {
-    ...DEFAULT_SITE_PERMISSIONS,
-    ...definedCaps(opts.retainedCaps),
-    ...opts.existing?.permissions,
-  };
+  return withCaps(
+    opts.supplied ?? { ...DEFAULT_SITE_PERMISSIONS, ...opts.existing?.permissions },
+    spendingCapsOf(opts.existing) ?? opts.retainedCaps,
+  );
+}
+
+/** `permissions` with exactly the caps in `caps`. */
+export function withCaps(
+  permissions: SiteCapabilities & SiteSpendingCaps,
+  caps: SiteSpendingCaps | undefined,
+): SitePermissions {
+  const { spendingLimitSatsPerDay: _arch, btcSpendingLimitSatsPerDay: _btc, ...capabilities } = permissions;
+  return { ...capabilities, ...definedCaps(caps) };
 }
 
 /** The caps set on a site, or undefined when it has none. */
@@ -44,10 +48,10 @@ export function spendingCapsOf(site: ConnectedSite | undefined): SiteSpendingCap
 
 function definedCaps(source: SiteSpendingCaps | undefined): SiteSpendingCaps {
   const caps: SiteSpendingCaps = {};
-  if (source?.spendingLimitSatsPerDay !== undefined) {
+  if (source?.spendingLimitSatsPerDay != null) {
     caps.spendingLimitSatsPerDay = source.spendingLimitSatsPerDay;
   }
-  if (source?.btcSpendingLimitSatsPerDay !== undefined) {
+  if (source?.btcSpendingLimitSatsPerDay != null) {
     caps.btcSpendingLimitSatsPerDay = source.btcSpendingLimitSatsPerDay;
   }
   return caps;

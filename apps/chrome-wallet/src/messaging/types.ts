@@ -150,7 +150,10 @@ export interface PendingRequest {
   /**
    * Set while an Approve page signs or submits this request, so no other
    * page can. `submitting` means it may already have been sent.
+   * `authorized` means it passed the site's spend caps; without it nothing
+   * may be signed, sent or answered. `refundable` means this claim counted
+   * it against a cap and nothing has been signed for it yet.
    */
-  inFlight?: { claimId: string; submitting: boolean };
+  inFlight?: { claimId: string; submitting: boolean; authorized?: true; refundable?: true };
   createdAt: number;
 }

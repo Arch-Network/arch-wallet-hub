@@ -14,6 +14,7 @@ const worker = async (message: ClaimMessage) =>
 async function approve(submit: () => void, sign: () => Promise<void> = async () => {}) {
   const claim = await claimRequest("r", worker);
   try {
+    await pendingRequestsStore.authorize("r", claim.claimId, { refundable: false });
     await sign();
     await claim.beginSubmit();
     submit();
@@ -72,6 +73,11 @@ describe("claimRequest", () => {
     expect(submit).not.toHaveBeenCalled();
   });
 
+  it("doesn't submit a request that never passed the spend caps", async () => {
+    const claim = await claimRequest("r", worker);
+    await expect(claim.beginSubmit()).rejects.toThrow(/hasn't passed the site's spend caps/);
+  });
+
   it("can be approved again after signing fails", async () => {
     const submit = vi.fn();
     await expect(approve(submit, () => Promise.reject(new Error("cancelled")))).rejects.toThrow("cancelled");
@@ -82,10 +88,15 @@ describe("claimRequest", () => {
   it("is submitting from before the check until it is released", async () => {
     const claim = await claimRequest("r", worker);
     expect(claim.submitting).toBe(false);
+    await pendingRequestsStore.authorize("r", claim.claimId, { refundable: false });
     const checked = claim.beginSubmit();
     expect(claim.submitting).toBe(true);
     await checked;
-    expect((await pendingRequestsStore.get("r"))?.inFlight).toEqual({ claimId: claim.claimId, submitting: true });
+    expect((await pendingRequestsStore.get("r"))?.inFlight).toEqual({
+      claimId: claim.claimId,
+      submitting: true,
+      authorized: true,
+    });
     await claim.release();
     expect(claim.submitting).toBe(false);
   });

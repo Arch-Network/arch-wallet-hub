@@ -3,7 +3,7 @@
  * any input is signed.
  */
 import * as bitcoin from "bitcoinjs-lib";
-import { bytesToHex } from "./bip322";
+import { bytesToHex } from "./hex";
 
 function scriptHexForAddress(address: string): string | null {
   for (const network of [bitcoin.networks.bitcoin, bitcoin.networks.testnet, bitcoin.networks.regtest]) {

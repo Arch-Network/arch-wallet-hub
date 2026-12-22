@@ -1,17 +1,17 @@
 // @vitest-environment happy-dom
 /**
  * The Approve page around three failures that must not look like
- * success: a connection that wasn't saved, a spend cap that can't be
- * checked, and a request the wallet can't decode.
+ * success: a connection that wasn't saved, a spend cap that refuses, and
+ * a request the wallet can't decode.
  *
- * Renders the real page and the real spend tracker; the wallet, the
- * indexer and the service worker's answers are faked.
+ * Renders the real page; the wallet, the indexer and the service worker's
+ * answers are faked.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { KeystoreLockedError } from "../../../crypto/keystore-public";
+import { KeystoreLockedError, WrongPasswordError } from "../../../crypto/keystore-public";
 
 const h = vi.hoisted(() => {
   const area = (data: () => Record<string, unknown>) => ({
@@ -24,7 +24,9 @@ const h = vi.hoisted(() => {
   const h = {
     local: {} as Record<string, unknown>,
     request: null as any,
-    permissions: null as any,
+    /** What the service worker answers about the site's spend caps. */
+    preview: async (): Promise<any> => ({ ok: true }),
+    authorize: async (_password?: string): Promise<any> => ({ ok: true }),
     connectAnswer: undefined as unknown,
     sent: [] as any[],
     wallet: null as any,
@@ -58,7 +60,8 @@ vi.mock("../../../utils/log", () => ({
 }));
 vi.mock("../../../state/wallet-store", () => ({
   walletStore: {
-    getSitePermissions: async () => h.permissions,
+    checkRequestSpend: () => h.preview(),
+    authorizeRequest: (_requestId: string, _claimId: string, password?: string) => h.authorize(password),
     isSiteConnected: async () => true,
     getState: async () => h.wallet.state,
     requireUnlockedState: async () => {
@@ -140,7 +143,8 @@ beforeEach(() => {
   h.signed = 0;
   h.closed = 0;
   h.workerRestarted = false;
-  h.permissions = { readState: true, signMessage: false, sendTransfer: false, signPsbt: false };
+  h.preview = async () => ({ ok: true });
+  h.authorize = async () => ({ ok: true });
   vi.stubGlobal("fetch", async () => {
     throw new Error("network disabled in tests");
   });
@@ -202,30 +206,85 @@ describe("approving after the service worker restarted, before this page noticed
 
 describe("a site's daily spend cap", () => {
   const TRANSFER = { to: ACCOUNT.archAddress, lamports: "1000" };
-  const alertText = () => el.querySelector(".approve-risk-danger")?.textContent ?? "";
+  const HASH = { messageHashHex: "ab".repeat(32) };
+  const OVER = {
+    ok: false,
+    code: "CAP_EXCEEDED",
+    asset: "arch",
+    capAmount: "2000000000",
+    recentAmount: "1500000000",
+    requestedAmount: "1000000000",
+  };
+  const alertText = () => el.querySelector('[role="alert"].approve-risk')?.textContent ?? "";
+  const password = () => el.querySelector<HTMLInputElement>("#spend-cap-password");
+  const type = async (text: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(password(), text);
+    password()!.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+  };
 
-  it("blocks the transfer when the spend log is corrupted", async () => {
-    h.permissions.spendingLimitSatsPerDay = 1_000_000;
-    h.local.arch_wallet_spend_log = "garbage";
+  it("says how much is over it and where to change it, and offers no Approve", async () => {
+    h.preview = async () => OVER;
     await open("SEND_TRANSFER", TRANSFER);
 
-    expect(alertText()).toContain("record of recent spending was damaged");
+    expect(alertText()).toContain("This request is for 1 ARCH; 1.5 ARCH of the 2 ARCH cap was approved");
+    expect(alertText()).toContain("Settings → Connected Sites");
+    expect(password()).toBeNull();
     expect(button("Approve")!.disabled).toBe(true);
   });
 
-  it("blocks the transfer when the site's permissions can't be read", async () => {
-    h.permissions = null;
+  it.each([
+    ["hasn't answered", () => new Promise(() => {}), ""],
+    ["can't check", async () => { throw new Error("boom"); }, "Couldn't check this site's daily spend cap"],
+    ["lost its record", async () => ({ ok: false, code: "RECENT_SPEND_UNKNOWN" }), "record of recent spending was damaged"],
+  ])("offers no Approve while the worker %s", async (_name, preview, text) => {
+    h.preview = preview;
     await open("SEND_TRANSFER", TRANSFER);
-
-    expect(alertText()).toContain("Couldn't check this site's daily spend cap");
+    expect(alertText()).toContain(text);
     expect(button("Approve")!.disabled).toBe(true);
   });
 
-  it("a corrupted log doesn't affect a site with no cap", async () => {
-    h.local.arch_wallet_spend_log = "garbage";
-    await open("SEND_TRANSFER", TRANSFER);
+  it("shows a refusal that only came on approval, frees the request and signs nothing", async () => {
+    h.authorize = async () => OVER;
+    await open("SIGN_ARCH_MESSAGE_HASH", HASH);
+    checkbox().click();
+    await settle();
+    button("Sign anyway")!.click();
+    await settle();
 
-    expect(alertText()).toBe("");
+    expect(alertText()).toContain("Over this site's daily ARCH spend cap");
+    expect(h.signed).toBe(0);
+    expect(sentTypes()).toEqual(["GET_PENDING_REQUEST", "CLAIM_REQUEST", "RELEASE_REQUEST"]);
+    expect(button("Sign anyway")!.disabled).toBe(true);
+  });
+
+  it("asks for the password when the cap can't measure the request", async () => {
+    const tried: Array<string | undefined> = [];
+    h.preview = async () => ({ ok: false, code: "PASSWORD_REQUIRED", kind: "blind" });
+    h.authorize = async (given) => {
+      tried.push(given);
+      if (given !== "right") throw new WrongPasswordError();
+      return { ok: true };
+    };
+    await open("SIGN_ARCH_MESSAGE_HASH", HASH);
+    checkbox().click();
+    await settle();
+    expect(alertText()).toContain("can't read what this signature authorizes");
+    expect(button("Sign anyway")!.disabled).toBe(true);
+
+    await type("wrong");
+    button("Sign anyway")!.click();
+    await settle();
+    expect(el.textContent).toContain("Incorrect password");
+    expect(password()!.value).toBe("");
+    expect(h.signed).toBe(0);
+
+    await type("right");
+    button("Sign anyway")!.click();
+    await settle();
+    expect(tried).toEqual(["wrong", "right"]);
+    expect(h.signed).toBe(1);
+    expect(sentTypes()).toContain("APPROVE_REQUEST");
   });
 });
 

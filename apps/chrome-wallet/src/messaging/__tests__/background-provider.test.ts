@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { stubExtensionStorage, stubWebLocks, walletState } from "../../state/__tests__/extension-realms";
 import type { WalletAccount } from "../../state/types";
 import { TimeoutError } from "../../utils/timeout";
+import { bootBackground, PASSWORD } from "./background-realm";
 
 const indexer = vi.hoisted(() => ({ getAccountSummary: vi.fn() }));
 vi.mock("../../utils/indexer", async (importOriginal) => ({
@@ -30,66 +31,27 @@ const account: WalletAccount = {
   createdAt: 1,
 };
 
-const event = () => {
-  const listeners: Array<(...args: any[]) => any> = [];
-  return { listeners, addListener: (l: (...args: any[]) => any) => listeners.push(l) };
-};
-
 async function bootWorker() {
-  const onMessage = event();
-  const onAlarm = event();
-  const sendToTab = vi.fn(async (_tabId: number, _message: any) => {});
-  Object.assign(chrome, {
-    action: { onClicked: event(), setPopup: async () => {} },
-    alarms: { create() {}, clear: async () => true, onAlarm },
-    runtime: {
-      id: "ext",
-      getURL: (path: string) => `chrome-extension://ext${path}`,
-      onMessage,
-      onInstalled: event(),
-      getPlatformInfo: async () => ({}),
-    },
-    windows: { create: async () => ({ id: 5 }), get: async () => ({}), remove: async () => {}, onRemoved: event() },
-    tabs: { query: async () => [TAB, STRANGER_TAB], sendMessage: sendToTab },
-  });
-  vi.stubGlobal("self", new EventTarget());
-  vi.stubGlobal("defineBackground", (main: () => void) => main());
-  vi.resetModules();
-  const { keystore } = await import("../../crypto/keystore");
-  await keystore.seal(
-    "correct horse",
+  const worker = await bootBackground(
     walletState({ accounts: [account], activeAccountId: "a", network: "testnet4" }),
+    [TAB, STRANGER_TAB],
   );
-  await import("../../../entrypoints/background");
-  const { pendingRequestsStore } = await import("../pending-requests");
-
-  const send = (message: object, sender: object) =>
-    new Promise<any>((resolve) => onMessage.listeners[0](message, sender, resolve));
-  const fromDapp = (type: string, id = type) => send({ type, id }, { id: "ext", tab: TAB });
-  const fromApprove = (message: object) => send(message, { id: "ext", url: "chrome-extension://ext/popup.html" });
-  /** The answer the worker pushed to the tab for `requestId`. */
-  const answerTo = async (requestId: string) => {
-    const find = () => sendToTab.mock.calls.find(([, m]) => m.requestId === requestId)?.[1].response;
-    await vi.waitFor(() => expect(find()).toBeDefined());
-    return find();
-  };
+  const fromDapp = (type: string, id = type) => worker.send({ type, id }, { id: "ext", tab: TAB });
   const connect = async () => {
     const { requestId } = await fromDapp("CONNECT");
-    await fromApprove({
+    await worker.fromApprove({
       type: "APPROVE_CONNECT",
       requestId,
       accountId: "a",
       account: { address: account.btcAddress, publicKey: account.publicKeyHex, archAddress: "arch-a", kind: "turnkey" },
     });
-    return answerTo(requestId);
+    return worker.answerTo(requestId);
   };
-  const runAlarm = (name: string) => onAlarm.listeners[0]({ name });
-  const runGc = () => runAlarm("arch-wallet-pending-gc");
-  const vault = (method: string, ...args: unknown[]) => fromApprove({ type: "WALLET_VAULT", method, args });
+  const runGc = () => worker.runAlarm("arch-wallet-pending-gc");
   /** `[tabId, event]` for each event pushed to a tab since the last call. */
   const events = () =>
-    sendToTab.mock.calls.splice(0).flatMap(([tabId, m]) => (m.event ? [[tabId, m.event]] : []));
-  return { send, fromDapp, connect, answerTo, runAlarm, runGc, vault, events, pendingRequestsStore };
+    worker.sendToTab.mock.calls.splice(0).flatMap(([tabId, m]) => (m.event ? [[tabId, m.event]] : []));
+  return { ...worker, fromDapp, connect, runGc, events };
 }
 
 // One worker for the file, as the browser runs one.
@@ -140,13 +102,13 @@ describe("lock and unlock", () => {
     expect(await worker.vault("lock")).toMatchObject({ ok: true });
     expect(await heard("lock")).toEqual([[TAB.id, "lock"]]);
 
-    expect(await worker.vault("unlock", "correct horse")).toMatchObject({ ok: true });
+    expect(await worker.vault("unlock", PASSWORD)).toMatchObject({ ok: true });
     expect(await heard("unlock")).toEqual([[TAB.id, "unlock"]]);
 
     await worker.runAlarm("arch-wallet-auto-lock");
     expect(await heard("lock")).toEqual([[TAB.id, "lock"]]);
 
-    await worker.vault("unlock", "correct horse");
+    await worker.vault("unlock", PASSWORD);
     await heard("unlock");
   });
 });

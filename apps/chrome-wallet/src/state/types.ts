@@ -1,4 +1,5 @@
 import { INDEXER_BASE_URL } from "../utils/explorer-config";
+import type { SpendLedger } from "./spend-ledger";
 
 export type NetworkId = "testnet4" | "mainnet";
 export type OpenAsMode = "popup" | "sidepanel";
@@ -238,11 +239,20 @@ export interface SitePermissions {
   sendTransfer: boolean;
   /** Auto-approve PSBT signing. */
   signPsbt: boolean;
-  /** Optional daily spending cap (lamports / sats), enforced by background. */
+  /**
+   * Optional daily ARCH spending cap, in lamports. The service worker
+   * enforces both caps (spend-policy.ts) and asks for the password to
+   * change them.
+   */
   spendingLimitSatsPerDay?: number;
-  /** Optional daily Bitcoin spending cap in satoshis, enforced for safe PSBT outflows. */
+  /** Optional daily Bitcoin spending cap, in sats. */
   btcSpendingLimitSatsPerDay?: number;
 }
+
+export type SiteSpendingCaps = Pick<SitePermissions, "spendingLimitSatsPerDay" | "btcSpendingLimitSatsPerDay">;
+
+/** The permissions that can be changed without the password. */
+export type SiteCapabilities = Omit<SitePermissions, keyof SiteSpendingCaps>;
 
 export const DEFAULT_SITE_PERMISSIONS: SitePermissions = {
   readState: true,
@@ -262,16 +272,14 @@ export interface AppState {
   accounts: WalletAccount[];
   /** Only in `StoredState`: a state with recovery phrases can't be passed off as this one. */
   localSeeds?: never;
+  /** Only in `StoredState`. */
+  spendLedger?: never;
   connectedSites: Record<string, ConnectedSite>;
   /**
-   * Daily spending caps of sites that disconnected themselves, restored
-   * when they connect again so a disconnect can't reset a cap. Cleared
-   * when the user removes the site in Settings.
+   * Daily spending caps of sites that were disconnected, restored when
+   * they connect again so a disconnect can't reset a cap.
    */
-  disconnectedSiteCaps?: Record<
-    string,
-    Pick<SitePermissions, "spendingLimitSatsPerDay" | "btcSpendingLimitSatsPerDay">
-  >;
+  disconnectedSiteCaps?: Record<string, SiteSpendingCaps>;
 
   // Wallet Hub API (Turnkey + signing-requests + custodial BTC send)
   hubBaseUrl: string;
@@ -302,10 +310,14 @@ export interface AppState {
 
 /**
  * What the keystore encrypts: the state plus the BIP-39 mnemonics of
- * `kind === "local"` accounts, keyed by `WalletAccount.id`. Only the
- * service worker (`wallet-vault.ts`) handles this type.
+ * `kind === "local"` accounts, keyed by `WalletAccount.id`, and what each
+ * site has spent recently. Only the service worker (`wallet-vault.ts`)
+ * handles this type.
  */
-export type StoredState = Omit<AppState, "localSeeds"> & { localSeeds?: Record<string, string> };
+export type StoredState = Omit<AppState, "localSeeds" | "spendLedger"> & {
+  localSeeds?: Record<string, string>;
+  spendLedger?: SpendLedger;
+};
 
 export interface ConnectedSite {
   origin: string;

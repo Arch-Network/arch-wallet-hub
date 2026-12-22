@@ -3,12 +3,14 @@
 // module init when used from the service worker context.
 import "../src/utils/buffer-polyfill";
 import { walletStore } from "../src/state/wallet-store";
+import { refundRequestSpend } from "../src/state/wallet-vault";
 import { OPEN_AS_KEY, readOpenAsPreference } from "../src/state/open-as-preference";
 import { pendingRequestsStore } from "../src/messaging/pending-requests";
 import { isPendingRequestOverdue } from "../src/messaging/request-timing";
 import { keystore } from "../src/crypto/keystore";
 import { answerVaultRequest, startVaultHost } from "../src/messaging/vault-host";
 import { VAULT_MESSAGE } from "../src/messaging/vault-rpc";
+import { isSigningBridgeMethod, signFromWindow } from "../src/messaging/signing-gate";
 import { createConnectRequests } from "../src/messaging/connect-requests";
 import { startProviderEvents } from "../src/messaging/provider-events";
 import { toProviderAccount } from "../src/messaging/provider-view";
@@ -47,9 +49,30 @@ import {
   suppressWalletAutoClose,
   walletDismissAllowed,
 } from "../src/utils/wallet-autoclose";
+import { ArchPrimeClient } from "../src/prime/client";
+import { applyPrimeBadge, clearPrimeBadge, refreshPrimeBadge } from "../src/prime/badge";
+import { readPrimeBadgeAlertsEnabled } from "../src/prime/alerts-preference";
+import { evaluatePrimeHealth } from "../src/prime/health";
+import {
+  PRIME_BADGE_ALARM,
+  PRIME_BADGE_ALERTS_KEY,
+  PRIME_GET_PORTFOLIO_MESSAGE,
+  PRIME_REFRESH_BADGE_MESSAGE,
+} from "../src/prime/types";
 
 const AUTO_LOCK_ALARM = "arch-wallet-auto-lock";
 const PENDING_GC_ALARM = "arch-wallet-pending-gc";
+const primeClient = new ArchPrimeClient();
+
+function refreshPrimeBadgeNow(force = false) {
+  return refreshPrimeBadge({
+    isUnlocked: () => keystore.isUnlocked(),
+    isAlertsEnabled: readPrimeBadgeAlertsEnabled,
+    getState: () => walletStore.getState(),
+    client: primeClient,
+    force,
+  });
+}
 
 /**
  * Cryptographically random request id (122 bits of entropy).
@@ -176,6 +199,8 @@ const siteAccessDeps: SiteAccessDeps = {
 
 async function lockNow(): Promise<void> {
   const wasUnlocked = await keystore.isUnlocked();
+  primeClient.clearCache();
+  await clearPrimeBadge();
   await walletStore.lock();
   // Requests the user was looking at when the wallet locked are
   // answered and their windows closed, rather than dropped (which left
@@ -483,6 +508,12 @@ function transferMayBeSent(req: PendingRequest, claimId: string | undefined): bo
   return req.inFlight?.submitting === true && req.inFlight.claimId !== claimId;
 }
 
+/** Nothing was signed for this claim, so what it counted against the spend cap is free again. */
+async function refundUnsigned(claim: PendingRequest["inFlight"]): Promise<void> {
+  // Stays counted when the wallet is locked: too much, never too little.
+  if (claim?.refundable) await refundRequestSpend(claim.claimId).catch(() => undefined);
+}
+
 async function rejectAndCleanup(
   requestId: string,
   reason: string,
@@ -512,6 +543,7 @@ async function rejectAndCleanup(
   // Pending is gone before the window closes, so onRemoved does not
   // deliver a second rejection.
   if (opts.closeWindow !== false) closeOwnedWindow(pending.windowId);
+  await refundUnsigned(pending.inFlight);
   return true;
 }
 
@@ -561,8 +593,16 @@ export default defineBackground(() => {
     onUnlock: () => {
       void rescheduleAutoLock();
       void syncDiagnosticsFromStorage();
+      void refreshPrimeBadgeNow();
     },
   });
+  keystore.onLockChange((unlocked) => {
+    if (!unlocked) {
+      primeClient.clearCache();
+      void clearPrimeBadge();
+    }
+  });
+  void clearPrimeBadge();
   walletStore.initialize();
   syncOpenAsFromStorage();
 
@@ -599,12 +639,16 @@ export default defineBackground(() => {
   startProviderEvents();
 
   chrome.alarms.create(PENDING_GC_ALARM, { periodInMinutes: 1 });
+  chrome.alarms.create(PRIME_BADGE_ALARM, { periodInMinutes: 1 });
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     if (changes.arch_wallet_keystore || changes[OPEN_AS_KEY]) {
       // Re-sync open-as in case the user toggled it from the UI.
       syncOpenAsFromStorage();
+    }
+    if (changes.arch_wallet_keystore || changes[PRIME_BADGE_ALERTS_KEY]) {
+      void refreshPrimeBadgeNow();
     }
     if (changes.arch_wallet_state) {
       // Persisted Diagnostics toggles live in the plaintext state
@@ -622,6 +666,9 @@ export default defineBackground(() => {
     }
     if (alarm.name === PENDING_GC_ALARM) {
       for (const req of await pendingRequestsStore.list()) await rejectIfOverdue(req.id);
+    }
+    if (alarm.name === PRIME_BADGE_ALARM) {
+      await refreshPrimeBadgeNow();
     }
     if (alarm.name === connectorIdleAlarmName && connectorInFlight.size === 0) {
       await closeConnectorTab();
@@ -675,7 +722,7 @@ export default defineBackground(() => {
       // from a content script. `isInternalUiSender` enforces that.
 
       if (message?.type === VAULT_MESSAGE) {
-        void answerVaultRequest(message, isInternalUiSender(sender)).then(sendResponse);
+        void answerVaultRequest(message, isInternalUiSender(sender), sender.tab?.windowId).then(sendResponse);
         return true;
       }
 
@@ -711,7 +758,7 @@ export default defineBackground(() => {
         const { requestId, claimId } = message;
         (message.type === "CLAIM_REQUEST"
           ? pendingRequestsStore.claim(requestId, claimId, message.submitting === true)
-          : pendingRequestsStore.release(requestId, claimId).then(() => ({ ok: true }))
+          : pendingRequestsStore.release(requestId, claimId).then(refundUnsigned).then(() => ({ ok: true }))
         ).then(sendResponse);
         return true;
       }
@@ -732,12 +779,61 @@ export default defineBackground(() => {
         return false;
       }
 
+      if (message?.type === PRIME_GET_PORTFOLIO_MESSAGE) {
+        if (!isInternalUiSender(sender)) {
+          sendResponse({ ok: false, error: "Not authorized" });
+          return false;
+        }
+        (async () => {
+          if (!(await keystore.isUnlocked())) {
+            await clearPrimeBadge();
+            return { ok: false, error: "Wallet locked" };
+          }
+          const state = await walletStore.getState();
+          const account = state.accounts.find((a) => a.id === state.activeAccountId);
+          const snapshot = await primeClient.getPortfolio({
+            network: state.network,
+            publicKeyHex: account?.publicKeyHex,
+            archAddress: account?.archAddress,
+            force: message.force === true,
+          });
+          if (await readPrimeBadgeAlertsEnabled()) {
+            if (snapshot.status === "ok") {
+              await applyPrimeBadge(evaluatePrimeHealth(snapshot.account).badge);
+            } else {
+              await clearPrimeBadge();
+            }
+          } else {
+            await clearPrimeBadge();
+          }
+          return { ok: true, data: snapshot };
+        })()
+          .then(sendResponse)
+          .catch(() => sendResponse({ ok: false, error: "Could not load Arch Prime portfolio right now." }));
+        return true;
+      }
+
+      if (message?.type === PRIME_REFRESH_BADGE_MESSAGE) {
+        if (!isInternalUiSender(sender)) {
+          sendResponse({ ok: false, error: "Not authorized" });
+          return false;
+        }
+        refreshPrimeBadgeNow(message.force === true)
+          .then((badge) => sendResponse({ ok: true, badge }))
+          .catch(() => sendResponse({ ok: false, badge: "none" }));
+        return true;
+      }
+
       if (message?.type === "EXTERNAL_WALLET_REQUEST") {
         if (!isInternalUiSender(sender)) {
           sendResponse({ success: false, error: "Not authorized" });
           return false;
         }
-        requestExternalWalletViaConnector(message)
+        const run = () => requestExternalWalletViaConnector(message);
+        (isSigningBridgeMethod(message.request?.method)
+          ? signFromWindow(sender.tab?.windowId, run, (response) => response.success)
+          : run()
+        )
           .then(sendResponse)
           .catch((err) => {
             sendResponse({
@@ -854,7 +950,7 @@ export default defineBackground(() => {
               accountId,
               // Undefined unless the approval explicitly set permissions:
               // connectSite then keeps the origin's stored permissions
-              // (incl. daily spending caps) instead of resetting them.
+              // instead of resetting them. The caps it keeps either way.
               permissions: message.permissions,
             });
             const { network } = await walletStore.getState();
@@ -885,10 +981,11 @@ export default defineBackground(() => {
           // SECURITY: only deliver a result for a request that is
           // actually pending. Claim atomically via `take()` so concurrent
           // approve/reject/window-close/GC can only answer the dapp once.
-          // The result must come from the page that claimed the request.
+          // The result must come from the page that claimed the request,
+          // and only for one that passed the site's spend caps.
           const pending = await pendingRequestsStore.take(
             message.requestId,
-            (req) => req.inFlight?.claimId === message.claimId,
+            (req) => req.inFlight?.authorized === true && req.inFlight.claimId === message.claimId,
           );
           if (!pending) {
             sendResponse({ ok: false, error: "No matching pending request" });
@@ -1084,9 +1181,7 @@ export default defineBackground(() => {
       }
 
       case "DISCONNECT": {
-        // Dapp-initiated: keep its daily caps so disconnect + connect
-        // can't reset them. Settings' "remove site" forgets them.
-        await walletStore.disconnectSite(origin, { retainSpendingCaps: true });
+        await walletStore.disconnectSite(origin);
         return { id: msg.id, success: true };
       }
 
