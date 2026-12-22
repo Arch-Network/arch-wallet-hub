@@ -14,6 +14,11 @@ const WORKER_ONLY = [
   "src/state/spend-ledger.ts",
   "src/state/spend-policy.ts",
   "src/messaging/vault-host.ts",
+  "src/prime/funding-service.ts",
+  "src/prime/funding-signer.ts",
+  "src/prime/turnkey-stamp.ts",
+  "src/prime/btc-bridge.ts",
+  "src/prime/ausd-bridge.ts",
 ];
 
 function resolveImport(from: string, specifier: string): string | null {
