@@ -36,7 +36,7 @@ import { getIndexer, type BtcAddressRuneBalance } from "../../utils/indexer";
 import { buildUnsignedRunePsbt, type BuildRunePsbtResult } from "../../utils/rune-psbt";
 import { finalizeSignedPsbt } from "../../utils/btc-psbt";
 import { formatRuneAmount, labelForRune, parseRuneAmount } from "../../utils/runes-format";
-import { isExternalAccount } from "../../state/types";
+import { isExternalAccount, isLocalAccount } from "../../state/types";
 import { identityAddress } from "../../state/account-addresses";
 import {
   btcAddressReady,
@@ -307,7 +307,7 @@ export default function SendRune() {
         });
         signedPsbtBase64 = signed.signedPsbtBase64;
       } else {
-        if (!activeAccount.organizationId) {
+        if (!isLocalAccount(activeAccount) && !activeAccount.organizationId) {
           throw new Error("Missing organization ID for this wallet");
         }
         const { signedPsbtHex } = await signerForAccount(activeAccount).signPsbt({

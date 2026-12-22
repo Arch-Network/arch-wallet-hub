@@ -31,7 +31,7 @@ import {
   type SwapAccountReadiness,
 } from "@arch/swap-engine";
 
-import { isExternalAccount, type NetworkId, type WalletAccount } from "../state/types";
+import { isExternalAccount, isLocalAccount, type NetworkId, type WalletAccount } from "../state/types";
 import { walletStore } from "../state/wallet-store";
 import {
   swapTransactionSignerForAccount,
@@ -103,7 +103,7 @@ export interface EnsureOnboardingInput {
  * a fresh passkey prompt instead of replaying SessionLockedError.
  */
 export async function ensureSwapSigningSession(account: WalletAccount): Promise<void> {
-  if (isExternalAccount(account)) {
+  if (isExternalAccount(account) || isLocalAccount(account)) {
     return;
   }
   if (account.authMethod !== "passkey") {

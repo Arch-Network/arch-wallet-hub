@@ -20,6 +20,7 @@ import {
   openWalletPopup,
 } from "../../utils/runtime-context";
 import {
+  isLocalAccount,
   isWatchAccount,
   type AppState,
   type ExternalWalletProvider,
@@ -216,10 +217,10 @@ async function sessionTokenForExistingUser(state: AppState): Promise<string> {
     if (token) return token;
   }
   const active = state.accounts.find((a) => a.id === state.activeAccountId);
+  // Seed wallets sign in as their own Hub user, not this install's.
+  const canSignIn = (a: WalletAccount) => !isWatchAccount(a) && !isLocalAccount(a);
   const signer =
-    (active && !isWatchAccount(active)
-      ? active
-      : state.accounts.find((a) => !isWatchAccount(a))) ?? null;
+    (active && canSignIn(active) ? active : state.accounts.find(canSignIn)) ?? null;
   if (!signer) throw new Error("No signing wallet available to sign in to the server with.");
   try {
     await ensureSigningSessionForAccount(signer);

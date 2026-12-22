@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => {
   const mintExternalSessionToken = vi.fn();
   const signArchPayload = vi.fn();
   const signMessage = vi.fn();
-  const getExternalUserId = vi.fn();
+  const hubUserIdForAccount = vi.fn();
   const readHubToken = vi.fn();
   const writeHubToken = vi.fn();
   return {
@@ -39,7 +39,7 @@ const mocks = vi.hoisted(() => {
     mintExternalSessionToken,
     signArchPayload,
     signMessage,
-    getExternalUserId,
+    hubUserIdForAccount,
     readHubToken,
     writeHubToken,
   };
@@ -47,7 +47,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("../sdk", () => ({
   getClient: vi.fn(async () => mocks.client),
-  getExternalUserId: mocks.getExternalUserId,
+  hubUserIdForAccount: mocks.hubUserIdForAccount,
 }));
 
 vi.mock("../../signers/Signer", () => ({
@@ -93,7 +93,7 @@ const externalAccount: WalletAccount = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.getExternalUserId.mockResolvedValue("ext-1");
+  mocks.hubUserIdForAccount.mockResolvedValue("ext-1");
 });
 
 describe("ensureHubSession (Turnkey)", () => {
@@ -222,7 +222,7 @@ describe("ensureHubSession (watch-only)", () => {
   it("is skipped for watch-only accounts", async () => {
     const watch = { ...passkeyAccount, kind: "watch" } as WalletAccount;
     await expect(ensureHubSession(watch, "mainnet")).resolves.toBe("skipped");
-    expect(mocks.getExternalUserId).not.toHaveBeenCalled();
+    expect(mocks.hubUserIdForAccount).not.toHaveBeenCalled();
     expect(mocks.createSessionChallenge).not.toHaveBeenCalled();
     expect(mocks.createExternalSessionChallenge).not.toHaveBeenCalled();
   });
