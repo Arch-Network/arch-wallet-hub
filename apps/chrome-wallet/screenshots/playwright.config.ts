@@ -13,7 +13,7 @@ export default defineConfig({
   testDir: HERE,
   testMatch: ["capture.ts"],
   // Loading + onboarding an MV3 extension and compositing PNGs is slow.
-  timeout: 180_000,
+  timeout: 360_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
   workers: 1,

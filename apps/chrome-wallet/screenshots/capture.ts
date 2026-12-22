@@ -4,6 +4,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import {
+  APPROVE_BALANCE_LAMPORTS,
+  APPROVE_CONNECTED_SITES,
+  APPROVE_ORIGIN,
+  approveRoute,
+  withPendingRequest,
+  type ApproveFixtureId,
+} from "./lib/approve";
 import { compositeToCanvas, type CanvasTheme } from "./lib/composite";
 import {
   makeDeterministicWalletSeed,
@@ -37,6 +45,8 @@ interface Viewport {
 const POPUP_400: Viewport = { width: 400, height: 600 };
 const PANEL_NARROW: Viewport = { width: 360, height: 600 };
 const PANEL_WIDE: Viewport = { width: 1000, height: 800 };
+// Approve prompts open in their own 400x640 window.
+const WINDOW_400: Viewport = { width: 400, height: 640 };
 
 interface ScreenDef {
   name: string;
@@ -72,11 +82,44 @@ interface ReviewCapture {
   surface: "popup" | "sidepanel";
   mode?: Partial<FixtureMode>;
   settleMs?: number;
+  /** Seed this pending dapp request and require the Approve page to render it. */
+  approve?: ApproveFixtureId;
 }
 
 const ACCOUNT_IDS: FixtureAccountId[] = ["native-email", "native-passkey", "xverse", "unisat", "watch"];
 
+const DESIGN_SIZES: Array<Pick<ReviewCapture, "viewport" | "surface"> & { size: string }> = [
+  { size: "popup", viewport: WINDOW_400, surface: "popup" },
+  { size: "panel-narrow", viewport: PANEL_NARROW, surface: "sidepanel" },
+  { size: "panel-wide", viewport: PANEL_WIDE, surface: "sidepanel" },
+];
+
+const DESIGN_SCREENS: Array<Pick<ReviewCapture, "route" | "approve" | "mode"> & { screen: string }> = [
+  { screen: "home", route: "/dashboard" },
+  { screen: "settings", route: "/settings" },
+  {
+    screen: "approve-transfer",
+    route: approveRoute("transfer"),
+    approve: "transfer",
+    mode: { archAccountLamports: APPROVE_BALANCE_LAMPORTS },
+  },
+  { screen: "approve-blind-sign", route: approveRoute("blind-sign"), approve: "blind-sign" },
+];
+
+const DESIGN_CAPTURES: ReviewCapture[] = DESIGN_SCREENS.flatMap(({ screen, ...target }) =>
+  DESIGN_SIZES.flatMap(({ size, ...frame }) =>
+    THEMES.map((theme): ReviewCapture => ({
+      name: `${screen}-${size}-${theme}`,
+      account: "native-email",
+      theme,
+      ...target,
+      ...frame,
+    })),
+  ),
+);
+
 const REVIEW_CAPTURES: ReviewCapture[] = [
+  ...DESIGN_CAPTURES,
   ...ACCOUNT_IDS.flatMap((account): ReviewCapture[] => [
     { name: `dashboard-${account}`, account, route: "/dashboard", theme: "dark", viewport: POPUP_400, surface: "popup" },
     { name: `receive-${account}`, account, route: "/receive", theme: "dark", viewport: POPUP_400, surface: "popup" },
@@ -113,9 +156,16 @@ async function installDeterministicFixtures(
   currentMode: () => FixtureMode,
 ): Promise<void> {
   await context.route("https://screenshots.arch.network/**", async (route) => {
-    const { status, body } = fixtureResponse(new URL(route.request().url()).pathname, currentMode());
+    const request = route.request();
+    const { status, body } = fixtureResponse(
+      new URL(request.url()).pathname,
+      currentMode(),
+      request.postDataJSON()?.method,
+    );
     await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
   });
+  // The Approve header asks the dapp origin for a favicon.
+  await context.route(`${APPROVE_ORIGIN}/**`, (route) => route.abort());
   await context.route("https://api.coingecko.com/**", async (route) => {
     const { status, body } = coingeckoResponse();
     await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -206,10 +256,15 @@ async function captureReview(
   setMode({ ...DEFAULT_MODE, ...capture.mode });
   await page.setViewportSize(capture.viewport);
   const url = `${extensionOrigin}/${capture.surface}.html`;
-  const seed = capture.account ? seeds[capture.account] : undefined;
+  let seed = capture.account ? seeds[capture.account] : undefined;
+  if (seed && capture.approve) seed = withPendingRequest(seed, capture.approve);
   await renderScreen(page, url, capture.route, capture.theme, seed, capture.settleMs ?? 3200);
   if (capture.account && !(await isUnlockedShell(page))) {
     return { screen: capture.name, theme: capture.theme, status: "skipped", reason: "wallet did not unlock" };
+  }
+  if (capture.approve) {
+    // Both fixtures raise a danger notice; bring it above the footer.
+    await page.locator(".approve-body .approve-risk-danger").first().scrollIntoViewIfNeeded({ timeout: 15_000 });
   }
   const file = path.join(REVIEW_DIR, `${capture.name}.png`);
   writeFileSync(file, await page.screenshot());
@@ -230,6 +285,14 @@ test("capture listing and review screenshots", async () => {
     seeds[id] = await makeDeterministicWalletSeed(allAccounts, String(FIXTURE_ACCOUNTS[id].id));
   }
   const lockedSeed = await makeLockedKeystoreSeed();
+  const approveSeeds = {
+    ...seeds,
+    "native-email": await makeDeterministicWalletSeed(
+      allAccounts,
+      String(FIXTURE_ACCOUNTS["native-email"].id),
+      APPROVE_CONNECTED_SITES,
+    ),
+  };
 
   console.log("\n=== Arch Wallet screenshot harness ===");
   console.log(`Extension: ${EXTENSION_DIR}`);
@@ -277,7 +340,8 @@ test("capture listing and review screenshots", async () => {
 
     for (const capture of REVIEW_CAPTURES) {
       try {
-        results.push(await captureReview(page, extensionOrigin, capture, seeds, (m) => { mode = m; }));
+        const captureSeeds = capture.approve ? approveSeeds : seeds;
+        results.push(await captureReview(page, extensionOrigin, capture, captureSeeds, (m) => { mode = m; }));
       } catch (err) {
         results.push({ screen: capture.name, theme: capture.theme, status: "skipped", reason: `error: ${(err as Error).message}` });
       }
