@@ -13,7 +13,7 @@ import {
   isAllowedHubBaseUrl,
   isAllowedIndexerBaseUrl,
 } from "./types";
-import { deriveArchAccountAddress } from "../utils/sdk";
+import { deriveArchAccountAddress } from "../utils/arch-address";
 import { INDEXER_BASE_URL, DEFAULT_INDEXER_API_KEY } from "../utils/explorer-config";
 import { migrateLocalAccount } from "./local-account-keys";
 

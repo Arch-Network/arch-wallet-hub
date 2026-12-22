@@ -6,9 +6,8 @@
  * similar to Xverse. It does not expose a chain-reporting RPC, so network
  * validation checks the address encoding and records `chainVerified: false`.
  */
-import { addressTypeOf } from "../../state/account-addresses";
 import type { BtcAddressType } from "../../state/types";
-import { detectBtcNetwork } from "../../utils/addressNetwork";
+import { addressTypeOf, detectBtcNetwork } from "../../utils/addressNetwork";
 import { BridgeError, bridgeErrors } from "./errors";
 import { waitForProvider } from "./detect";
 import type { BridgeAddress, BridgeConnectResult, BridgeNetwork, BtcBridgeSignRequest } from "./protocol";

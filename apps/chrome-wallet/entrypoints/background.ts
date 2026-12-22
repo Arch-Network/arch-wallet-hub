@@ -56,12 +56,7 @@ const PENDING_GC_ALARM = "arch-wallet-pending-gc";
  * and let an attacker forge APPROVE_/REJECT_REQUEST messages.
  */
 function genId(): string {
-  if (typeof globalThis.crypto?.randomUUID === "function") {
-    return globalThis.crypto.randomUUID();
-  }
-  const bytes = new Uint8Array(16);
-  (globalThis.crypto ?? (require("node:crypto") as Crypto)).getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return globalThis.crypto.randomUUID();
 }
 
 /**
@@ -349,6 +344,7 @@ function failConnectorInFlight(response: BridgeResponse): void {
 }
 
 const CONTENT_SCRIPT_FILE = "content-scripts/content.js";
+const CONNECTOR_SCRIPT_FILE = "connector.js";
 
 /**
  * Chrome injects a manifest content script at navigation only, so a tab
@@ -368,6 +364,12 @@ async function injectBridgeIntoOpenTabs(): Promise<void> {
 }
 
 async function sendToConnector(target: ConnectorTab, payload: unknown): Promise<BridgeResponse> {
+  // Every time, not once per window: a reload of the page drops the bridge.
+  await chrome.scripting.executeScript({
+    target: { tabId: target.tabId },
+    files: [CONNECTOR_SCRIPT_FILE],
+    world: "MAIN",
+  });
   try {
     return await chrome.tabs.sendMessage(target.tabId, payload);
   } catch (err: any) {
@@ -411,6 +413,7 @@ async function requestExternalWalletViaConnector(message: any): Promise<BridgeRe
         const msg = String(err?.message ?? "");
         if (
           connectorTab?.windowId !== target.windowId ||
+          msg.includes("No tab with id") ||
           msg.includes("message channel closed") ||
           msg.includes("message port closed")
         ) {

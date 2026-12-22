@@ -20,7 +20,7 @@
  * Idempotent; safe to call on every sign attempt.
  */
 import { sessionManager } from "./SessionManager";
-import { walletStore } from "../state/wallet-store";
+import { walletSessions } from "./wallet-sessions";
 import {
   isExternalAccount,
   isLocalAccount,
@@ -83,12 +83,12 @@ export async function ensureSigningSessionForAccount(
   }
 
   if (account.authMethod === "passkey") {
-    await walletStore.openPasskeySessionForAccount(account);
+    await walletSessions.openPasskeySessionForAccount(account);
     return;
   }
 
   if (account.authMethod === "wallet") {
-    await walletStore.openWalletSessionForAccount(account);
+    await walletSessions.openWalletSessionForAccount(account);
     return;
   }
 

@@ -1,4 +1,4 @@
-import type { NetworkId } from "../state/types";
+import type { BtcAddressType, NetworkId } from "../state/types";
 
 const CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 const BECH32M_CONST = 0x2bc830a3;
@@ -98,4 +98,13 @@ export function detectBtcNetwork(address: string): NetworkId | null {
 export function isWrongNetworkAddress(address: string, current: NetworkId): boolean {
   const detected = detectBtcNetwork(address);
   return detected !== null && detected !== current;
+}
+
+export function addressTypeOf(address: string): BtcAddressType {
+  const lower = address.toLowerCase();
+  if (/^(bc|tb|bcrt)1p/.test(lower)) return "p2tr";
+  if (/^(bc|tb|bcrt)1q/.test(lower)) return lower.length <= 44 ? "p2wpkh" : "unknown";
+  if (/^[23]/.test(address)) return "p2sh";
+  if (/^[1mn]/.test(address)) return "p2pkh";
+  return "unknown";
 }

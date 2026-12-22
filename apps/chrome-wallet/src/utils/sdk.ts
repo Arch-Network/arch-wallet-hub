@@ -1,6 +1,5 @@
 import { WalletHubClient, WalletHubError } from "@arch-network/wallet-hub-sdk";
 import type { ArchNetwork } from "@arch-network/wallet-hub-sdk";
-import bs58 from "bs58";
 import { walletStore } from "../state/wallet-store";
 import type { AppState, NetworkId, WalletAccount } from "../state/types";
 import { DEFAULT_HUB_API_KEY, DEFAULT_HUB_BASE_URL, DEFAULT_STATE, isLocalAccount } from "../state/types";
@@ -8,6 +7,7 @@ import { invalidateIndexerCache } from "./indexer";
 import { readHubToken } from "./hub-session-store";
 import { rememberShownError } from "./hub-error";
 import { hubRateLimitedFetch, hubRetryAfterMs } from "./hub-rate-limit";
+import { deriveArchAccountAddress } from "./arch-address";
 
 let cachedClient: WalletHubClient | null = null;
 let cachedBaseUrl: string | null = null;
@@ -278,15 +278,4 @@ function walletHubErrorText(err: unknown, fallback: string): string {
   return message || fallback;
 }
 
-/**
- * Derive the Arch account address (base58) from a compressed (33-byte hex) or
- * x-only (32-byte hex) public key. The Arch node treats account_keys as BIP-86
- * internal keys, so the identity MUST be the untweaked x-only key.
- */
-export function deriveArchAccountAddress(publicKeyHex: string): string {
-  const xOnlyHex = publicKeyHex.length === 66
-    ? publicKeyHex.slice(2)
-    : publicKeyHex;
-  const buf = new Uint8Array(xOnlyHex.match(/.{2}/g)!.map((b) => parseInt(b, 16)));
-  return bs58.encode(buf);
-}
+export { deriveArchAccountAddress };

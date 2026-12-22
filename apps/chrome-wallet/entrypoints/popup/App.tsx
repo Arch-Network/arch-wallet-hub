@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { HashRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useWallet } from "../../src/hooks/useWallet";
 import { walletStore } from "../../src/state/wallet-store";
@@ -12,25 +12,27 @@ import PasskeyWaitBanner from "../../src/components/PasskeyWaitBanner";
 import NavBar from "../../src/components/NavBar";
 import SideNav from "../../src/components/SideNav";
 import { useApiStatus } from "../../src/hooks/useApiStatus";
-import Onboarding from "../../src/pages/Onboarding/Onboarding";
-import AddWatch from "../../src/pages/AddWatch/AddWatch";
 import Unlock from "../../src/pages/Unlock/Unlock";
-import Dashboard from "../../src/pages/Dashboard/Dashboard";
-import Send from "../../src/pages/Send/Send";
-import SendRune from "../../src/pages/SendRune/SendRune";
-import SendInscription from "../../src/pages/SendInscription/SendInscription";
-import Receive from "../../src/pages/Receive/Receive";
-import History from "../../src/pages/History/History";
-import Collectibles from "../../src/pages/Collectibles/Collectibles";
-import TokenList from "../../src/pages/TokenList/TokenList";
-import TokenDetail from "../../src/pages/TokenDetail/TokenDetail";
-import RuneDetail from "../../src/pages/RuneDetail/RuneDetail";
-import Approve from "../../src/pages/Approve/Approve";
-import Settings from "../../src/pages/Settings/Settings";
-import ExportKey from "../../src/pages/ExportKey/ExportKey";
-import ImportWallet from "../../src/pages/ImportWallet/ImportWallet";
-import Recover from "../../src/pages/Recover/Recover";
-import Swap from "../../src/pages/Swap/Swap";
+import {
+  AddWatch,
+  Approve,
+  Collectibles,
+  Dashboard,
+  ExportKey,
+  History,
+  ImportWallet,
+  Onboarding,
+  Receive,
+  Recover,
+  RuneDetail,
+  Send,
+  SendInscription,
+  SendRune,
+  Settings,
+  Swap,
+  TokenDetail,
+  TokenList,
+} from "./pages";
 import { hasActiveRecoveryCheckpoint } from "../../src/state/recovery-session";
 import { isInSidePanel } from "../../src/utils/runtime-context";
 import { watchUserActivity, type ActivityThrottle } from "../../src/utils/user-activity";
@@ -204,6 +206,12 @@ function bodyClassForPath(pathname: string): string {
   return "app-body";
 }
 
+const spinner = (
+  <div className="spinner-center">
+    <div className="spinner" />
+  </div>
+);
+
 function AppRoutes() {
   const { state, migration, activeAccount, loading, lock, unlock, refresh, setNetwork, sealLegacy } = useWallet();
 
@@ -234,13 +242,7 @@ function AppRoutes() {
 
   const bodyClass = bodyClassForPath(location.pathname);
 
-  if (loading) {
-    return (
-      <div className="spinner-center">
-        <div className="spinner" />
-      </div>
-    );
-  }
+  if (loading) return spinner;
 
   // Recovery flow is always reachable, even when locked or fresh.
   if (isRecoverRoute) {
@@ -323,26 +325,28 @@ function AppRoutes() {
         <div className={bodyClass}>
           <RouteRestorer />
           <ActivityPinger />
-          <Routes>
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/send" element={<Send networkStatus={networkStatus} />} />
-            <Route path="/rune/:runeId" element={<RuneDetail />} />
-            <Route path="/send-rune/:runeId" element={<SendRune />} />
-            <Route path="/send-inscription/:inscriptionId" element={<SendInscription />} />
-            <Route path="/receive" element={<Receive />} />
-            <Route path="/history" element={<History />} />
-            <Route path="/collectibles" element={<Collectibles />} />
-            <Route path="/tokens" element={<TokenList />} />
-            <Route path="/tokens/:mint" element={<TokenDetail />} />
-            <Route path="/swap" element={<Swap />} />
-            <Route path="/approve/:requestId" element={<Approve />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route path="/export" element={<ExportKey />} />
-            <Route path="/import" element={<ImportWallet />} />
-            <Route path="/add-wallet" element={<Onboarding onComplete={refresh} addMode />} />
-            <Route path="/add-watch" element={<AddWatch />} />
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
-          </Routes>
+          <Suspense fallback={spinner}>
+            <Routes>
+              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/send" element={<Send networkStatus={networkStatus} />} />
+              <Route path="/rune/:runeId" element={<RuneDetail />} />
+              <Route path="/send-rune/:runeId" element={<SendRune />} />
+              <Route path="/send-inscription/:inscriptionId" element={<SendInscription />} />
+              <Route path="/receive" element={<Receive />} />
+              <Route path="/history" element={<History />} />
+              <Route path="/collectibles" element={<Collectibles />} />
+              <Route path="/tokens" element={<TokenList />} />
+              <Route path="/tokens/:mint" element={<TokenDetail />} />
+              <Route path="/swap" element={<Swap />} />
+              <Route path="/approve/:requestId" element={<Approve />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="/export" element={<ExportKey />} />
+              <Route path="/import" element={<ImportWallet />} />
+              <Route path="/add-wallet" element={<Onboarding onComplete={refresh} addMode />} />
+              <Route path="/add-watch" element={<AddWatch />} />
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </Routes>
+          </Suspense>
         </div>
         <NavBar />
       </div>
@@ -362,7 +366,10 @@ export default function App() {
 
   return (
     <HashRouter>
-      <AppRoutes />
+      {/* For the full-screen states (onboarding, recovery, approve); the main shell has its own. */}
+      <Suspense fallback={spinner}>
+        <AppRoutes />
+      </Suspense>
       <PasskeyWaitBanner />
     </HashRouter>
   );

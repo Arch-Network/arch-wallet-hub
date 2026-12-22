@@ -737,9 +737,9 @@ export async function computeDisplayHash(display: unknown): Promise<string> {
       b.toString(16).padStart(2, "0"),
     ).join("");
   }
-  // Node fallback for SSR / tests.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const nodeCrypto = require("node:crypto") as typeof import("node:crypto");
+  // Node fallback for SSR / tests. Imported on demand so browser bundlers
+  // don't put a crypto polyfill in the initial chunk for a path they never take.
+  const nodeCrypto = await import("node:crypto");
   return nodeCrypto.createHash("sha256").update(bytes).digest("hex");
 }
 

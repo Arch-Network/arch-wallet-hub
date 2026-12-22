@@ -27,7 +27,6 @@ export const VAULT_METHODS = [
   "getLocalSeed",
   "deriveLocalKeys",
   "signLocalArchPayload",
-  "signLocalArchMessageHash",
   "signLocalPsbt",
   "setNetwork",
   "setViewLegacyLocalKey",

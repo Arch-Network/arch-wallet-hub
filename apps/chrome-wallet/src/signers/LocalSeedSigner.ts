@@ -9,6 +9,7 @@
  */
 import type { WalletAccount } from "../state/types";
 import { vault } from "../state/vault-client";
+import { bytesToHex, computeBip322ToSignTaprootSighash } from "../utils/bip322";
 import type {
   SignArchMessageHashOptions,
   SignArchOptions,
@@ -35,7 +36,9 @@ export class LocalSeedSigner implements Signer {
     opts: SignArchMessageHashOptions,
   ): Promise<SignArchResult> {
     const { id, btcAddress } = this.account;
-    return { signature64Hex: await vault.signLocalArchMessageHash(id, btcAddress, opts.messageHashHex) };
+    // The hash as UTF-8 hex, matching Arch validators and SessionStampedSigner.
+    const sighash = computeBip322ToSignTaprootSighash({ signerAddress: btcAddress, message: opts.messageHashHex });
+    return { signature64Hex: await vault.signLocalArchPayload(id, btcAddress, bytesToHex(sighash)) };
   }
 
   async signPsbt(opts: SignPsbtOptions): Promise<SignPsbtResult> {

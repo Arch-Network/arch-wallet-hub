@@ -54,9 +54,11 @@ called. A website that sends the message through the content script gets
 
 - **State.** `AppState` declares `localSeeds?: never`. The stored shape,
   `StoredState`, is separate and used only in the worker.
-- **Signing.** `signLocalArchPayload`, `signLocalArchMessageHash` and
-  `signLocalPsbt` take an account id and what to sign, and return the
-  signature. The key is still chosen by the address, or by each input's
+- **Signing.** `signLocalArchPayload` and `signLocalPsbt` take an account id
+  and what to sign, and return the signature. For an Arch message hash the page
+  works out the BIP-322 digest, which involves no secret, and has the worker
+  sign that. This keeps `bip322-js` out of `background.js`, which has a size
+  budget (`scripts/check-bundle-size.mjs`). The key is still chosen by the address, or by each input's
   prevout, that is being signed for (S1). Funds at the address that version
   0.10.3 showed on other networks stay spendable.
 - **Showing the phrase.** `getLocalSeed` needs the password every time, even

@@ -9,6 +9,7 @@ import { ensureSigningSessionForAccount } from "../../session/ensure-signing-ses
 import { DEFAULT_STATE, type WalletAccount } from "../../state/types";
 import { provideVault } from "../../state/vault-client";
 import { walletVault } from "../../state/wallet-vault";
+import { computeBip322ToSignTaprootSighash, hexToBytes } from "../../utils/bip322";
 
 bitcoin.initEccLib(ecc);
 provideVault(walletVault);
@@ -63,7 +64,9 @@ describe("LocalSeedSigner", () => {
     const msgRes = await signer.signArchMessageHash({
       messageHashHex: "22".repeat(32),
     });
-    expect(msgRes.signature64Hex).toHaveLength(128);
+    const sighash = computeBip322ToSignTaprootSighash({ signerAddress: acct.btcAddress, message: "22".repeat(32) });
+    const outputKey = bitcoin.address.fromBech32(acct.btcAddress).data;
+    expect(ecc.verifySchnorr(sighash, outputKey, hexToBytes(msgRes.signature64Hex))).toBe(true);
 
     const script = bitcoin.address.toOutputScript(
       acct.btcAddress,

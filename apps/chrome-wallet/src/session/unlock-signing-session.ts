@@ -1,5 +1,4 @@
 import { walletStore } from "../state/wallet-store";
-import { WrongPasskeyError } from "./bootstrap-passkey";
 import { setPasskeyProblem } from "./passkey-wait";
 
 /**
@@ -22,10 +21,14 @@ export async function openSigningSessionAfterUnlock(): Promise<void> {
   try {
     const account = await walletStore.getActiveAccount();
     if (account?.authMethod === "passkey") {
-      await walletStore.openPasskeySession();
+      // Loaded on demand: `useWallet` imports this module, and the Turnkey
+      // SDKs behind wallet-sessions shouldn't load before the first screen.
+      const { walletSessions } = await import("./wallet-sessions");
+      await walletSessions.openPasskeySession();
     }
   } catch (err) {
-    if (err instanceof WrongPasskeyError) {
+    // By name, so this doesn't import the passkey bootstrap statically.
+    if (err instanceof Error && err.name === "WrongPasskeyError") {
       setPasskeyProblem({
         message: err.message,
         retry: () => void openSigningSessionAfterUnlock(),

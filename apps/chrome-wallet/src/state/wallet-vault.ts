@@ -30,7 +30,6 @@ import { KeystoreLockedError } from "../crypto/keystore-public";
 import { withKeystoreLock } from "../crypto/keystore-lock";
 import {
   deriveLocalTaprootAccounts,
-  signLocalArchMessageHash,
   signLocalArchPayload,
   signLocalPsbt,
 } from "../crypto/local-seed";
@@ -224,10 +223,6 @@ export const walletVault = {
   /** Sign with the phrase of `accountId`, using the key behind `signerAddress`. */
   async signLocalArchPayload(accountId: string, signerAddress: string, payloadHex: string): Promise<string> {
     return signLocalArchPayload(await seedOf(accountId), signerAddress, payloadHex);
-  },
-
-  async signLocalArchMessageHash(accountId: string, signerAddress: string, messageHashHex: string): Promise<string> {
-    return signLocalArchMessageHash(await seedOf(accountId), signerAddress, messageHashHex);
   },
 
   /** Each input is signed with the key its prevout is locked to. */

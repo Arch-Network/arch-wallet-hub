@@ -1,12 +1,13 @@
 import type {
   AccountAddress,
   AddressPurpose,
-  BtcAddressType,
   NetworkId,
   WalletAccount,
 } from "./types";
 import { activeLocalKey } from "./local-account-keys";
-import { detectBtcNetwork, reEncodeTaprootAddress } from "../utils/addressNetwork";
+import { addressTypeOf, detectBtcNetwork, reEncodeTaprootAddress } from "../utils/addressNetwork";
+
+export { addressTypeOf };
 
 export interface ResolvedAddresses {
   /** Taproot address carrying the Arch identity; Arch actions sign with it. */
@@ -24,15 +25,6 @@ export interface ResolvedAddresses {
    * - `payment-not-linked`: linked before payment addresses were stored; reconnect to add it.
    */
   gap?: "network-not-linked" | "payment-not-linked";
-}
-
-export function addressTypeOf(address: string): BtcAddressType {
-  const lower = address.toLowerCase();
-  if (/^(bc|tb|bcrt)1p/.test(lower)) return "p2tr";
-  if (/^(bc|tb|bcrt)1q/.test(lower)) return lower.length <= 44 ? "p2wpkh" : "unknown";
-  if (/^[23]/.test(address)) return "p2sh";
-  if (/^[1mn]/.test(address)) return "p2pkh";
-  return "unknown";
 }
 
 /**
