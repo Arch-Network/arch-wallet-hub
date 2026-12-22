@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PENDING_REQUEST_KEY_PREFIX, pendingRequestsStore } from "../pending-requests";
+import { PENDING_REQUEST_TTL_MS } from "../request-timing";
 import type { PendingRequest } from "../types";
 
 /**
@@ -127,5 +128,60 @@ describe("pendingRequestsStore", () => {
     expect(await pendingRequestsStore.set(req("a"))).toBe(false);
     expect(await pendingRequestsStore.get("a")).toBeNull();
     expect(await pendingRequestsStore.list()).toEqual([]);
+  });
+
+  describe("claim", () => {
+    const claim = (claimId: string, submitting = false, now?: number) =>
+      pendingRequestsStore.claim("a", claimId, submitting, now);
+
+    it("goes to only one of several concurrent claims", async () => {
+      await pendingRequestsStore.set(req("a"));
+      const results = await Promise.all(["one", "two", "three", "four"].map((id) => claim(id)));
+      expect(results.filter((r) => r.ok)).toHaveLength(1);
+      expect(results.filter((r) => !r.ok)).toEqual(Array(3).fill({ ok: false, reason: "in-flight" }));
+    });
+
+    it("lets its holder, and nobody else, go on to submit", async () => {
+      await pendingRequestsStore.set(req("a"));
+      await claim("one");
+      expect(await claim("two", true)).toEqual({ ok: false, reason: "in-flight" });
+      expect(await claim("one", true)).toEqual({ ok: true });
+      expect((await pendingRequestsStore.get("a"))?.inFlight).toEqual({ claimId: "one", submitting: true });
+      expect(await claim("two")).toEqual({ ok: false, reason: "in-flight" });
+    });
+
+    it("refuses an expired request, even to the holder about to submit", async () => {
+      const createdAt = Date.now();
+      await pendingRequestsStore.set(req("a", { createdAt }));
+      expect(await claim("one", false, createdAt + PENDING_REQUEST_TTL_MS)).toEqual({ ok: true });
+      expect(await claim("one", true, createdAt + PENDING_REQUEST_TTL_MS + 1)).toEqual({ ok: false, reason: "expired" });
+      expect((await pendingRequestsStore.get("a"))?.inFlight?.submitting).toBe(false);
+    });
+
+    it("loses to an answer given first", async () => {
+      await pendingRequestsStore.set(req("a"));
+      await claim("one");
+      const [taken, submit] = await Promise.all([pendingRequestsStore.take("a"), claim("one", true)]);
+      expect(taken?.id).toBe("a");
+      expect(submit).toEqual({ ok: false, reason: "unavailable" });
+      expect(storage.data).toEqual({});
+    });
+
+    it("can be taken again once its holder releases it", async () => {
+      await pendingRequestsStore.set(req("a"));
+      await claim("one");
+      await pendingRequestsStore.release("a", "two");
+      expect(await claim("two")).toEqual({ ok: false, reason: "in-flight" });
+      await pendingRequestsStore.release("a", "one");
+      expect(await pendingRequestsStore.get("a")).not.toHaveProperty("inFlight");
+      expect(await claim("two")).toEqual({ ok: true });
+    });
+
+    it("isn't granted when it can't be stored", async () => {
+      await pendingRequestsStore.set(req("a"));
+      storage.session.set.mockRejectedValueOnce(new Error("quota exceeded"));
+      expect(await claim("one")).toEqual({ ok: false, reason: "unavailable" });
+      expect(await claim("two")).toEqual({ ok: true });
+    });
   });
 });

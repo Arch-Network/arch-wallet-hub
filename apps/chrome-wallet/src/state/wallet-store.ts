@@ -24,6 +24,7 @@ import { deriveArchAccountAddress } from "../utils/sdk";
 import { INDEXER_BASE_URL, DEFAULT_INDEXER_API_KEY } from "../utils/explorer-config";
 import { applyDiagnosticsRuntime } from "../utils/log";
 import { keystore, KeystoreLockedError } from "../crypto/keystore";
+import { withKeystoreLock } from "../crypto/keystore-lock";
 import { clearConnectedOriginsIndex, syncConnectedOriginsIndex } from "./connected-origins-index";
 import { sessionManager } from "../session/SessionManager";
 import { passkeyBootstrap } from "../session/bootstrap-passkey";
@@ -240,6 +241,37 @@ async function loadPlaintextState(): Promise<AppState | null> {
   return { ...DEFAULT_STATE, ...raw };
 }
 
+async function readUnlockedState(): Promise<{ state: AppState; migrated: boolean }> {
+  const raw = (await keystore.read()) as any;
+  if (!raw) throw new KeystoreLockedError();
+  const { state, migrated } = migrateState(raw);
+  state.locked = false;
+  return { state, migrated };
+}
+
+/**
+ * Apply `mutate` to the stored state and save the result, with no other
+ * context (popup, side panel, approve window, service worker) writing in
+ * between. Every change to the encrypted state goes through here: a state
+ * read earlier must not be written back, it may be out of date by then.
+ *
+ * `mutate` runs under the keystore lock, so it is synchronous. It returns
+ * false when it changed nothing and there is nothing to save.
+ */
+async function updateState(mutate: (state: AppState) => false | void): Promise<AppState> {
+  return withKeystoreLock(async () => {
+    const { state } = await readUnlockedState();
+    if (mutate(state) !== false) await savePlaintextState(state);
+    return state;
+  });
+}
+
+/** Save what `migrateState` changes, starting from the state stored now. */
+function persistMigration(): Promise<AppState> {
+  return updateState(() => {});
+}
+
+/** Call inside `withKeystoreLock`; see `updateState`. */
 async function savePlaintextState(state: AppState): Promise<void> {
   await keystore.write(state);
   // Keep the public recoverable-account hint in sync with every
@@ -534,8 +566,10 @@ export const walletStore = {
     // Never persist the locked shell's default over the user's choice.
     if (openAs === undefined) await writeOpenAsPreference(state.openAs);
     else state.openAs = openAs;
-    if (migrated) await savePlaintextState(state);
-    return state;
+    if (!migrated) return state;
+    return updateState((fresh) => {
+      fresh.openAs = state.openAs;
+    });
   },
 
   /** Read the install id used as the external user id at the Hub. */
@@ -588,9 +622,11 @@ export const walletStore = {
         ? { localSeeds: { [account.id]: opts.localMnemonic } }
         : {}),
     };
-    await keystore.seal(password, initial);
-    void writeAccountHints(initial);
-    await clearConnectedOriginsIndex();
+    await withKeystoreLock(async () => {
+      await keystore.seal(password, initial);
+      void writeAccountHints(initial);
+      await clearConnectedOriginsIndex();
+    });
     return initial;
   },
 
@@ -602,9 +638,11 @@ export const walletStore = {
   async sealLegacyState(password: string, legacyState: unknown): Promise<AppState> {
     const { state } = migrateState(legacyState);
     state.locked = false;
-    await keystore.seal(password, state);
-    void writeAccountHints(state);
-    await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
+    await withKeystoreLock(async () => {
+      await keystore.seal(password, state);
+      void writeAccountHints(state);
+      await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
+    });
     return state;
   },
 
@@ -622,15 +660,15 @@ export const walletStore = {
     // Adding a wallet that's already here (same id, or the same Turnkey
     // wallet) replaces that row instead of pushing a duplicate; with a
     // duplicate, forgetting one copy removed both.
-    const state = await this.requireUnlockedState();
-    upsertAccountInState(state, account);
-    if (opts?.localMnemonic) {
-      state.localSeeds = {
-        ...(state.localSeeds ?? {}),
-        [account.id]: opts.localMnemonic,
-      };
-    }
-    await savePlaintextState(state);
+    await updateState((state) => {
+      upsertAccountInState(state, account);
+      if (opts?.localMnemonic) {
+        state.localSeeds = {
+          ...(state.localSeeds ?? {}),
+          [account.id]: opts.localMnemonic,
+        };
+      }
+    });
   },
 
   /**
@@ -652,10 +690,11 @@ export const walletStore = {
    * with no keystore to keep.
    */
   async recoverAccount(account: WalletAccount): Promise<AppState> {
-    const state = await this.requireUnlockedState();
-    const previousActive = state.activeAccountId;
-    upsertAccountInState(state, account, { keepExistingLabel: true });
-    await savePlaintextState(state);
+    let previousActive: string | null = null;
+    const state = await updateState((state) => {
+      previousActive = state.activeAccountId;
+      upsertAccountInState(state, account, { keepExistingLabel: true });
+    });
     if (previousActive !== state.activeAccountId) {
       // Same rule as setActiveAccount: never stamp for the wrong wallet.
       await sessionManager.close().catch(() => {});
@@ -664,15 +703,17 @@ export const walletStore = {
   },
 
   async setActiveAccount(accountId: string): Promise<void> {
-    const state = await this.requireUnlockedState();
-    if (state.activeAccountId !== accountId) {
+    if ((await this.requireUnlockedState()).activeAccountId !== accountId) {
       // Switching accounts means the next sign needs a session bound
       // to the new sub-org. Drop the current one eagerly so we
       // never accidentally stamp on behalf of the wrong wallet.
       await sessionManager.close();
     }
-    state.activeAccountId = accountId;
-    await savePlaintextState(state);
+    await updateState((state) => {
+      // Another window may have removed this account since the click.
+      if (!state.accounts.some((a) => a.id === accountId)) return false;
+      state.activeAccountId = accountId;
+    });
   },
 
   /**
@@ -701,17 +742,21 @@ export const walletStore = {
    *     of a now-removed account.
    */
   async forgetAccount(accountId: string): Promise<void> {
-    const state = await this.requireUnlockedState();
-    const before = state.accounts.length;
-    state.accounts = state.accounts.filter((a) => a.id !== accountId);
-    if (state.accounts.length === before) return; // no-op
-    if (state.activeAccountId === accountId) {
-      state.activeAccountId = state.accounts[0]?.id ?? null;
-    }
-    if (state.localSeeds && accountId in state.localSeeds) {
-      delete state.localSeeds[accountId];
-    }
-    if (state.accounts.length === 0) {
+    const outcome = await withKeystoreLock(async () => {
+      const { state } = await readUnlockedState();
+      const before = state.accounts.length;
+      state.accounts = state.accounts.filter((a) => a.id !== accountId);
+      if (state.accounts.length === before) return "unchanged";
+      if (state.activeAccountId === accountId) {
+        state.activeAccountId = state.accounts[0]?.id ?? null;
+      }
+      if (state.localSeeds && accountId in state.localSeeds) {
+        delete state.localSeeds[accountId];
+      }
+      if (state.accounts.length > 0) {
+        await savePlaintextState(state);
+        return "removed";
+      }
       // Last-wallet removal is an emergency escape hatch. Do not
       // re-encrypt/write an empty keystore here: if the crypto write
       // path or session key is wedged, the user would stay trapped on
@@ -721,14 +766,16 @@ export const walletStore = {
       await keystore.wipe();
       void writeAccountHints(null);
       await clearConnectedOriginsIndex();
+      return "wiped";
+    });
+    if (outcome === "unchanged") return;
+    if (outcome === "wiped") {
       // The old install id still names a Hub user with credentials;
       // keeping it would make the next onboarding fail with a 401.
       await rotateInstallId();
       void sessionManager.close().catch(() => {});
       return;
     }
-
-    await savePlaintextState(state);
 
     // Any in-flight session is now stale. Start cleanup after the
     // account removal is already durable so IndexedDB cleanup can
@@ -740,14 +787,14 @@ export const walletStore = {
   },
 
   async updateAccount(accountId: string, patch: Partial<WalletAccount>): Promise<void> {
-    const state = await this.requireUnlockedState();
-    const account = state.accounts.find((a) => a.id === accountId);
-    if (!account) return;
-    Object.assign(account, patch);
-    if (patch.id && state.activeAccountId === accountId) {
-      state.activeAccountId = patch.id;
-    }
-    await savePlaintextState(state);
+    await updateState((state) => {
+      const account = state.accounts.find((a) => a.id === accountId);
+      if (!account) return false;
+      Object.assign(account, patch);
+      if (patch.id && state.activeAccountId === accountId) {
+        state.activeAccountId = patch.id;
+      }
+    });
   },
 
   async getActiveAccount(): Promise<WalletAccount | null> {
@@ -781,8 +828,11 @@ export const walletStore = {
       if (byId) return byId;
       const byBtc = state.accounts.find((a) => a.btcAddress === id);
       if (byBtc && site && site.accountId !== byBtc.id) {
-        site.accountId = byBtc.id;
-        savePlaintextState(state).catch(() => {
+        updateState((fresh) => {
+          const stored = fresh.connectedSites[origin];
+          if (stored?.accountId !== id) return false;
+          stored.accountId = byBtc.id;
+        }).catch(() => {
           /* migration is best-effort; the in-memory match still works */
         });
       }
@@ -793,10 +843,10 @@ export const walletStore = {
   },
 
   async setNetwork(network: NetworkId): Promise<void> {
-    const state = await this.requireUnlockedState();
-    state.network = network;
-    for (const account of state.accounts) applyLocalKey(account, network);
-    await savePlaintextState(state);
+    await updateState((state) => {
+      state.network = network;
+      for (const account of state.accounts) applyLocalKey(account, network);
+    });
   },
 
   /**
@@ -805,24 +855,24 @@ export const walletStore = {
    * received there can be sent out.
    */
   async setViewLegacyLocalKey(accountId: string, view: boolean): Promise<void> {
-    const state = await this.requireUnlockedState();
-    const account = state.accounts.find((a) => a.id === accountId);
-    if (!account?.legacyLocalKey) return;
-    account.viewLegacyLocalKey = view;
-    applyLocalKey(account, state.network);
-    await savePlaintextState(state);
+    await updateState((state) => {
+      const account = state.accounts.find((a) => a.id === accountId);
+      if (!account?.legacyLocalKey) return false;
+      account.viewLegacyLocalKey = view;
+      applyLocalKey(account, state.network);
+    });
   },
 
   async setAutoLockMinutes(minutes: number): Promise<void> {
-    const state = await this.requireUnlockedState();
-    state.autoLockMinutes = Math.max(1, Math.round(minutes));
-    await savePlaintextState(state);
+    await updateState((state) => {
+      state.autoLockMinutes = Math.max(1, Math.round(minutes));
+    });
   },
 
   async setSentryOptIn(enabled: boolean): Promise<void> {
-    const state = await this.requireUnlockedState();
-    state.sentryOptIn = enabled;
-    await savePlaintextState(state);
+    const state = await updateState((state) => {
+      state.sentryOptIn = enabled;
+    });
     // Take effect immediately in this realm. Other realms (popup vs.
     // background SW) pick this up via their own storage-onChanged
     // listener calling applyDiagnosticsRuntime with the fresh state.
@@ -833,9 +883,9 @@ export const walletStore = {
   },
 
   async setDebugMode(enabled: boolean): Promise<void> {
-    const state = await this.requireUnlockedState();
-    state.debugMode = enabled;
-    await savePlaintextState(state);
+    const state = await updateState((state) => {
+      state.debugMode = enabled;
+    });
     applyDiagnosticsRuntime({
       debugMode: enabled,
       sentryOptIn: !!state.sentryOptIn,
@@ -843,30 +893,26 @@ export const walletStore = {
   },
 
   async lock(): Promise<void> {
-    // Tear the session down first so the IndexedDB key is gone the
-    // moment the user (or the auto-lock alarm) locks the wallet.
-    // keystore.lock() drops the in-memory plaintext but not the
-    // session credential; without this step a stolen device with
-    // an extracted IndexedDB blob could still stamp activities for
-    // the remaining server-side expiration window.
-    await sessionManager.close();
-    // Drop any cached Hub session tokens so a re-unlock re-mints rather
-    // than reusing a bearer minted for a now-locked wallet.
-    await clearAllHubTokens();
-    await keystore.lock();
+    // The keystore key goes first, and nothing waits for anything else:
+    // session cleanup that is slow, hangs or fails must not leave the
+    // wallet unlocked. `keystore.lock()` and `sessionManager.close()`
+    // drop their in-memory copies before their first await.
+    //
+    // The session goes too, since it isn't covered by the keystore key:
+    // with its IndexedDB blob a stolen device could still stamp
+    // activities for the remaining server-side expiration window. So do
+    // cached Hub session tokens, so a re-unlock mints new ones.
+    await Promise.allSettled([keystore.lock(), sessionManager.close(), clearAllHubTokens()]);
   },
 
   async unlock(password: string): Promise<AppState> {
     const raw = await keystore.unlock(password);
     const { state, migrated } = migrateState(raw);
     state.locked = false;
-    if (migrated) {
-      await savePlaintextState(state);
-    } else {
-      // Builds the index and the hints for installs that predate them.
-      void writeAccountHints(state);
-      await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
-    }
+    if (migrated) return persistMigration();
+    // Builds the index and the hints for installs that predate them.
+    void writeAccountHints(state);
+    await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
     return state;
   },
 
@@ -1017,23 +1063,23 @@ export const walletStore = {
    * disconnected itself) so re-connecting can't reset a spending cap.
    */
   async connectSite(origin: string, site: ConnectedSite): Promise<void> {
-    const state = await this.requireUnlockedState();
-    const permissions = permissionsForConnect({
-      supplied: site.permissions,
-      existing: state.connectedSites[origin],
-      retainedCaps: state.disconnectedSiteCaps?.[origin],
+    await updateState((state) => {
+      const permissions = permissionsForConnect({
+        supplied: site.permissions,
+        existing: state.connectedSites[origin],
+        retainedCaps: state.disconnectedSiteCaps?.[origin],
+      });
+      state.connectedSites[origin] = { ...site, permissions };
+      if (state.disconnectedSiteCaps) delete state.disconnectedSiteCaps[origin];
     });
-    state.connectedSites[origin] = { ...site, permissions };
-    if (state.disconnectedSiteCaps) delete state.disconnectedSiteCaps[origin];
-    await savePlaintextState(state);
   },
 
   async setSitePermissions(origin: string, permissions: Partial<SitePermissions>): Promise<void> {
-    const state = await this.requireUnlockedState();
-    const site = state.connectedSites[origin];
-    if (!site) return;
-    site.permissions = { ...DEFAULT_SITE_PERMISSIONS, ...site.permissions, ...permissions };
-    await savePlaintextState(state);
+    await updateState((state) => {
+      const site = state.connectedSites[origin];
+      if (!site) return false;
+      site.permissions = { ...DEFAULT_SITE_PERMISSIONS, ...site.permissions, ...permissions };
+    });
   },
 
   /**
@@ -1045,17 +1091,17 @@ export const walletStore = {
     origin: string,
     opts: { retainSpendingCaps?: boolean } = {},
   ): Promise<void> {
-    const state = await this.requireUnlockedState();
-    const caps = opts.retainSpendingCaps
-      ? spendingCapsOf(state.connectedSites[origin])
-      : undefined;
-    delete state.connectedSites[origin];
-    if (caps) {
-      state.disconnectedSiteCaps = { ...state.disconnectedSiteCaps, [origin]: caps };
-    } else if (!opts.retainSpendingCaps && state.disconnectedSiteCaps) {
-      delete state.disconnectedSiteCaps[origin];
-    }
-    await savePlaintextState(state);
+    await updateState((state) => {
+      const caps = opts.retainSpendingCaps
+        ? spendingCapsOf(state.connectedSites[origin])
+        : undefined;
+      delete state.connectedSites[origin];
+      if (caps) {
+        state.disconnectedSiteCaps = { ...state.disconnectedSiteCaps, [origin]: caps };
+      } else if (!opts.retainSpendingCaps && state.disconnectedSiteCaps) {
+        delete state.disconnectedSiteCaps[origin];
+      }
+    });
   },
 
   async isSiteConnected(origin: string): Promise<boolean> {
@@ -1087,10 +1133,10 @@ export const walletStore = {
         "Refusing to save Hub URL: host not in allowlist. Use the default hub.arch.network or a vetted *.arch.network host.",
       );
     }
-    const state = await this.requireUnlockedState();
-    state.hubBaseUrl = hubBaseUrl;
-    state.hubApiKey = hubApiKey;
-    await savePlaintextState(state);
+    await updateState((state) => {
+      state.hubBaseUrl = hubBaseUrl;
+      state.hubApiKey = hubApiKey;
+    });
   },
 
   async setIndexerConfig(indexerBaseUrl: string, indexerApiKey: string): Promise<void> {
@@ -1101,10 +1147,10 @@ export const walletStore = {
         "Refusing to save Indexer URL: host not in allowlist. Use the default explorer.arch.network or a vetted *.arch.network host.",
       );
     }
-    const state = await this.requireUnlockedState();
-    state.indexerBaseUrl = indexerBaseUrl;
-    state.indexerApiKey = indexerApiKey;
-    await savePlaintextState(state);
+    await updateState((state) => {
+      state.indexerBaseUrl = indexerBaseUrl;
+      state.indexerApiKey = indexerApiKey;
+    });
   },
 
   async setOpenAs(mode: "popup" | "sidepanel"): Promise<void> {
@@ -1123,40 +1169,40 @@ export const walletStore = {
     mint?: string;
     label?: string;
   }): Promise<void> {
-    const state = await this.requireUnlockedState();
-    if (!Array.isArray(state.recentRecipients)) state.recentRecipients = [];
+    await updateState((state) => {
+      if (!Array.isArray(state.recentRecipients)) state.recentRecipients = [];
 
-    const now = Date.now();
-    const trimmedAddress = entry.address?.trim();
-    if (!trimmedAddress) return;
+      const now = Date.now();
+      const trimmedAddress = entry.address?.trim();
+      if (!trimmedAddress) return false;
 
-    const isSameEntry = (r: RecentRecipient): boolean =>
-      r.address === trimmedAddress
-      && r.asset === entry.asset
-      && r.network === entry.network
-      && (r.mint || "") === (entry.mint || "");
+      const isSameEntry = (r: RecentRecipient): boolean =>
+        r.address === trimmedAddress
+        && r.asset === entry.asset
+        && r.network === entry.network
+        && (r.mint || "") === (entry.mint || "");
 
-    const existing = state.recentRecipients.find(isSameEntry);
-    const next: RecentRecipient = existing
-      ? {
-          ...existing,
-          lastUsedAt: now,
-          useCount: existing.useCount + 1,
-          label: entry.label ?? existing.label,
-        }
-      : {
-          address: trimmedAddress,
-          asset: entry.asset,
-          network: entry.network,
-          mint: entry.mint,
-          label: entry.label,
-          lastUsedAt: now,
-          useCount: 1,
-        };
+      const existing = state.recentRecipients.find(isSameEntry);
+      const next: RecentRecipient = existing
+        ? {
+            ...existing,
+            lastUsedAt: now,
+            useCount: existing.useCount + 1,
+            label: entry.label ?? existing.label,
+          }
+        : {
+            address: trimmedAddress,
+            asset: entry.asset,
+            network: entry.network,
+            mint: entry.mint,
+            label: entry.label,
+            lastUsedAt: now,
+            useCount: 1,
+          };
 
-    const others = state.recentRecipients.filter((r) => !isSameEntry(r));
-    state.recentRecipients = [next, ...others].slice(0, MAX_RECENT_RECIPIENTS);
-    await savePlaintextState(state);
+      const others = state.recentRecipients.filter((r) => !isSameEntry(r));
+      state.recentRecipients = [next, ...others].slice(0, MAX_RECENT_RECIPIENTS);
+    });
   },
 
   async removeRecentRecipient(entry: {
@@ -1165,63 +1211,65 @@ export const walletStore = {
     network: NetworkId;
     mint?: string;
   }): Promise<void> {
-    const state = await this.requireUnlockedState();
-    if (!Array.isArray(state.recentRecipients)) return;
-    state.recentRecipients = state.recentRecipients.filter(
-      (r) => !(
-        r.address === entry.address
-        && r.asset === entry.asset
-        && r.network === entry.network
-        && (r.mint || "") === (entry.mint || "")
-      ),
-    );
-    await savePlaintextState(state);
+    await updateState((state) => {
+      if (!Array.isArray(state.recentRecipients)) return false;
+      state.recentRecipients = state.recentRecipients.filter(
+        (r) => !(
+          r.address === entry.address
+          && r.asset === entry.asset
+          && r.network === entry.network
+          && (r.mint || "") === (entry.mint || "")
+        ),
+      );
+    });
   },
 
   async clearRecentRecipients(): Promise<void> {
-    const state = await this.requireUnlockedState();
-    state.recentRecipients = [];
-    await savePlaintextState(state);
+    await updateState((state) => {
+      state.recentRecipients = [];
+    });
   },
 
   // Persistent contacts (Phase 2.6)
   async upsertContact(entry: Omit<Contact, "createdAt" | "updatedAt"> & { createdAt?: number }): Promise<void> {
-    const state = await this.requireUnlockedState();
-    if (!Array.isArray(state.contacts)) state.contacts = [];
-    const now = Date.now();
-    const idx = state.contacts.findIndex(
-      (c) => c.address === entry.address && c.network === entry.network && (c.mint || "") === (entry.mint || ""),
-    );
-    if (idx >= 0) {
-      state.contacts[idx] = {
-        ...state.contacts[idx],
-        ...entry,
-        updatedAt: now,
-      };
-    } else {
-      state.contacts.unshift({
-        ...entry,
-        createdAt: entry.createdAt ?? now,
-        updatedAt: now,
-      });
-      state.contacts = state.contacts.slice(0, MAX_CONTACTS);
-    }
-    await savePlaintextState(state);
+    await updateState((state) => {
+      if (!Array.isArray(state.contacts)) state.contacts = [];
+      const now = Date.now();
+      const idx = state.contacts.findIndex(
+        (c) => c.address === entry.address && c.network === entry.network && (c.mint || "") === (entry.mint || ""),
+      );
+      if (idx >= 0) {
+        state.contacts[idx] = {
+          ...state.contacts[idx],
+          ...entry,
+          updatedAt: now,
+        };
+      } else {
+        state.contacts.unshift({
+          ...entry,
+          createdAt: entry.createdAt ?? now,
+          updatedAt: now,
+        });
+        state.contacts = state.contacts.slice(0, MAX_CONTACTS);
+      }
+    });
   },
 
   async removeContact(entry: { address: string; network: NetworkId; mint?: string }): Promise<void> {
-    const state = await this.requireUnlockedState();
-    if (!Array.isArray(state.contacts)) return;
-    state.contacts = state.contacts.filter(
-      (c) => !(c.address === entry.address && c.network === entry.network && (c.mint || "") === (entry.mint || "")),
-    );
-    await savePlaintextState(state);
+    await updateState((state) => {
+      if (!Array.isArray(state.contacts)) return false;
+      state.contacts = state.contacts.filter(
+        (c) => !(c.address === entry.address && c.network === entry.network && (c.mint || "") === (entry.mint || "")),
+      );
+    });
   },
 
   async reset(): Promise<void> {
-    await keystore.wipe();
-    void writeAccountHints(null);
-    await clearConnectedOriginsIndex();
+    await withKeystoreLock(async () => {
+      await keystore.wipe();
+      void writeAccountHints(null);
+      await clearConnectedOriginsIndex();
+    });
     // Start the next onboarding as a new Hub user. See rotateInstallId.
     await rotateInstallId();
   },
@@ -1232,11 +1280,7 @@ export const walletStore = {
    * don't need to special-case the locked state.
    */
   async requireUnlockedState(): Promise<AppState> {
-    const raw = (await keystore.read()) as any;
-    if (!raw) throw new KeystoreLockedError();
-    const { state, migrated } = migrateState(raw);
-    state.locked = false;
-    if (migrated) await keystore.write(state);
-    return state;
+    const { state, migrated } = await readUnlockedState();
+    return migrated ? persistMigration() : state;
   },
 };

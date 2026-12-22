@@ -1,4 +1,4 @@
-import { PENDING_REQUEST_TTL_MS } from "./pending-requests";
+import { PENDING_REQUEST_TTL_MS, isPendingRequestExpired } from "./request-timing";
 import type { PendingRequest } from "./types";
 
 export type PendingRequestLookup =
@@ -15,9 +15,7 @@ export interface LookupOptions {
   retryDelayMs?: number;
 }
 
-export function isPendingRequestExpired(req: Pick<PendingRequest, "createdAt">, now: number): boolean {
-  return now - req.createdAt > PENDING_REQUEST_TTL_MS;
-}
+export { isPendingRequestExpired };
 
 /** Milliseconds until `req` expires (0 when it already has). */
 export function msUntilPendingRequestExpires(req: Pick<PendingRequest, "createdAt">, now: number): number {

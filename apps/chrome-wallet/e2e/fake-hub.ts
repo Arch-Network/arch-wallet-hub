@@ -40,6 +40,10 @@ export class FakeHub {
   readonly refused: string[] = [];
   readonly transfers: Array<{ externalUserId: string; from: string; to: string; lamports: string }> = [];
   readonly broadcasts: string[] = [];
+  /** Signing requests created; each is one approval that got as far as signing. */
+  readonly created: string[] = [];
+  /** Delays the reply to a submit that already went through. */
+  submitReply: Promise<void> = Promise.resolve();
   private readonly challenges = new Map<string, { externalUserId: string; address: string; message: string }>();
   private readonly tokens = new Map<string, string>();
   private readonly requests = new Map<string, { externalUserId: string; address: string; payloadHex: string; action: any }>();
@@ -150,6 +154,7 @@ export class FakeHub {
       computeBip322ToSignTaprootSighash({ signerAddress: address, message: SanitizedMessageUtil.hash(message) }),
     );
     const signingRequestId = `request-${++this.nextId}`;
+    this.created.push(signingRequestId);
     this.requests.set(signingRequestId, { externalUserId, address, payloadHex, action: { ...action, from } });
     const display = {
       kind: action.type,
@@ -168,7 +173,7 @@ export class FakeHub {
     });
   }
 
-  private submit(route: Route, path: string, body: any): Promise<void> {
+  private async submit(route: Route, path: string, body: any): Promise<void> {
     const signingRequestId = path.split("/")[2];
     const pending = this.requests.get(signingRequestId);
     if (!pending) throw new Error("Unknown signing request");
@@ -177,6 +182,7 @@ export class FakeHub {
       throw new Error("Invalid signature");
     }
     this.transfers.push({ externalUserId, from: action.from, to: action.toAddress, lamports: action.lamports });
+    await this.submitReply;
     return reply(route, { signingRequestId, status: "succeeded", result: { txid: "cd".repeat(32) } });
   }
 }

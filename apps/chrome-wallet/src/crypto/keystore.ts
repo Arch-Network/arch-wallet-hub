@@ -18,7 +18,15 @@
  *     keystore exists, `getMigrationStatus()` reports `needs_password`
  *     and onboarding prompts the user to set a password to seal the
  *     existing state. The legacy key is deleted after a successful seal.
+ *
+ * Concurrency:
+ *   - `write`, `seal` and `wipe` are single steps of a larger update and
+ *     don't lock: call them inside `withKeystoreLock`, together with the
+ *     `read` the new state is based on. `unlock` and `changePassword`
+ *     are complete operations and take the lock themselves.
  */
+
+import { withKeystoreLock } from "./keystore-lock";
 
 const KEYSTORE_KEY = "arch_wallet_keystore";
 const LEGACY_STATE_KEY = "arch_wallet_state";
@@ -125,12 +133,19 @@ async function importKeyBase64(b64: string): Promise<CryptoKey> {
 }
 
 let sessionKey: CryptoKey | null = null;
+/** Bumped on every change to the key, so a load in progress can't cache one that was since locked or replaced. */
+let sessionKeyVersion = 0;
+
+function setCachedSessionKey(key: CryptoKey | null): void {
+  sessionKey = key;
+  sessionKeyVersion += 1;
+}
 
 // Each realm (service worker, popup, side panel, approve window) caches its
 // own copy; a lock or re-seal in any one of them must invalidate the rest.
 if (typeof chrome !== "undefined" && chrome.storage?.onChanged) {
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === "session" && SESSION_KEY_KEY in changes) sessionKey = null;
+    if (areaName === "session" && SESSION_KEY_KEY in changes) setCachedSessionKey(null);
   });
 }
 
@@ -138,18 +153,24 @@ async function loadSessionKeyFromStorage(): Promise<CryptoKey | null> {
   if (sessionKey) return sessionKey;
   try {
     if (!chrome?.storage?.session) return null;
-    const result = await chrome.storage.session.get(SESSION_KEY_KEY);
-    const b64 = result?.[SESSION_KEY_KEY];
-    if (typeof b64 !== "string") return null;
-    sessionKey = await importKeyBase64(b64);
-    return sessionKey;
+    for (;;) {
+      const version = sessionKeyVersion;
+      const result = await chrome.storage.session.get(SESSION_KEY_KEY);
+      const b64 = result?.[SESSION_KEY_KEY];
+      if (typeof b64 !== "string") return null;
+      const key = await importKeyBase64(b64);
+      if (version === sessionKeyVersion) {
+        sessionKey = key;
+        return key;
+      }
+    }
   } catch {
     return null;
   }
 }
 
 async function saveSessionKey(key: CryptoKey): Promise<void> {
-  sessionKey = key;
+  setCachedSessionKey(key);
   try {
     if (!chrome?.storage?.session) return;
     const b64 = await exportKeyBase64(key);
@@ -160,7 +181,7 @@ async function saveSessionKey(key: CryptoKey): Promise<void> {
 }
 
 async function clearSessionKey(): Promise<void> {
-  sessionKey = null;
+  setCachedSessionKey(null);
   try {
     if (!chrome?.storage?.session) return;
     await chrome.storage.session.remove(SESSION_KEY_KEY);
@@ -187,24 +208,69 @@ async function removeLegacyState(): Promise<void> {
   await chrome.storage.local.remove(LEGACY_STATE_KEY);
 }
 
+async function decryptBlob(blob: KeystoreBlob, key: CryptoKey): Promise<unknown> {
+  const plaintextBytes = new Uint8Array(
+    await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: asBuffer(base64ToBytes(blob.iv)) },
+      key,
+      asBuffer(base64ToBytes(blob.ciphertext)),
+    ),
+  );
+  return JSON.parse(new TextDecoder().decode(plaintextBytes));
+}
+
+/**
+ * Forget the session key if it still doesn't open the keystore once any
+ * password change in progress has finished.
+ */
+async function dropStaleSessionKey(): Promise<void> {
+  await withKeystoreLock(async () => {
+    const blob = await readKeystoreBlob();
+    const key = await loadSessionKeyFromStorage();
+    if (!blob || !key) return;
+    try {
+      await decryptBlob(blob, key);
+    } catch {
+      await clearSessionKey();
+    }
+  });
+}
+
+/** Encrypt `plaintextState` under a key derived from `password`, store it, and return the key. */
+async function sealBlob(password: string, plaintextState: unknown): Promise<CryptoKey> {
+  const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
+  const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
+  const key = await deriveKey(password, salt, PBKDF2_ITERATIONS);
+  const json = JSON.stringify(plaintextState);
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: asBuffer(iv) },
+      key,
+      asBuffer(new TextEncoder().encode(json)),
+    ),
+  );
+  const now = Date.now();
+  await writeKeystoreBlob({
+    schema: KEYSTORE_SCHEMA,
+    salt: bytesToBase64(salt),
+    iv: bytesToBase64(iv),
+    ciphertext: bytesToBase64(ciphertext),
+    iterations: PBKDF2_ITERATIONS,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return key;
+}
+
 async function decryptWithPassword(password: string): Promise<{ key: CryptoKey; state: unknown }> {
   const blob = await readKeystoreBlob();
   if (!blob) throw new Error("No keystore initialized");
   const key = await deriveKey(password, base64ToBytes(blob.salt), blob.iterations);
-  let plaintextJson: string;
   try {
-    const plaintextBytes = new Uint8Array(
-      await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: asBuffer(base64ToBytes(blob.iv)) },
-        key,
-        asBuffer(base64ToBytes(blob.ciphertext)),
-      ),
-    );
-    plaintextJson = new TextDecoder().decode(plaintextBytes);
+    return { key, state: await decryptBlob(blob, key) };
   } catch {
     throw new WrongPasswordError();
   }
-  return { key, state: JSON.parse(plaintextJson) };
 }
 
 export const keystore = {
@@ -234,33 +300,13 @@ export const keystore = {
   /**
    * Initialize the keystore with a password and the initial plaintext
    * state. Used during onboarding and during legacy migration.
+   * Call inside `withKeystoreLock`.
    */
   async seal(password: string, plaintextState: unknown): Promise<void> {
     if (!password || password.length < 8) {
       throw new Error("Password must be at least 8 characters");
     }
-    const salt = crypto.getRandomValues(new Uint8Array(SALT_BYTES));
-    const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
-    const key = await deriveKey(password, salt, PBKDF2_ITERATIONS);
-    const json = JSON.stringify(plaintextState);
-    const ciphertext = new Uint8Array(
-      await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv: asBuffer(iv) },
-        key,
-        asBuffer(new TextEncoder().encode(json)),
-      ),
-    );
-    const now = Date.now();
-    const blob: KeystoreBlob = {
-      schema: KEYSTORE_SCHEMA,
-      salt: bytesToBase64(salt),
-      iv: bytesToBase64(iv),
-      ciphertext: bytesToBase64(ciphertext),
-      iterations: PBKDF2_ITERATIONS,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await writeKeystoreBlob(blob);
+    const key = await sealBlob(password, plaintextState);
     await saveSessionKey(key);
     await removeLegacyState();
   },
@@ -270,9 +316,11 @@ export const keystore = {
    * The derived key is cached for subsequent reads.
    */
   async unlock(password: string): Promise<unknown> {
-    const { key, state } = await decryptWithPassword(password);
-    await saveSessionKey(key);
-    return state;
+    return withKeystoreLock(async () => {
+      const { key, state } = await decryptWithPassword(password);
+      await saveSessionKey(key);
+      return state;
+    });
   },
 
   /**
@@ -289,31 +337,28 @@ export const keystore = {
    * if locked.
    */
   async read(): Promise<unknown | null> {
-    const blob = await readKeystoreBlob();
-    if (!blob) return null;
-    const key = await loadSessionKeyFromStorage();
-    if (!key) return null;
-    const iv = base64ToBytes(blob.iv);
-    try {
-      const plaintextBytes = new Uint8Array(
-        await crypto.subtle.decrypt(
-          { name: "AES-GCM", iv: asBuffer(iv) },
-          key,
-          asBuffer(base64ToBytes(blob.ciphertext)),
-        ),
-      );
-      const plaintextJson = new TextDecoder().decode(plaintextBytes);
-      return JSON.parse(plaintextJson);
-    } catch {
-      // Session key was stale (e.g. password was changed in another tab).
-      await clearSessionKey();
-      return null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const blob = await readKeystoreBlob();
+      if (!blob) return null;
+      const key = await loadSessionKeyFromStorage();
+      if (!key) return null;
+      try {
+        return await decryptBlob(blob, key);
+      } catch {
+        // Another context may have changed the password before its new
+        // key reached this one: read both again, the key from storage.
+        setCachedSessionKey(null);
+      }
     }
+    // Not awaited: the caller may be holding the lock this needs.
+    void dropStaleSessionKey().catch(() => undefined);
+    return null;
   },
 
   /**
    * Re-encrypt the existing plaintext with the current key under a fresh
-   * IV. Used on every state write.
+   * IV. Used on every state write. Call inside `withKeystoreLock`, with
+   * a state derived from a `read` made under the same lock.
    */
   async write(plaintextState: unknown): Promise<void> {
     const blob = await readKeystoreBlob();
@@ -347,14 +392,20 @@ export const keystore = {
     if (!newPassword || newPassword.length < 8) {
       throw new Error("New password must be at least 8 characters");
     }
-    const plaintext = await this.unlock(oldPassword);
-    await this.seal(newPassword, plaintext);
+    await withKeystoreLock(async () => {
+      const { state } = await decryptWithPassword(oldPassword);
+      const key = await sealBlob(newPassword, state);
+      // Deriving the keys takes a while; if the wallet was locked
+      // meanwhile it stays locked.
+      if (await this.isUnlocked()) await saveSessionKey(key);
+    });
   },
 
   /**
    * Locks by wiping the in-memory + session-storage copies of the KEK.
    * The encrypted blob remains; user must re-enter the password to
-   * decrypt.
+   * decrypt. Doesn't wait for `withKeystoreLock`: locking takes effect
+   * at once, and an update in progress fails or finishes encrypted.
    */
   async lock(): Promise<void> {
     await clearSessionKey();
@@ -362,13 +413,14 @@ export const keystore = {
 
   /**
    * Wipe everything — keystore blob, session key, and any lingering
-   * legacy state. Used by Settings -> Reset Wallet.
+   * legacy state. Used by Settings -> Reset Wallet. Call inside
+   * `withKeystoreLock`, or an update in progress writes the blob back.
    */
   async wipe(): Promise<void> {
     // Make the durable local wipe the first awaited operation. This
     // function is used by "forget this wallet" as an escape hatch, so
     // it must not be blocked by best-effort session cleanup.
-    sessionKey = null;
+    setCachedSessionKey(null);
     await chrome.storage.local.remove([KEYSTORE_KEY, LEGACY_STATE_KEY]);
     void clearSessionKey();
   },

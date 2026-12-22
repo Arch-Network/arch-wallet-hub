@@ -10,7 +10,7 @@
  *           until icons and copy land).
  */
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams } from "react-router-dom";
 import { computeDisplayHash } from "@arch-network/wallet-hub-sdk";
 import { useWallet } from "../../hooks/useWallet";
@@ -45,6 +45,7 @@ import {
   lookupPendingRequest,
   msUntilPendingRequestExpires,
 } from "../../messaging/pending-request-lookup";
+import { claimRequest, RequestClaimError, type RequestClaim } from "../../messaging/request-claim";
 import {
   parsePsbt,
   psbtEncoding,
@@ -186,6 +187,7 @@ async function signAndSubmitRequest(
   verified: VerifiedHubSigningRequest,
   externalUserId: string,
   network: NetworkId,
+  claim: RequestClaim,
 ): Promise<HubSubmitOutcome> {
   // Reuse the client the caller already prepared with this account's
   // session token. Calling getClient() here again would re-attach the
@@ -203,6 +205,7 @@ async function signAndSubmitRequest(
       network,
     });
     const signature64Hex = extractSchnorrHexFromWalletSignature(signature);
+    await claim.beginSubmit();
     return await submitSigningRequestSafely(client, signingRequestId, {
       externalUserId,
       signature64Hex,
@@ -218,6 +221,7 @@ async function signAndSubmitRequest(
     signingRequestId,
     payloadHex: verified.payloadHex,
   });
+  await claim.beginSubmit();
   return await submitSigningRequestSafely(client, signingRequestId, {
     externalUserId,
     signature64Hex,
@@ -913,6 +917,9 @@ export default function Approve() {
   // approve handler.
   const [otpAccount, setOtpAccount] = useState<WalletAccount | null>(null);
   const [originRefusal, setOriginRefusal] = useState<string | null>(null);
+  // Refs, not state: a second click can land before `loading` renders.
+  const approvingRef = useRef(false);
+  const claimRef = useRef<RequestClaim | null>(null);
 
   const originAccount = useMemo(
     () =>
@@ -1321,8 +1328,11 @@ export default function Approve() {
       const response = lookup.request;
       setRequest(response);
       // The service worker rejects it at expiry; stop offering Approve.
+      // One being submitted runs on, and shows how it ended.
       expiryTimer = setTimeout(
-        () => setRequestUnavailable(true),
+        () => {
+          if (!claimRef.current?.submitting) setRequestUnavailable(true);
+        },
         msUntilPendingRequestExpires(response, Date.now()),
       );
       if (response.origin) {
@@ -1376,15 +1386,16 @@ export default function Approve() {
 
   const sendApproved = useCallback(
     (result: unknown, opts: { keepOpen?: boolean } = {}) => {
+      const claimId = claimRef.current?.claimId;
       if (opts.keepOpen) {
         // The caller renders its own follow-up view in this window.
-        chrome.runtime.sendMessage({ type: "APPROVE_REQUEST", requestId, result, keepOpen: true });
+        chrome.runtime.sendMessage({ type: "APPROVE_REQUEST", requestId, claimId, result, keepOpen: true });
         return;
       }
       setSuccess(true);
       // Wait until the service worker has dropped the pending request,
       // then close. Closing first makes onRemoved treat it as a reject.
-      chrome.runtime.sendMessage({ type: "APPROVE_REQUEST", requestId, result }, () => {
+      chrome.runtime.sendMessage({ type: "APPROVE_REQUEST", requestId, claimId, result }, () => {
         setTimeout(() => void closeThisExtensionWindow(), 1500);
       });
     },
@@ -1459,6 +1470,8 @@ export default function Approve() {
       );
       return;
     }
+    if (approvingRef.current) return;
+    approvingRef.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -1547,6 +1560,9 @@ export default function Approve() {
         return;
       }
 
+      const claim = await claimRequest(requestId, (message) => chrome.runtime.sendMessage(message));
+      claimRef.current = claim;
+
       if (request.type === "SEND_TRANSFER" || request.type === "SEND_TOKEN_TRANSFER") {
         const action =
           request.type === "SEND_TRANSFER"
@@ -1584,7 +1600,7 @@ export default function Approve() {
           if (signedGate.state === "fee-unknown") throw new Error(ARCH_FEE_UNKNOWN_MESSAGE);
         }
         const submitNetwork = state.network;
-        const outcome = await signAndSubmitRequest(client, selectedAccount, sr.signingRequestId, verified, externalUserId, submitNetwork);
+        const outcome = await signAndSubmitRequest(client, selectedAccount, sr.signingRequestId, verified, externalUserId, submitNetwork, claim);
         // Only a definitive failure is an error. Anything that may have
         // gone through must not invite a second approval.
         if (outcome.kind === "failed") throw new Error(outcome.message);
@@ -1603,6 +1619,7 @@ export default function Approve() {
           chrome.runtime.sendMessage({
             type: "REJECT_REQUEST",
             requestId,
+            claimId: claim.claimId,
             keepOpen: true,
             reason:
               "Transfer status unknown: Wallet Hub did not answer, so it may have been sent. Check the wallet before retrying.",
@@ -1664,7 +1681,7 @@ export default function Approve() {
           payloadToSign: sr.payloadToSign,
           display: sr.display,
         });
-        const outcome = await signAndSubmitRequest(client, selectedAccount, sr.signingRequestId, verified, externalUserId, state.network);
+        const outcome = await signAndSubmitRequest(client, selectedAccount, sr.signingRequestId, verified, externalUserId, state.network, claim);
         if (outcome.kind === "failed") throw new Error(outcome.message);
         const submitResult = outcome.result as { signature64Hex?: string; signature?: string } | null;
         const signature = submitResult?.signature64Hex || submitResult?.signature;
@@ -1729,6 +1746,9 @@ export default function Approve() {
 
       throw new Error(`Unsupported request type: ${request.type}`);
     } catch (e: any) {
+      // Only errors with nothing sent land here, so it can be approved again.
+      await claimRef.current?.release();
+      claimRef.current = null;
       if (e instanceof EmailSessionNeededError) {
         // Don't bounce the user out of the approve flow. Mount the
         // OTP gate inline; `onReady` re-runs this handler.
@@ -1740,7 +1760,10 @@ export default function Approve() {
         // SIGN_ARCH_MESSAGE_HASH) hand bytes back to the dapp; the
         // dapp is the one that surfaces the failure, and a wallet
         // notification on top would be confusing duplication.
-        if (request?.type === "SEND_TRANSFER" || request?.type === "SEND_TOKEN_TRANSFER") {
+        if (
+          !(e instanceof RequestClaimError) &&
+          (request?.type === "SEND_TRANSFER" || request?.type === "SEND_TOKEN_TRANSFER")
+        ) {
           void notifyTxFailed({
             title:
               request.type === "SEND_TOKEN_TRANSFER"
@@ -1751,6 +1774,7 @@ export default function Approve() {
         }
       }
     } finally {
+      approvingRef.current = false;
       setLoading(false);
     }
   }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, blindSign, blindSignAck, deterministicPsbtSpend, tokenTransferGate, archTransferGate, archBalance, archFee, effectiveArchSpendCapGate, effectiveBtcSpendCapGate, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state]);
