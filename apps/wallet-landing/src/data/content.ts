@@ -1,5 +1,6 @@
 export interface StoryChapter {
   id: string;
+  numeral: "I" | "II" | "III" | "IV";
   label: string;
   kicker: string;
   headline: string;
@@ -12,6 +13,7 @@ export interface StoryChapter {
 export const STORY_CHAPTERS: readonly StoryChapter[] = [
   {
     id: "dashboard",
+    numeral: "I",
     label: "Dashboard",
     kicker: "Unified Balance",
     headline: "Spot assets and Prime equity in one place.",
@@ -27,6 +29,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
   },
   {
     id: "prime",
+    numeral: "II",
     label: "Prime",
     kicker: "Live Margin",
     headline: "Perps health right in your browser bar.",
@@ -42,6 +45,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
   },
   {
     id: "btc-deposit",
+    numeral: "III",
     label: "BTC Deposit",
     kicker: "Native BTC Bridge",
     headline: "Bridge Bitcoin straight into Prime collateral.",
@@ -57,6 +61,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
   },
   {
     id: "ausd-deposit",
+    numeral: "IV",
     label: "aUSD Deposit",
     kicker: "Stablecoin Funding",
     headline: "Fund aUSD from Ethereum USDC in seconds.",
@@ -73,6 +78,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
 ];
 
 export interface CustodyRow {
+  numeral: string;
   title: string;
   mechanism: string;
   description: string;
@@ -80,18 +86,21 @@ export interface CustodyRow {
 
 export const CUSTODY_ROWS: readonly CustodyRow[] = [
   {
+    numeral: "I",
     title: "Passkey or Email",
     mechanism: "Turnkey non-custodial enclaves",
     description:
       "Sign in with iCloud Keychain, 1Password, a hardware security key, or an email code. Private keys stay isolated in Turnkey and are never exposed to Arch.",
   },
   {
+    numeral: "II",
     title: "12-Word Recovery Phrase",
     mechanism: "Local encrypted vault",
     description:
       "Generate or import a standard BIP-39 phrase encrypted directly on your machine and unlocked only with your wallet password.",
   },
   {
+    numeral: "III",
     title: "Linked Wallets",
     mechanism: "External signer bridge",
     description:
@@ -100,6 +109,7 @@ export const CUSTODY_ROWS: readonly CustodyRow[] = [
 ];
 
 export interface SecurityRule {
+  numeral: string;
   label: string;
   title: string;
   detail: string;
@@ -107,28 +117,65 @@ export interface SecurityRule {
 
 export const SECURITY_RULES: readonly SecurityRule[] = [
   {
+    numeral: "I",
     label: "Origin Guard",
     title: "Offline phishing and Punycode detection",
     detail:
       "Every approval inspects the requesting hostname against an offline blocklist, flags IDN Punycode, and scores visual lookalikes without phoning home.",
   },
   {
+    numeral: "II",
     label: "Spend Policy",
     title: "Per-site daily spend caps",
     detail:
       "Cap daily ARCH and Bitcoin outflows per connected site. Limits are enforced inside the extension service worker and locked behind your password.",
   },
   {
+    numeral: "III",
     label: "Clear Intent",
     title: "Human-readable transaction approvals",
     detail:
       "Bitcoin PSBTs, ARCH transfers, and APL token calls are decoded into exact amounts, recipients, and fees before you confirm.",
   },
   {
+    numeral: "IV",
     label: "Blind-Sign Gate",
     title: "Explicit warnings on opaque payloads",
     detail:
       "Untrusted third-party sites requesting raw hashes or undecodable message signatures trigger a clear blind-signing warning.",
+  },
+];
+
+export interface ClosingStep {
+  number: string;
+  title: string;
+  detail: string;
+}
+
+export const CLOSING_STEPS: readonly ClosingStep[] = [
+  {
+    number: "01",
+    title: "Install in Chrome",
+    detail:
+      "Add Arch Prime Wallet from the Chrome Web Store or download a signed release archive from GitHub.",
+  },
+  {
+    number: "02",
+    title: "Create or link keys",
+    detail:
+      "Onboard with a Turnkey passkey, email code, local 12-word recovery phrase, or linked Bitcoin wallet.",
+  },
+  {
+    number: "03",
+    title: "Fund BTC or aUSD",
+    detail:
+      "Bridge native Bitcoin to aBTC or deposit Ethereum USDC as aUSD directly inside the extension.",
+  },
+  {
+    number: "04",
+    title: "Trade on Arch Prime",
+    detail:
+      "Track live margin health, swap, lend, borrow, and approve every signature with clear decoded intent.",
   },
 ];
 

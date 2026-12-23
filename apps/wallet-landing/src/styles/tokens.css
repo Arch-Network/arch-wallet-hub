@@ -17,7 +17,7 @@
 :root {
   color-scheme: dark;
 
-  /* Brand & semantic accents (matched to apps/chrome-wallet dark Prime theme) */
+  /* Brand & semantic accents (Arch Prime Season 1 + Chrome extension dark theme) */
   --color-brand: #ff5e00;
   --color-primary: #f2640f;
   --color-primary-hover: #ff7a2e;
@@ -25,17 +25,26 @@
   --color-positive: #22c55e;
   --color-positive-tint: rgba(34, 197, 94, 0.12);
 
-  /* Primary CTA pill (off-white ink on obsidian, matching extension CTAs) */
+  /* Season 1 Roman palette */
+  --roman-obsidian: #060708;
+  --roman-slate: #0a1624;
+  --roman-terracotta: #9e5126;
+  --roman-terracotta-light: #a8582a;
+  --roman-terracotta-deep: #89421d;
+  --roman-cream: #fff6ef;
+  --roman-cream-muted: rgba(255, 246, 239, 0.78);
+
+  /* Primary CTA pill */
   --color-cta: #f3f2ee;
   --color-cta-hover: #dedcd6;
-  --color-on-cta: #16161a;
+  --color-on-cta: #121215;
 
   /* Surfaces */
-  --surface-app: #0d0d0f;
-  --surface-header: #121214;
-  --surface-card: #16161a;
-  --surface-subtle: #1c1c20;
-  --surface-elevated: #202026;
+  --surface-app: #060708;
+  --surface-header: #0b0c0e;
+  --surface-card: #121316;
+  --surface-subtle: #1a1b20;
+  --surface-elevated: #202127;
 
   /* Typography */
   --text-primary: #f3f2ee;
@@ -44,19 +53,9 @@
   --text-mono: #c9c9cf;
 
   /* Borders */
-  --border-card: #26262b;
-  --border-field: #2e2e36;
-  --border-divider: #202026;
-
-  /* Machined shadows */
-  --shadow-machined:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 1px 2px rgba(0, 0, 0, 0.45),
-    0 14px 32px -12px rgba(0, 0, 0, 0.55);
-  --shadow-frame:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 24px 64px -16px rgba(0, 0, 0, 0.78),
-    0 0 0 1px rgba(255, 255, 255, 0.04);
+  --border-card: #22242a;
+  --border-field: #2d2f37;
+  --border-divider: rgba(255, 255, 255, 0.08);
 
   /* Radii */
   --radius-pill: 999px;
@@ -68,8 +67,4 @@
   /* Fonts */
   --font-body: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
-
-  /* Layout */
-  --container-max: 1180px;
-  --header-height: 70px;
 }

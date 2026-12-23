@@ -11,7 +11,11 @@ export function CustodySection() {
       <div className="container">
         <div className="custody-layout">
           <div className="custody-lead-col">
-            <p className="editorial-kicker">Self-Custody</p>
+            <p className="editorial-kicker">
+              <span className="kicker-numeral">V</span>
+              <span className="kicker-sep" aria-hidden="true">&middot;</span>
+              <span>Self-Custody</span>
+            </p>
             <h2 className="editorial-title">
               Your keys.
               <br />
@@ -28,7 +32,12 @@ export function CustodySection() {
             {CUSTODY_ROWS.map((row) => (
               <article key={row.title} className="ledger-row">
                 <div className="ledger-head">
-                  <h3 className="ledger-title">{row.title}</h3>
+                  <div className="ledger-title-group">
+                    <span className="ledger-numeral" aria-hidden="true">
+                      {row.numeral}
+                    </span>
+                    <h3 className="ledger-title">{row.title}</h3>
+                  </div>
                   <span className="ledger-meta">{row.mechanism}</span>
                 </div>
                 <p className="ledger-desc">{row.description}</p>

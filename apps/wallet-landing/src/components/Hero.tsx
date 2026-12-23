@@ -17,8 +17,16 @@ export function Hero() {
   return (
     <section id="top" ref={sectionRef} className="hero-runway">
       <div className="hero-sticky">
+        <div className="hero-temple-layer" aria-hidden="true">
+          <img
+            src="/images/roman-temple-hero.jpg"
+            alt=""
+            className="hero-temple-img"
+            fetchPriority="high"
+          />
+        </div>
+        <div className="hero-temple-scrim" aria-hidden="true" />
         <div className="hero-ambient" aria-hidden="true" />
-        <div className="hero-grid-layer" aria-hidden="true" />
 
         <div className="container hero-stage-layout">
           <div className="hero-copy-block">

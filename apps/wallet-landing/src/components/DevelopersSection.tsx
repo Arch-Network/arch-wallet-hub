@@ -27,7 +27,11 @@ export function DevelopersSection() {
     <section id="developers" ref={sectionRef} className="editorial-section zoom-reveal">
       <div className="container dev-layout">
         <div className="dev-left">
-          <p className="editorial-kicker">Developer API</p>
+          <p className="editorial-kicker">
+            <span className="kicker-numeral">VII</span>
+            <span className="kicker-sep" aria-hidden="true">&middot;</span>
+            <span>Developer API</span>
+          </p>
           <h2 className="editorial-title">
             One provider for Bitcoin and Arch apps.
           </h2>

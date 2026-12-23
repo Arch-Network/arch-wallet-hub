@@ -51,8 +51,8 @@ export function PrimeStory() {
     <section id="overview" ref={runwayRef} className="story-runway">
       <div className="story-sticky">
         <div className="story-parallax-glow" aria-hidden="true" />
-        <div className="story-parallax-word" aria-hidden="true">
-          PRIME
+        <div className="story-parallax-numeral" aria-hidden="true">
+          {current.numeral}
         </div>
 
         <div className="container story-grid">
@@ -70,6 +70,8 @@ export function PrimeStory() {
                     onClick={() => jumpToChapter(idx)}
                   >
                     <span className="story-rail-bar" aria-hidden="true" />
+                    <span className="story-rail-numeral">{chapter.numeral}</span>
+                    <span className="story-rail-dot" aria-hidden="true">&middot;</span>
                     <span>{chapter.label}</span>
                   </button>
                 );
@@ -77,7 +79,11 @@ export function PrimeStory() {
             </div>
 
             <div className="story-copy-panel" role="tabpanel">
-              <p className="editorial-kicker">{current.kicker}</p>
+              <p className="editorial-kicker">
+                <span className="kicker-numeral">{current.numeral}</span>
+                <span className="kicker-sep" aria-hidden="true">&middot;</span>
+                <span>{current.kicker}</span>
+              </p>
               <h2 className="story-headline">{current.headline}</h2>
               <p className="story-body">{current.body}</p>
 

@@ -14,14 +14,63 @@ export function SecuritySection() {
     <section id="security" ref={sectionRef} className="editorial-section security-band">
       <div className="container">
         <div className="security-header">
-          <p className="editorial-kicker">Signing Architecture</p>
+          <p className="editorial-kicker">
+            <span className="kicker-numeral">VI</span>
+            <span className="kicker-sep" aria-hidden="true">&middot;</span>
+            <span>Signing Architecture</span>
+          </p>
           <h2 className="editorial-title security-headline">
             Every signature inspected before it leaves Chrome.
           </h2>
         </div>
 
         <div className="security-split">
-          <div className="security-preview-col">
+          <div className="security-visual-col">
+            <figure className="sentinel-portrait-card">
+              <img
+                src="/images/roman-sentinel-marble.jpg"
+                alt="Classical travertine marble Roman guardian holding a vermilion Arch key emblem against midnight slate"
+                width={768}
+                height={1024}
+                className="sentinel-portrait-img"
+                loading="lazy"
+              />
+              <div className="sentinel-portrait-scrim" aria-hidden="true" />
+              <div className="sentinel-card-top" aria-hidden="true">
+                <span className="sentinel-card-numeral">VI</span>
+                <ArchMark size={15} framed={false} />
+              </div>
+              <figcaption className="sentinel-card-caption">
+                <span className="sentinel-card-title">Sentinel</span>
+                <span className="sentinel-card-sub">
+                  Keys never leave your signer
+                </span>
+              </figcaption>
+            </figure>
+
+            <div className="security-doc-links">
+              <a
+                href={SECURITY_DOC_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="editorial-link"
+              >
+                <span>Security Policy</span>
+                <ArrowUpRightIcon size={14} />
+              </a>
+              <a
+                href={PRIVACY_POLICY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="editorial-link editorial-link-muted"
+              >
+                <span>Privacy Policy</span>
+                <ArrowUpRightIcon size={14} />
+              </a>
+            </div>
+          </div>
+
+          <div className="security-right-col">
             <div className="approve-mockup" aria-label="Signing approval checks preview">
               <div className="approve-mock-top">
                 <div className="approve-mock-brand">
@@ -57,38 +106,22 @@ export function SecuritySection() {
               </div>
             </div>
 
-            <div className="security-doc-links">
-              <a
-                href={SECURITY_DOC_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="editorial-link"
-              >
-                <span>Security Policy</span>
-                <ArrowUpRightIcon size={14} />
-              </a>
-              <a
-                href={PRIVACY_POLICY_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="editorial-link editorial-link-muted"
-              >
-                <span>Privacy Policy</span>
-                <ArrowUpRightIcon size={14} />
-              </a>
+            <div className="editorial-ledger security-ledger">
+              {SECURITY_RULES.map((rule) => (
+                <article key={rule.title} className="ledger-row">
+                  <div className="ledger-head">
+                    <div className="ledger-title-group">
+                      <span className="ledger-numeral" aria-hidden="true">
+                        {rule.numeral}
+                      </span>
+                      <h3 className="ledger-title">{rule.title}</h3>
+                    </div>
+                    <span className="ledger-meta">{rule.label}</span>
+                  </div>
+                  <p className="ledger-desc">{rule.detail}</p>
+                </article>
+              ))}
             </div>
-          </div>
-
-          <div className="editorial-ledger">
-            {SECURITY_RULES.map((rule) => (
-              <article key={rule.title} className="ledger-row">
-                <div className="ledger-head">
-                  <h3 className="ledger-title">{rule.title}</h3>
-                  <span className="ledger-meta">{rule.label}</span>
-                </div>
-                <p className="ledger-desc">{rule.detail}</p>
-              </article>
-            ))}
           </div>
         </div>
       </div>
