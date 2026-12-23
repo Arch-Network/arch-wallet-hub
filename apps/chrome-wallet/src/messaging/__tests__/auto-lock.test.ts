@@ -35,7 +35,7 @@ describe("locking the screen", () => {
     expect(await worker.keystore.isUnlocked()).toBe(false);
   });
 
-  it.each([DAY, 7 * DAY])("leaves a wallet set to %i minutes unlocked", async (minutes) => {
+  it.each([8 * HOUR, DAY])("leaves a wallet set to %i minutes unlocked", async (minutes) => {
     const worker = await boot(minutes);
     await worker.idleState("locked");
     expect(await worker.keystore.isUnlocked()).toBe(true);

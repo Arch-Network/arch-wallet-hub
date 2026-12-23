@@ -19,8 +19,8 @@ export const MIN_SESSION_TTL_SECONDS = 60;
 /**
  * Ceiling for a session TTL: the longest auto-lock choice, so a session
  * can last as long as the wallet stays unlocked. Turnkey accepts larger
- * values. The Hub refuses an email session longer than its own
- * MAX_SESSION_TTL_SECONDS (recoveryEmailV2.ts), so raise that one first.
+ * values, but the Hub refuses an email session longer than a day
+ * (MAX_SESSION_TTL_SECONDS in recoveryEmailV2.ts).
  *
  * The 2026-05 hardening pass capped this at 1h for everyone. Since
  * 2026-12 the auto-lock setting decides: 1h by default, longer only

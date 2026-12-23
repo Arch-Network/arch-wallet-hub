@@ -61,7 +61,7 @@ triage (Critical / High / Medium / Low / Info).
 - **L1** `log.debug/info` raw `extra` to console — DONE (`src/utils/log.ts` runs every `extra` through `sanitize()` before the console and the log buffer)
 - **L2** No custom CSP in manifest — DONE
 - **L3** Hardcoded Hub API keys in source — DONE (env-only)
-- **L4** `MAX_SESSION_TTL_SECONDS = 4h` — DONE (reduced to 1h; since 2026-12 it follows the auto-lock setting, 1h by default and 7 days at most)
+- **L4** `MAX_SESSION_TTL_SECONDS = 4h` — DONE (reduced to 1h; since 2026-12 it follows the auto-lock setting, 1h by default and 1 day at most)
 - **L5** Hardcoded third-party Vercel swap endpoint — OPEN: move to env, document trust assumption
 - **L6** No TLS pinning — OPEN: evaluate cost/benefit (chrome MV3 doesn't expose easy hook)
 - **L7** `window.bitcoin` shim `configurable: true` — OPEN: set to `false` to prevent late provider override

@@ -62,8 +62,7 @@ import { isReviewChallengeId } from "../recovery/reviewLogin.js";
 const VERIFICATION_TOKEN_TTL_SECONDS = "300";
 const DEFAULT_SESSION_TTL_SECONDS = 60 * 60;
 const MIN_SESSION_TTL_SECONDS = 60;
-/** Arch Wallet asks for its auto-lock setting, 7 days at most. */
-const MAX_SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+const MAX_SESSION_TTL_SECONDS = 24 * 60 * 60;
 
 export type RecoveryEmailV2Options = {
   maxVerifyAttempts: number;
