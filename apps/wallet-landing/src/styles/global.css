@@ -239,19 +239,56 @@ h3 {
   object-position: 70% 0;
 }
 
-.hero-grid {
+.hero-content {
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
-  align-items: center;
-  gap: 72px;
-  padding-block: 72px 96px;
+  justify-items: center;
+  gap: 44px;
+  padding-top: clamp(32px, 6vh, 64px);
+}
+
+.hero-copy {
+  max-width: 800px;
+  text-align: center;
+}
+
+.hero-copy .button-row {
+  justify-content: center;
+}
+
+.hero-screens {
+  position: relative;
+  width: 100%;
+  max-width: 960px;
+  height: 460px;
+}
+
+.hero-screen {
+  position: relative;
+  width: 344px;
+  margin-inline: auto;
+}
+
+.hero-side {
+  position: absolute;
+  top: 48px;
+  width: 270px;
+  filter: brightness(0.5);
+}
+
+.hero-left {
+  left: 5%;
+}
+
+.hero-right {
+  right: 5%;
 }
 
 .hero-lead {
   max-width: 34em;
-  margin: 24px 0 32px;
+  margin: 20px auto 28px;
+  text-wrap: balance;
   font-size: 1.1875rem;
 }
 
@@ -267,8 +304,8 @@ h3 {
   inset: 0;
   z-index: 1;
   background:
-    linear-gradient(to top, var(--night), transparent 45%),
-    linear-gradient(to right, rgba(7, 9, 13, 0.85) 25%, transparent 65%);
+    linear-gradient(to top, var(--night) 6%, transparent 55%),
+    radial-gradient(60% 55% at 50% 30%, rgba(7, 9, 13, 0.72), transparent);
 }
 
 /* Screens */
@@ -521,7 +558,6 @@ h3 {
 }
 
 @media (max-width: 1080px) {
-  .hero-grid,
   .screens {
     grid-template-columns: minmax(0, 1fr) 320px;
     gap: 48px;
@@ -572,7 +608,6 @@ h3 {
     font-size: 18px;
   }
 
-  .hero-grid,
   .screens,
   .keys,
   .signing,
@@ -582,8 +617,20 @@ h3 {
     gap: 40px;
   }
 
-  .hero-grid {
-    padding-block: 48px 64px;
+  .hero-copy {
+    text-align: left;
+  }
+
+  .hero-copy .button-row {
+    justify-content: flex-start;
+  }
+
+  .hero-screens {
+    height: auto;
+  }
+
+  .hero-side {
+    display: none;
   }
 
   .hero-photo {
@@ -623,8 +670,7 @@ h3 {
   }
 
   .statue img {
-    transform: scale(calc(1.02 + var(--through, 0) * 0.1));
-    transform-origin: 60% 35%;
+    transform: translateY(calc((var(--through, 0.5) - 0.5) * 7%)) scale(calc(1.08 + var(--through, 0) * 0.1));
   }
 
   .screen-body {
@@ -649,9 +695,9 @@ h3 {
   }
 }
 
-@media (min-width: 901px) and (min-height: 700px) and (prefers-reduced-motion: no-preference) {
+@media (min-width: 901px) and (min-height: 560px) and (prefers-reduced-motion: no-preference) {
   .hero {
-    height: 170vh;
+    height: 180vh;
     overflow: visible;
   }
 
@@ -660,26 +706,29 @@ h3 {
     position: sticky;
     top: 64px;
     height: calc(100vh - 64px);
-    display: grid;
-    align-items: center;
     overflow: hidden;
   }
 
   .hero-photo {
-    transform: translateY(calc(var(--p, 0) * 40px)) scale(calc(1.02 + var(--p, 0) * 0.14));
-  }
-
-  .hero-grid {
-    padding-block: 0;
+    transform: translateY(calc(var(--p, 0) * 60px)) scale(calc(1.04 + var(--p, 0) * 0.16));
   }
 
   .hero-copy {
-    transform: translateY(calc(var(--p, 0) * -90px));
-    opacity: calc(1 - var(--p, 0) * 1.8);
+    transform: translateY(calc(var(--p, 0) * -120px)) scale(calc(1 - var(--p, 0) * 0.06));
+    opacity: calc(1 - var(--p, 0) * 2.1);
   }
 
   .hero-screen {
-    transform: translateX(calc(var(--p, 0) * -110%)) scale(calc(1 + var(--p, 0) * 0.12));
+    transform: translateY(calc(var(--p, 0) * -300px)) scale(calc(1 + var(--p, 0) * 0.14));
+    transform-origin: center top;
+  }
+
+  .hero-left {
+    transform: translate(calc(var(--p, 0) * -70px), calc(var(--p, 0) * -150px)) scale(0.94);
+  }
+
+  .hero-right {
+    transform: translate(calc(var(--p, 0) * 70px), calc(var(--p, 0) * -210px)) scale(0.94);
   }
 
   .screens-section {
@@ -687,13 +736,38 @@ h3 {
     padding-block: 0;
   }
 
+  .screens-stage {
+    display: grid;
+    align-items: center;
+  }
+
+  .screens-copy {
+    transform: translateY(calc((0.5 - var(--p, 0)) * -36px));
+  }
+
   .screen-stack {
-    transform: translateY(calc((0.5 - var(--p, 0)) * 28px)) scale(calc(0.94 + var(--p, 0) * 0.1));
+    width: min(100%, calc((100vh - 150px) * 0.625));
+    justify-self: end;
+    transform: translateY(calc((0.5 - var(--p, 0)) * 72px)) scale(calc(0.92 + var(--p, 0) * 0.1));
   }
 
   .statue-column .statue {
     position: sticky;
     top: 104px;
+  }
+}
+
+@media (max-width: 900px) and (prefers-reduced-motion: no-preference) {
+  .hero-photo {
+    transform: translateY(calc((var(--through, 0.45) - 0.45) * 260px)) scale(1.12);
+  }
+
+  .hero-screens {
+    transform: translateY(calc((0.45 - var(--through, 0.45)) * 90px));
+  }
+
+  .screen-stack {
+    transform: translateY(calc((0.5 - var(--through, 0.5)) * 90px)) scale(calc(0.94 + var(--through, 0.5) * 0.08));
   }
 }
 

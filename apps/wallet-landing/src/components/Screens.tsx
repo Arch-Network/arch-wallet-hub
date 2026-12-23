@@ -3,7 +3,7 @@ import { SCREENS } from "../data/content";
 import { useScrollProgress } from "../motion/useScrollProgress";
 
 // Matches the media query in global.css that pins this section.
-const PINNED = "(min-width: 901px) and (min-height: 700px) and (prefers-reduced-motion: no-preference)";
+const PINNED = "(min-width: 901px) and (min-height: 560px) and (prefers-reduced-motion: no-preference)";
 
 export function Screens() {
   const ref = useRef<HTMLElement>(null);
@@ -15,6 +15,7 @@ export function Screens() {
     setActive(Math.min(Math.floor(progress * SCREENS.length), SCREENS.length - 1));
   }, []);
   useScrollProgress(ref, { mode: "sticky", onProgress: followScroll });
+  useScrollProgress(ref, { mode: "through", cssVar: "--through" });
 
   useEffect(() => {
     const stopJump = () => {
@@ -43,7 +44,7 @@ export function Screens() {
     <section id="wallet" ref={ref} className="screens-section">
       <div className="screens-stage">
         <div className="container screens">
-          <div>
+          <div className="screens-copy">
             <h2>What you can do without opening a tab</h2>
             <div className="screen-list">
               {SCREENS.map((screen, index) => {
