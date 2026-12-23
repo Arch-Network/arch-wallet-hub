@@ -9,6 +9,7 @@ import {
   WALLET_HUB_SDK_URL,
 } from "../config/links";
 import { ArchMark } from "./ArchMark";
+import { ChromeIcon, GitHubIcon } from "./Icons";
 
 export function Footer() {
   return (
@@ -90,7 +91,38 @@ export function Footer() {
 
       <div className="container footer-bottom">
         <span>&copy; {new Date().getFullYear()} Arch Network</span>
-        <span className="footer-mono">wallet.arch.network</span>
+        <div className="footer-icon-links" aria-label="Quick links">
+          <a
+            href={GITHUB_REPO_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="footer-icon-link"
+            aria-label="GitHub"
+            title="GitHub"
+          >
+            <GitHubIcon size={17} />
+          </a>
+          <a
+            href={CHROME_WEB_STORE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="footer-icon-link"
+            aria-label="Chrome Web Store"
+            title="Chrome Web Store"
+          >
+            <ChromeIcon size={17} />
+          </a>
+          <a
+            href={ARCH_PRIME_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="footer-icon-link"
+            aria-label="Arch Prime"
+            title="Arch Prime"
+          >
+            <ArchMark size={16} framed={false} color="currentColor" />
+          </a>
+        </div>
       </div>
     </footer>
   );

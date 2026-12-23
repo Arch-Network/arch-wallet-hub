@@ -17,9 +17,7 @@ export function CustodySection() {
               <span>Self-Custody</span>
             </p>
             <h2 className="editorial-title">
-              Your keys.
-              <br />
-              Your terms.
+              Your preferences, start in seconds
             </h2>
             <p className="editorial-lead">
               Start with a passkey in seconds or bring your own seed phrase or

@@ -4,10 +4,16 @@ const ARCH_MARK_PATH =
 interface ArchMarkProps {
   size?: number;
   framed?: boolean;
+  color?: string;
   label?: string;
 }
 
-export function ArchMark({ size = 28, framed = true, label }: ArchMarkProps) {
+export function ArchMark({
+  size = 28,
+  framed = true,
+  color = "#FF5E00",
+  label,
+}: ArchMarkProps) {
   if (framed) {
     return (
       <svg
@@ -21,7 +27,7 @@ export function ArchMark({ size = 28, framed = true, label }: ArchMarkProps) {
       >
         <rect width="128" height="128" rx="28" fill="#16161A" stroke="#2A2A30" strokeWidth="3" />
         <g transform="translate(20 32.2) scale(0.1618)">
-          <path d={ARCH_MARK_PATH} fill="#FF5E00" />
+          <path d={ARCH_MARK_PATH} fill={color} />
         </g>
       </svg>
     );
@@ -37,7 +43,7 @@ export function ArchMark({ size = 28, framed = true, label }: ArchMarkProps) {
       aria-label={label}
       aria-hidden={label ? undefined : true}
     >
-      <path d={ARCH_MARK_PATH} fill="#FF5E00" />
+      <path d={ARCH_MARK_PATH} fill={color} />
     </svg>
   );
 }

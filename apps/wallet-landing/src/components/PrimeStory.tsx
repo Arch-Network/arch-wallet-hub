@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ARCH_PRIME_URL } from "../config/links";
 import { STORY_CHAPTERS } from "../data/content";
 import { clamp01, useScrollProgress } from "../motion/useScrollProgress";
@@ -7,11 +7,53 @@ import { ArrowUpRightIcon } from "./Icons";
 
 export function PrimeStory() {
   const runwayRef = useRef<HTMLElement | null>(null);
+  const imgRefs = useRef<Record<string, HTMLImageElement | null>>({});
+  const scrollLockRef = useRef<{
+    targetY: number;
+    until: number;
+  } | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [loadedImages, setLoadedImages] = useState<Record<string, boolean>>({});
+
+  const markLoaded = useCallback((id: string) => {
+    setLoadedImages((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
+  }, []);
+
+  useEffect(() => {
+    for (const chapter of STORY_CHAPTERS) {
+      const img = imgRefs.current[chapter.id];
+      if (img && img.complete && img.naturalWidth > 0) {
+        markLoaded(chapter.id);
+      }
+    }
+  }, [markLoaded]);
+
+  useEffect(() => {
+    const clearLock = () => {
+      scrollLockRef.current = null;
+    };
+    window.addEventListener("wheel", clearLock, { passive: true });
+    window.addEventListener("touchstart", clearLock, { passive: true });
+    return () => {
+      window.removeEventListener("wheel", clearLock);
+      window.removeEventListener("touchstart", clearLock);
+    };
+  }, []);
 
   const handleProgress = useCallback((progress: number) => {
     if (window.innerWidth <= 900) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const lock = scrollLockRef.current;
+    if (lock) {
+      const arrived = Math.abs(window.scrollY - lock.targetY) <= 18;
+      const expired = performance.now() >= lock.until;
+      if (!arrived && !expired) {
+        return;
+      }
+      scrollLockRef.current = null;
+    }
+
     const count = STORY_CHAPTERS.length;
     const raw = Math.floor(clamp01(progress) * count);
     const next = Math.min(raw, count - 1);
@@ -39,6 +81,13 @@ export function PrimeStory() {
     const targetProgress = (index + 0.12) / STORY_CHAPTERS.length;
     const targetY = sectionTop + travel * targetProgress;
 
+    if (!reduced) {
+      scrollLockRef.current = {
+        targetY,
+        until: performance.now() + 950,
+      };
+    }
+
     window.scrollTo({
       top: targetY,
       behavior: reduced ? "auto" : "smooth",
@@ -46,6 +95,7 @@ export function PrimeStory() {
   }
 
   const current = STORY_CHAPTERS[activeIndex] ?? STORY_CHAPTERS[0];
+  const isCurrentLoaded = Boolean(loadedImages[current.id]);
 
   return (
     <section id="overview" ref={runwayRef} className="story-runway">
@@ -57,15 +107,21 @@ export function PrimeStory() {
 
         <div className="container story-grid">
           <div className="story-narrative">
+            <h2 className="story-section-title">
+              Designed around how you use Arch Prime
+            </h2>
+
             <div className="story-nav-rail" role="tablist" aria-label="Product walkthrough">
               {STORY_CHAPTERS.map((chapter, idx) => {
                 const isActive = idx === activeIndex;
                 return (
                   <button
                     key={chapter.id}
+                    id={`story-tab-${chapter.id}`}
                     type="button"
                     role="tab"
                     aria-selected={isActive}
+                    aria-controls={`story-panel-${chapter.id}`}
                     className={`story-rail-btn${isActive ? " is-active" : ""}`}
                     onClick={() => jumpToChapter(idx)}
                   >
@@ -78,22 +134,38 @@ export function PrimeStory() {
               })}
             </div>
 
-            <div className="story-copy-panel" role="tabpanel">
-              <p className="editorial-kicker">
-                <span className="kicker-numeral">{current.numeral}</span>
-                <span className="kicker-sep" aria-hidden="true">&middot;</span>
-                <span>{current.kicker}</span>
-              </p>
-              <h2 className="story-headline">{current.headline}</h2>
-              <p className="story-body">{current.body}</p>
+            <div className="story-copy-panel">
+              <div className="story-copy-stack">
+                {STORY_CHAPTERS.map((chapter, idx) => {
+                  const isActive = idx === activeIndex;
+                  return (
+                    <div
+                      key={chapter.id}
+                      id={`story-panel-${chapter.id}`}
+                      role="tabpanel"
+                      aria-labelledby={`story-tab-${chapter.id}`}
+                      aria-hidden={!isActive}
+                      className={`story-copy-slide${isActive ? " is-active" : ""}`}
+                    >
+                      <p className="editorial-kicker">
+                        <span className="kicker-numeral">{chapter.numeral}</span>
+                        <span className="kicker-sep" aria-hidden="true">&middot;</span>
+                        <span>{chapter.kicker}</span>
+                      </p>
+                      <h3 className="story-headline">{chapter.headline}</h3>
+                      <p className="story-body">{chapter.body}</p>
 
-              <ul className="story-spec-list">
-                {current.specs.map((spec) => (
-                  <li key={spec} className="story-spec-item">
-                    {spec}
-                  </li>
-                ))}
-              </ul>
+                      <ul className="story-spec-list">
+                        {chapter.specs.map((spec) => (
+                          <li key={spec} className="story-spec-item">
+                            {spec}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })}
+              </div>
 
               <div className="story-link-row">
                 <a
@@ -128,17 +200,30 @@ export function PrimeStory() {
                 </div>
 
                 <div className="story-screen-stack">
-                  {STORY_CHAPTERS.map((chapter, idx) => (
-                    <img
-                      key={chapter.id}
-                      src={chapter.image}
-                      alt={chapter.imageAlt}
-                      width={400}
-                      height={640}
-                      className={`story-screen-img${idx === activeIndex ? " is-visible" : ""}`}
-                      aria-hidden={idx !== activeIndex}
-                    />
-                  ))}
+                  {!isCurrentLoaded ? (
+                    <div className="story-screen-placeholder" aria-hidden="true" />
+                  ) : null}
+                  {STORY_CHAPTERS.map((chapter, idx) => {
+                    const isVisible = idx === activeIndex;
+                    return (
+                      <img
+                        key={chapter.id}
+                        ref={(node) => {
+                          imgRefs.current[chapter.id] = node;
+                        }}
+                        src={chapter.image}
+                        alt={chapter.imageAlt}
+                        width={400}
+                        height={640}
+                        loading="eager"
+                        decoding="sync"
+                        onLoad={() => markLoaded(chapter.id)}
+                        onError={() => markLoaded(chapter.id)}
+                        className={`story-screen-img${isVisible ? " is-visible" : ""}`}
+                        aria-hidden={!isVisible}
+                      />
+                    );
+                  })}
                 </div>
               </div>
             </div>

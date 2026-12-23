@@ -22,7 +22,7 @@ export const CWS_EXTENSION_ID =
   envCwsId === undefined ? DEFAULT_CWS_EXTENSION_ID : envCwsId.trim();
 
 export const CHROME_WEB_STORE_URL = CWS_EXTENSION_ID
-  ? `https://chromewebstore.google.com/detail/${CWS_EXTENSION_ID}`
+  ? `https://chromewebstore.google.com/detail/arch-wallet/${CWS_EXTENSION_ID}`
   : GITHUB_RELEASES_URL;
 
 export const PRIMARY_INSTALL_LABEL = CWS_EXTENSION_ID
