@@ -16,8 +16,8 @@ import { sessionManager } from "./SessionManager";
 /**
  * Session TTL tied to the user's auto-lock setting (minutes -> seconds),
  * so "the session lives exactly as long as the wallet would stay
- * unlocked anyway." SessionManager still caps it at
- * MAX_SESSION_TTL_SECONDS.
+ * unlocked anyway." SessionManager caps it at MAX_SESSION_TTL_SECONDS,
+ * the longest auto-lock choice.
  */
 function sessionTtlSecondsFromState(state: AppState): number {
   const mins = Number.isFinite(state.autoLockMinutes)

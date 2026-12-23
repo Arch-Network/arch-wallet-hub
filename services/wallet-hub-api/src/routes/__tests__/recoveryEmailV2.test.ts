@@ -281,6 +281,30 @@ describe("encrypted email recovery", () => {
     await app.close();
   });
 
+  it("takes a session as long as Arch Wallet's longest auto-lock, 7 days, and none longer", async () => {
+    const app = await buildServer();
+    const open = async (expirationSeconds: number) =>
+      (
+        await app.inject({
+          method: "POST",
+          url: "/v1/recovery/email/v2/session",
+          payload: {
+            challengeId: CHALLENGE_ID,
+            candidateToken: TOKEN,
+            verificationToken: "token",
+            publicKey: PUBLIC_KEY,
+            clientSignature,
+            expirationSeconds
+          }
+        })
+      ).json();
+
+    // No attempt was started, so a length the route takes gets as far as looking one up.
+    expect(JSON.stringify(await open(604_800))).not.toContain("expirationSeconds");
+    expect(JSON.stringify(await open(604_801))).toContain("expirationSeconds");
+    await app.close();
+  });
+
   it("refuses to finish an encrypted attempt with legacy OTP_AUTH, and a legacy attempt with VERIFY_OTP_V2", async () => {
     const app = await buildServer();
 

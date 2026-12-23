@@ -1,3 +1,5 @@
+import { MAX_AUTO_LOCK_MINUTES } from "../state/auto-lock";
+
 /**
  * Turnkey public API base URL. The IndexedDB stamper signs every
  * request that goes to this host with the per-device session API
@@ -15,17 +17,16 @@ export const TURNKEY_API_BASE_URL = "https://api.turnkey.com";
 export const MIN_SESSION_TTL_SECONDS = 60;
 
 /**
- * Ceiling for a session TTL. Turnkey accepts arbitrarily large
- * expirationSeconds values but giving an unattended browser a
- * multi-hour signing key is exactly the failure mode we're trying
- * to avoid by moving away from per-tx prompts; keep it bounded.
+ * Ceiling for a session TTL: the longest auto-lock choice, so a session
+ * can last as long as the wallet stays unlocked. Turnkey accepts larger
+ * values. The Hub refuses an email session longer than its own
+ * MAX_SESSION_TTL_SECONDS (recoveryEmailV2.ts), so raise that one first.
  *
- * Reduced from 4h -> 1h in the 2026-05 hardening pass. The old
- * 4-hour ceiling meant a single passkey tap unlocked silent signing
- * for half a workday, which is unacceptable for a stolen-device or
- * malicious-extension threat model.
+ * The 2026-05 hardening pass capped this at 1h for everyone. Since
+ * 2026-12 the auto-lock setting decides: 1h by default, longer only
+ * where the user picked longer.
  */
-export const MAX_SESSION_TTL_SECONDS = 60 * 60; // 1 hour
+export const MAX_SESSION_TTL_SECONDS = MAX_AUTO_LOCK_MINUTES * 60;
 
 /**
  * WebAuthn relying-party id for passkeys.
