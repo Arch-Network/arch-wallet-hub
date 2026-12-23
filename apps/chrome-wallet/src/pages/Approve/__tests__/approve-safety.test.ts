@@ -111,8 +111,12 @@ const button = (name: string) =>
 const checkbox = () => el.querySelector<HTMLInputElement>('[aria-label="Blind signing warning"] input')!;
 const sentTypes = () => h.sent.map((m) => m.type);
 
-async function open(type: string, payload?: unknown, network: "testnet4" | "mainnet" = "testnet4") {
-  h.request = { id: "req", type, origin: ORIGIN, payload, createdAt: Date.now(), sourceTabId: 1 };
+async function open(
+  type: string,
+  payload?: unknown,
+  { network = "testnet4", origin = ORIGIN }: { network?: "testnet4" | "mainnet"; origin?: string } = {},
+) {
+  h.request = { id: "req", type, origin, payload, createdAt: Date.now(), sourceTabId: 1 };
   h.wallet = {
     activeAccount: ACCOUNT,
     setNetwork: async () => {},
@@ -120,7 +124,7 @@ async function open(type: string, payload?: unknown, network: "testnet4" | "main
       network,
       accounts: [ACCOUNT],
       activeAccountId: ACCOUNT.id,
-      connectedSites: { [ORIGIN]: { origin: ORIGIN, connectedAt: 0, accountId: ACCOUNT.id } },
+      connectedSites: { [origin]: { origin, connectedAt: 0, accountId: ACCOUNT.id } },
     },
   };
   render();
@@ -334,5 +338,42 @@ describe("blind signing", () => {
     await open("SIGN_MESSAGE", { message: Buffer.from("Sign in to Example").toString("hex") });
     expect(checkbox()).toBeNull();
     expect(button("Approve")!.disabled).toBe(false);
+  });
+});
+
+describe("Arch Prime's blind-signing exemption", () => {
+  const BLIND = [
+    ["SIGN_ARCH_MESSAGE_HASH", { messageHashHex: "ab".repeat(32) }],
+    ["SIGN_MESSAGE", { message: "ff00fe80" }],
+  ] as const;
+
+  it.each(BLIND)("%s from https://app.arch.network shows no warning, box or Sign anyway", async (type, payload) => {
+    await open(type, payload, { origin: "https://app.arch.network" });
+    expect(el.querySelector('[aria-label="Blind signing warning"]')).toBeNull();
+    expect(el.textContent).not.toContain("the wallet can't read this request");
+    expect(button("Sign anyway")).toBeUndefined();
+    expect(button("Approve")!.disabled).toBe(false);
+  });
+
+  it("signs for Arch Prime with one click", async () => {
+    await open("SIGN_ARCH_MESSAGE_HASH", { messageHashHex: "ab".repeat(32) }, { origin: "https://app.arch.network" });
+    button("Approve")!.click();
+    await settle();
+    expect(h.signed).toBe(1);
+    expect(sentTypes()).toContain("APPROVE_REQUEST");
+  });
+
+  it.each([
+    "http://app.arch.network",
+    "https://evil.arch.network",
+    "https://arch.network",
+    "https://app.arch.network:8443",
+    "https://app.arch.network.evil.example",
+    "https://dapp.example",
+  ])("%s still has to accept the blind-signing risk", async (origin) => {
+    await open("SIGN_ARCH_MESSAGE_HASH", { messageHashHex: "ab".repeat(32) }, { origin });
+    expect(checkbox()).not.toBeNull();
+    expect(button("Approve")).toBeUndefined();
+    expect(button("Sign anyway")!.disabled).toBe(true);
   });
 });
