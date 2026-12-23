@@ -1,111 +1,50 @@
 import { useState } from "react";
-import {
-  ARCH_PRIME_URL,
-  CHROME_WEB_STORE_URL,
-  PRIMARY_INSTALL_LABEL,
-} from "../config/links";
+import { ARCH_PRIME_URL, CHROME_WEB_STORE_URL, PRIMARY_INSTALL_LABEL } from "../config/links";
 import { ArchPrimeStackedMark } from "./ArchMark";
-import { ArrowUpRightIcon, ChromeIcon, CloseIcon, MenuIcon } from "./Icons";
+import { ExternalLink } from "./ExternalLink";
+import { CloseIcon, MenuIcon } from "./Icons";
 
-const NAV_LINKS = [
-  { href: "#overview", label: "Overview" },
-  { href: "#custody", label: "Custody" },
+const LINKS = [
+  { href: "#wallet", label: "Wallet" },
+  { href: "#keys", label: "Keys" },
   { href: "#security", label: "Security" },
   { href: "#developers", label: "Developers" },
-] as const;
+];
 
 export function Navbar() {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
 
   return (
-    <header className="site-header">
-      <div className="container nav-inner">
-        <a href="#top" className="brand-link" aria-label="Arch Prime Wallet home">
+    <header className="header">
+      <div className="container header-row">
+        <a href="#top" className="logo" aria-label="Arch Prime Wallet home" onClick={close}>
           <ArchPrimeStackedMark height={36} />
-          <span className="brand-divider" aria-hidden="true" />
-          <span className="brand-token">WALLET</span>
         </a>
-
-        <nav className="nav-links" aria-label="Primary">
-          {NAV_LINKS.map((link) => (
-            <a key={link.href} href={link.href} className="nav-link">
+        <nav id="site-nav" className={open ? "nav is-open" : "nav"} aria-label="Primary">
+          {LINKS.map((link) => (
+            <a key={link.href} href={link.href} onClick={close}>
               {link.label}
             </a>
           ))}
+          <ExternalLink href={ARCH_PRIME_URL} onClick={close}>
+            Open Arch Prime
+          </ExternalLink>
         </nav>
-
-        <div className="nav-actions">
-          <a
-            href={ARCH_PRIME_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="nav-prime-link"
-          >
-            <span>Open Arch Prime</span>
-            <ArrowUpRightIcon size={14} />
-          </a>
-          <a
-            href={CHROME_WEB_STORE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-primary btn-sm nav-install-btn"
-          >
-            <ChromeIcon size={15} />
-            <span>{PRIMARY_INSTALL_LABEL}</span>
-          </a>
-          <button
-            type="button"
-            className="mobile-menu-btn"
-            aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
-            aria-expanded={menuOpen}
-            aria-controls="mobile-nav-drawer"
-            onClick={() => setMenuOpen((prev) => !prev)}
-          >
-            {menuOpen ? <CloseIcon size={19} /> : <MenuIcon size={19} />}
-          </button>
-        </div>
+        <ExternalLink href={CHROME_WEB_STORE_URL} className="button button-light button-small">
+          {PRIMARY_INSTALL_LABEL}
+        </ExternalLink>
+        <button
+          type="button"
+          className="menu-button"
+          aria-label={open ? "Close menu" : "Open menu"}
+          aria-expanded={open}
+          aria-controls="site-nav"
+          onClick={() => setOpen(!open)}
+        >
+          {open ? <CloseIcon size={20} /> : <MenuIcon size={20} />}
+        </button>
       </div>
-
-      {menuOpen && (
-        <div id="mobile-nav-drawer" className="mobile-drawer">
-          <div className="container mobile-drawer-inner">
-            <nav className="mobile-nav-list" aria-label="Mobile">
-              {NAV_LINKS.map((link) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  className="mobile-nav-link"
-                  onClick={() => setMenuOpen(false)}
-                >
-                  {link.label}
-                </a>
-              ))}
-            </nav>
-            <div className="mobile-drawer-actions">
-              <a
-                href={CHROME_WEB_STORE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-primary"
-                onClick={() => setMenuOpen(false)}
-              >
-                <ChromeIcon size={17} />
-                <span>{PRIMARY_INSTALL_LABEL}</span>
-              </a>
-              <a
-                href={ARCH_PRIME_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn-secondary"
-                onClick={() => setMenuOpen(false)}
-              >
-                <span>Open Arch Prime</span>
-                <ArrowUpRightIcon size={15} />
-              </a>
-            </div>
-          </div>
-        </div>
-      )}
     </header>
   );
 }

@@ -1,28 +1,28 @@
-import { ClosingCta } from "./components/ClosingCta";
-import { CustodySection } from "./components/CustodySection";
-import { DevelopersSection } from "./components/DevelopersSection";
+import { Developers } from "./components/Developers";
 import { Footer } from "./components/Footer";
 import { Hero } from "./components/Hero";
+import { Install } from "./components/Install";
+import { Keys } from "./components/Keys";
 import { Navbar } from "./components/Navbar";
-import { PrimeStory } from "./components/PrimeStory";
-import { SecuritySection } from "./components/SecuritySection";
+import { Screens } from "./components/Screens";
+import { Signing } from "./components/Signing";
 
 export function App() {
   return (
-    <div className="page-shell">
+    <>
       <a href="#main-content" className="skip-link">
         Skip to content
       </a>
       <Navbar />
       <main id="main-content">
         <Hero />
-        <PrimeStory />
-        <CustodySection />
-        <SecuritySection />
-        <DevelopersSection />
-        <ClosingCta />
+        <Screens />
+        <Keys />
+        <Signing />
+        <Developers />
+        <Install />
       </main>
       <Footer />
-    </div>
+    </>
   );
 }

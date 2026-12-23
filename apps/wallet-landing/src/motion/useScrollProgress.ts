@@ -4,6 +4,7 @@ export interface ScrollSectionMetrics {
   top: number;
   height: number;
   viewportHeight: number;
+  maxScroll: number;
 }
 
 /**
@@ -13,14 +14,6 @@ export function clamp01(value: number): number {
   if (value <= 0) return 0;
   if (value >= 1) return 1;
   return value;
-}
-
-/**
- * Smooth cubic hermite interpolation on [0, 1].
- */
-export function smoothstep(value: number): number {
-  const t = clamp01(value);
-  return t * t * (3 - 2 * t);
 }
 
 /**
@@ -60,6 +53,7 @@ export function useScrollProgress(
       top: 0,
       height: 1,
       viewportHeight: window.innerHeight || 900,
+      maxScroll: Infinity,
     };
     let rafId = 0;
     let lastProgress = -1;
@@ -70,6 +64,7 @@ export function useScrollProgress(
         top: rect.top + window.scrollY,
         height: Math.max(el.offsetHeight, 1),
         viewportHeight: Math.max(window.innerHeight, 1),
+        maxScroll: document.documentElement.scrollHeight - window.innerHeight,
       };
     };
 
@@ -79,7 +74,7 @@ export function useScrollProgress(
       }
 
       const scrollY = window.scrollY;
-      const { top, height, viewportHeight } = metrics;
+      const { top, height, viewportHeight, maxScroll } = metrics;
 
       if (mode === "sticky") {
         const travel = Math.max(height - viewportHeight, 1);
@@ -88,7 +83,8 @@ export function useScrollProgress(
 
       if (mode === "enter") {
         const start = top - viewportHeight * 0.92;
-        const end = top - viewportHeight * 0.18;
+        // A section near the page bottom may never scroll that far up.
+        const end = Math.min(top - viewportHeight * 0.18, maxScroll);
         return clamp01((scrollY - start) / Math.max(end - start, 1));
       }
 
@@ -129,6 +125,7 @@ export function useScrollProgress(
         ? new ResizeObserver(handleResize)
         : null;
     resizeObserver?.observe(el);
+    resizeObserver?.observe(document.body);
 
     return () => {
       if (rafId !== 0) window.cancelAnimationFrame(rafId);
