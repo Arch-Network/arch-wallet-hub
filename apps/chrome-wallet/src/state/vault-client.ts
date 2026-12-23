@@ -14,6 +14,7 @@ import {
   encodeForMessage,
   errorFromMessage,
 } from "../messaging/vault-rpc";
+import { withTimeout } from "../utils/timeout";
 import type { Vault } from "./wallet-vault";
 
 let ownVault: Vault | null = null;
@@ -22,11 +23,18 @@ export function provideVault(vault: Vault): void {
   ownVault = vault;
 }
 
+/** No vault method touches the network, so a longer silence is a lost answer. */
+const ANSWER_TIMEOUT_MS = 20_000;
+
 /** Safe to repeat when Chrome stopped the service worker before it answered. */
 const REPEATABLE: ReadonlySet<VaultMethod> = new Set(["getState", "requireUnlockedState", "isUnlocked", "lock"]);
 
 async function send(request: VaultRequest): Promise<VaultResponse> {
-  const response: VaultResponse | undefined = await chrome.runtime.sendMessage(request);
+  const response: VaultResponse | undefined = await withTimeout(
+    chrome.runtime.sendMessage(request),
+    ANSWER_TIMEOUT_MS,
+    "The service worker didn't answer in time",
+  );
   if (!response) throw new Error("No response from the service worker");
   return response;
 }

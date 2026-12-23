@@ -109,6 +109,13 @@ describe("claimRequest", () => {
     await expect(claimRequest("r", send)).rejects.toThrow(/Nothing was sent/);
   });
 
+  it("gives up on a worker that never answers", async () => {
+    vi.useFakeTimers();
+    const refused = expect(claimRequest("r", () => new Promise(() => {}))).rejects.toThrow(/Nothing was sent/);
+    await vi.advanceTimersByTimeAsync(40_000); // the claim, then its release
+    await refused;
+  });
+
   it("frees a claim whose answer got lost", async () => {
     await expect(
       claimRequest("r", async (message) => {

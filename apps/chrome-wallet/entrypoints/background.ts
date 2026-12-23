@@ -9,7 +9,7 @@ import { pendingRequestsStore } from "../src/messaging/pending-requests";
 import { isPendingRequestOverdue } from "../src/messaging/request-timing";
 import { keystore } from "../src/crypto/keystore";
 import { answerVaultRequest, startVaultHost } from "../src/messaging/vault-host";
-import { VAULT_MESSAGE } from "../src/messaging/vault-rpc";
+import { errorToMessage, VAULT_MESSAGE } from "../src/messaging/vault-rpc";
 import { isSigningBridgeMethod, signFromWindow } from "../src/messaging/signing-gate";
 import { createConnectRequests } from "../src/messaging/connect-requests";
 import { startProviderEvents } from "../src/messaging/provider-events";
@@ -750,7 +750,9 @@ export default defineBackground(() => {
       // from a content script. `isInternalUiSender` enforces that.
 
       if (message?.type === VAULT_MESSAGE) {
-        void answerVaultRequest(message, isInternalUiSender(sender), sender.tab?.windowId).then(sendResponse);
+        answerVaultRequest(message, isInternalUiSender(sender), sender.tab?.windowId)
+          .then(sendResponse)
+          .catch((err) => sendResponse({ ok: false, error: errorToMessage(err) }));
         return true;
       }
 
@@ -787,7 +789,9 @@ export default defineBackground(() => {
         (message.type === "CLAIM_REQUEST"
           ? pendingRequestsStore.claim(requestId, claimId, message.submitting === true)
           : pendingRequestsStore.release(requestId, claimId).then(refundUnsigned).then(() => ({ ok: true }))
-        ).then(sendResponse);
+        )
+          .then(sendResponse)
+          .catch(() => sendResponse({ ok: false, reason: "unavailable" }));
         return true;
       }
 
@@ -1039,7 +1043,7 @@ export default defineBackground(() => {
           // closes itself (or the user closes it) once that resolves.
           if (message.keepOpen !== true) closeOwnedWindow(pending.windowId, APPROVAL_DISMISS_MS);
           sendResponse({ ok: true });
-        })();
+        })().catch(() => sendResponse({ ok: false, error: "Could not deliver the approval" }));
         return true;
       }
 
@@ -1057,7 +1061,9 @@ export default defineBackground(() => {
             // Once another page is submitting it, only that page can answer.
             onlyIf: (req) => !req.inFlight?.submitting || req.inFlight.claimId === message.claimId,
           },
-        ).then((ok) => sendResponse({ ok }));
+        )
+          .then((ok) => sendResponse({ ok }))
+          .catch(() => sendResponse({ ok: false }));
         return true;
       }
 
