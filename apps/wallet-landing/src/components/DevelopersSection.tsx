@@ -1,12 +1,16 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   CHROME_WALLET_SOURCE_URL,
   WALLET_HUB_SDK_URL,
 } from "../config/links";
-import { DEVELOPER_CODE_SNIPPET, DEVELOPER_FEATURES } from "../data/content";
+import { DEVELOPER_CODE_SNIPPET, PROVIDER_SURFACES } from "../data/content";
+import { useScrollProgress } from "../motion/useScrollProgress";
 import { ArrowUpRightIcon, CheckIcon, CopyIcon } from "./Icons";
 
 export function DevelopersSection() {
+  const sectionRef = useRef<HTMLElement | null>(null);
+  useScrollProgress(sectionRef, { mode: "enter", cssVar: "--p" });
+
   const [copied, setCopied] = useState(false);
 
   async function handleCopy() {
@@ -20,58 +24,52 @@ export function DevelopersSection() {
   }
 
   return (
-    <section id="developers" className="section section-bordered">
-      <div className="container dev-grid">
-        <div className="dev-copy">
-          <span className="section-eyebrow">Developer Provider API</span>
-          <h2 className="section-title">
-            Ship Arch Network apps with a clean, typed provider
+    <section id="developers" ref={sectionRef} className="editorial-section zoom-reveal">
+      <div className="container dev-layout">
+        <div className="dev-left">
+          <p className="editorial-kicker">Developer API</p>
+          <h2 className="editorial-title">
+            One provider for Bitcoin and Arch apps.
           </h2>
-          <p className="section-lead">
-            Arch Wallet injects <code>window.arch</code> and{" "}
-            <code>window.bitcoinArch</code> (plus Wallet Standard registration)
-            into every page, giving dapps direct access to account state,
-            verified transfers, and 64-byte Schnorr signing for custom Arch
-            programs.
+          <p className="editorial-lead">
+            Injected directly into Chrome with typed accounts, decoded transfers,
+            and raw 64-byte Schnorr signing for custom Arch programs.
           </p>
 
-          <dl className="dev-feature-list">
-            {DEVELOPER_FEATURES.map((item) => (
-              <div key={item.method} className="dev-feature-row">
-                <dt className="dev-method">{item.method}</dt>
-                <dd className="dev-detail">{item.detail}</dd>
+          <dl className="provider-list">
+            {PROVIDER_SURFACES.map((surface) => (
+              <div key={surface.symbol} className="provider-item">
+                <dt className="provider-symbol">{surface.symbol}</dt>
+                <dd className="provider-summary">{surface.summary}</dd>
               </div>
             ))}
           </dl>
 
-          <div className="dev-actions">
+          <div className="dev-link-row">
             <a
               href={CHROME_WALLET_SOURCE_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-secondary btn-sm"
+              className="editorial-link"
             >
-              <span>Inspect Provider Source</span>
-              <ArrowUpRightIcon size={15} />
+              <span>Inspect provider source</span>
+              <ArrowUpRightIcon size={14} />
             </a>
             <a
               href={WALLET_HUB_SDK_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-ghost"
+              className="editorial-link editorial-link-muted"
             >
               <span>Wallet Hub SDK</span>
-              <ArrowUpRightIcon size={15} />
+              <ArrowUpRightIcon size={14} />
             </a>
           </div>
         </div>
 
-        <div className="code-panel" aria-label="Arch Wallet provider code example">
-          <div className="code-panel-header">
-            <div className="code-panel-title">
-              <span className="code-lang-dot" aria-hidden="true" />
-              <span>connect-arch-wallet.ts</span>
-            </div>
+        <div className="terminal-frame" aria-label="window.arch provider example">
+          <div className="terminal-bar">
+            <span className="terminal-filename">arch-provider.ts</span>
             <button
               type="button"
               className="copy-btn"
@@ -80,18 +78,18 @@ export function DevelopersSection() {
             >
               {copied ? (
                 <>
-                  <CheckIcon size={14} />
+                  <CheckIcon size={13} />
                   <span>Copied</span>
                 </>
               ) : (
                 <>
-                  <CopyIcon size={14} />
+                  <CopyIcon size={13} />
                   <span>Copy</span>
                 </>
               )}
             </button>
           </div>
-          <pre className="code-pre">
+          <pre className="terminal-code">
             <code>{DEVELOPER_CODE_SNIPPET}</code>
           </pre>
         </div>

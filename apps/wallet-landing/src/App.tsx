@@ -1,10 +1,10 @@
-import { Capabilities } from "./components/Capabilities";
+import { ClosingCta } from "./components/ClosingCta";
+import { CustodySection } from "./components/CustodySection";
 import { DevelopersSection } from "./components/DevelopersSection";
-import { FinalCta } from "./components/FinalCta";
 import { Footer } from "./components/Footer";
 import { Hero } from "./components/Hero";
 import { Navbar } from "./components/Navbar";
-import { PrimeShowcase } from "./components/PrimeShowcase";
+import { PrimeStory } from "./components/PrimeStory";
 import { SecuritySection } from "./components/SecuritySection";
 
 export function App() {
@@ -16,11 +16,11 @@ export function App() {
       <Navbar />
       <main id="main-content">
         <Hero />
-        <PrimeShowcase />
-        <Capabilities />
+        <PrimeStory />
+        <CustodySection />
         <SecuritySection />
         <DevelopersSection />
-        <FinalCta />
+        <ClosingCta />
       </main>
       <Footer />
     </div>

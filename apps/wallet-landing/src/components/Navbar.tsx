@@ -8,8 +8,8 @@ import { ArchMark } from "./ArchMark";
 import { ArrowUpRightIcon, ChromeIcon, CloseIcon, MenuIcon } from "./Icons";
 
 const NAV_LINKS = [
-  { href: "#prime", label: "Prime Flows" },
-  { href: "#features", label: "Onboarding" },
+  { href: "#overview", label: "Overview" },
+  { href: "#custody", label: "Custody" },
   { href: "#security", label: "Security" },
   { href: "#developers", label: "Developers" },
 ] as const;
@@ -20,11 +20,11 @@ export function Navbar() {
   return (
     <header className="site-header">
       <div className="container nav-inner">
-        <a href="#top" className="brand-link" aria-label="Arch Wallet home">
-          <ArchMark size={30} />
-          <span className="brand-wordmark">
-            <span className="brand-name">Arch Wallet</span>
-            <span className="brand-badge">PRIME</span>
+        <a href="#top" className="brand-link" aria-label="Arch Prime Wallet home">
+          <ArchMark size={28} />
+          <span className="brand-lockup">
+            <span className="brand-name">Arch Prime</span>
+            <span className="brand-token">WALLET</span>
           </span>
         </a>
 
@@ -41,18 +41,18 @@ export function Navbar() {
             href={ARCH_PRIME_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="btn-ghost nav-prime-link"
+            className="nav-prime-link"
           >
             <span>Open Arch Prime</span>
-            <ArrowUpRightIcon size={15} />
+            <ArrowUpRightIcon size={14} />
           </a>
           <a
             href={CHROME_WEB_STORE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="btn-primary btn-sm"
+            className="btn-primary btn-sm nav-install-btn"
           >
-            <ChromeIcon size={16} />
+            <ChromeIcon size={15} />
             <span>{PRIMARY_INSTALL_LABEL}</span>
           </a>
           <button
@@ -63,7 +63,7 @@ export function Navbar() {
             aria-controls="mobile-nav-drawer"
             onClick={() => setMenuOpen((prev) => !prev)}
           >
-            {menuOpen ? <CloseIcon size={20} /> : <MenuIcon size={20} />}
+            {menuOpen ? <CloseIcon size={19} /> : <MenuIcon size={19} />}
           </button>
         </div>
       </div>
@@ -102,7 +102,7 @@ export function Navbar() {
                 onClick={() => setMenuOpen(false)}
               >
                 <span>Open Arch Prime</span>
-                <ArrowUpRightIcon size={16} />
+                <ArrowUpRightIcon size={15} />
               </a>
             </div>
           </div>

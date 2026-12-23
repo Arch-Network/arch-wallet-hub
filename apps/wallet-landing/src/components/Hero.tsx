@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef } from "react";
 import {
   ARCH_PRIME_URL,
   CHROME_WEB_STORE_URL,
@@ -6,168 +6,121 @@ import {
   PRIMARY_INSTALL_LABEL,
   WALLET_VERSION,
 } from "../config/links";
-import { WALLET_SCREENS } from "../data/content";
+import { useScrollProgress } from "../motion/useScrollProgress";
 import { ArchMark } from "./ArchMark";
-import {
-  ArrowUpRightIcon,
-  ChromeIcon,
-  CodeIcon,
-  KeyIcon,
-  ShieldCheckIcon,
-} from "./Icons";
+import { ArrowUpRightIcon, ChromeIcon } from "./Icons";
 
 export function Hero() {
-  const [heroScreenIndex, setHeroScreenIndex] = useState(1);
-  const currentScreen = WALLET_SCREENS[heroScreenIndex] ?? WALLET_SCREENS[0];
+  const sectionRef = useRef<HTMLElement | null>(null);
+  useScrollProgress(sectionRef, { mode: "sticky", cssVar: "--p" });
 
   return (
-    <section id="top" className="hero-section">
-      <div className="hero-backdrop" aria-hidden="true" />
-      <div className="container hero-grid">
-        <div className="hero-copy">
-          <a
-            href={GITHUB_RELEASES_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="release-pill"
-          >
-            <span className="status-dot" aria-hidden="true" />
-            <span>Arch Wallet v{WALLET_VERSION}</span>
-            <span className="release-pill-sep" aria-hidden="true">/</span>
-            <span className="release-pill-muted">Chrome Extension</span>
-          </a>
+    <section id="top" ref={sectionRef} className="hero-runway">
+      <div className="hero-sticky">
+        <div className="hero-ambient" aria-hidden="true" />
+        <div className="hero-grid-layer" aria-hidden="true" />
 
-          <h1 className="hero-title">
-            The self-custodial wallet built for{" "}
-            <span className="hero-title-accent">Arch Prime.</span>
-          </h1>
+        <div className="container hero-stage-layout">
+          <div className="hero-copy-block">
+            <div className="hero-eyebrow-lockup">
+              <span className="hero-eyebrow-brand">Arch Prime</span>
+              <span className="brand-token">WALLET</span>
+              <span className="hero-eyebrow-ver">v{WALLET_VERSION}</span>
+            </div>
 
-          <p className="hero-subtitle">
-            Fund BTC and aUSD collateral, track live perps margin health, swap
-            assets, and sign transactions on Arch Network from one fast Chrome
-            extension. Institutional prime brokerage execution without handing
-            over custody of your keys.
-          </p>
+            <h1 className="hero-headline">
+              Prime brokerage,{" "}
+              <span className="hero-headline-accent">self-custodied.</span>
+            </h1>
 
-          <div className="hero-cta-row">
-            <a
-              href={CHROME_WEB_STORE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-primary btn-lg"
-            >
-              <ChromeIcon size={19} />
-              <span>{PRIMARY_INSTALL_LABEL}</span>
-            </a>
+            <p className="hero-lead">
+              The Chrome extension for trading perps, funding BTC and aUSD, and
+              signing securely on Arch Network.
+            </p>
 
-            <a
-              href={ARCH_PRIME_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-secondary btn-lg"
-            >
-              <span>Launch Arch Prime</span>
-              <ArrowUpRightIcon size={17} />
-            </a>
+            <div className="hero-actions">
+              <a
+                href={CHROME_WEB_STORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-primary btn-lg"
+              >
+                <ChromeIcon size={18} />
+                <span>{PRIMARY_INSTALL_LABEL}</span>
+              </a>
+              <a
+                href={ARCH_PRIME_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-secondary btn-lg"
+              >
+                <span>Open Arch Prime</span>
+                <ArrowUpRightIcon size={16} />
+              </a>
+            </div>
+
+            <p className="hero-subnote">
+              Chrome, Brave, Arc, and Edge.{" "}
+              <a
+                href={GITHUB_RELEASES_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-link"
+              >
+                Download signed release on GitHub
+              </a>
+              .
+            </p>
           </div>
 
-          <p className="hero-secondary-note">
-            Works on Chrome, Brave, Arc, and Edge. Prefer manual install?{" "}
-            <a
-              href={GITHUB_RELEASES_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-link"
-            >
-              Download signed build on GitHub
-            </a>
-            .
-          </p>
-
-          <div className="hero-trust-grid" aria-label="Core guarantees">
-            <div className="trust-item">
-              <span className="trust-icon">
-                <KeyIcon size={16} />
-              </span>
-              <div>
-                <div className="trust-label">Self-custodial keys</div>
-                <div className="trust-detail">Passkey, email, or local seed</div>
-              </div>
-            </div>
-            <div className="trust-item">
-              <span className="trust-icon">
-                <ShieldCheckIcon size={16} />
-              </span>
-              <div>
-                <div className="trust-label">Protected signing</div>
-                <div className="trust-detail">Origin checks & spend caps</div>
-              </div>
-            </div>
-            <div className="trust-item">
-              <span className="trust-icon">
-                <CodeIcon size={16} />
-              </span>
-              <div>
-                <div className="trust-label">Open source</div>
-                <div className="trust-detail">Inspectable on GitHub</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="hero-stage">
-          <div className="extension-frame">
-            <div className="extension-chrome-bar" aria-hidden="true">
-              <div className="chrome-bar-left">
-                <span className="chrome-dot" />
-                <span className="chrome-dot" />
-                <span className="chrome-dot" />
-              </div>
-              <div className="chrome-bar-pill">
-                <ArchMark size={13} framed={false} />
-                <span>app.arch.network</span>
-              </div>
-              <div className="chrome-bar-right">
-                <span className="chrome-ext-active" title="Arch Wallet pinned">
-                  <ArchMark size={12} framed={false} />
-                </span>
-              </div>
-            </div>
-
-            <div className="extension-viewport">
+          <div className="hero-visual-trio" aria-label="Arch Prime Wallet screens">
+            <figure className="hero-side-frame hero-side-left" aria-hidden="true">
               <img
-                src={currentScreen.image}
-                alt={currentScreen.imageAlt}
+                src="/images/1-dashboard-dark.png"
+                alt=""
                 width={400}
                 height={640}
-                className="extension-screenshot"
-                fetchPriority="high"
+                className="hero-screen-img"
               />
-            </div>
-          </div>
+            </figure>
 
-          <div
-            className="hero-screen-switcher"
-            role="tablist"
-            aria-label="Preview Arch Wallet screens"
-          >
-            {WALLET_SCREENS.map((screen, index) => {
-              const active = index === heroScreenIndex;
-              return (
-                <button
-                  key={screen.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  className={`hero-switch-btn${active ? " is-active" : ""}`}
-                  onClick={() => setHeroScreenIndex(index)}
-                >
-                  {screen.tabLabel}
-                </button>
-              );
-            })}
+            <figure className="hero-focal-frame">
+              <div className="browser-bezel-bar" aria-hidden="true">
+                <div className="bezel-dots">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <div className="bezel-origin">
+                  <ArchMark size={11} framed={false} />
+                  <span>app.arch.network</span>
+                </div>
+                <div className="bezel-ext-chip">
+                  <ArchMark size={11} framed={false} />
+                </div>
+              </div>
+              <div className="hero-focal-viewport">
+                <img
+                  src="/images/2-prime-portfolio-dark.png"
+                  alt="Arch Prime Wallet extension displaying live perps account equity, margin ratio, and open BTC-PERP and SOL-PERP positions"
+                  width={400}
+                  height={640}
+                  className="hero-screen-img"
+                  fetchPriority="high"
+                />
+              </div>
+            </figure>
+
+            <figure className="hero-side-frame hero-side-right" aria-hidden="true">
+              <img
+                src="/images/3-btc-deposit-dark.png"
+                alt=""
+                width={400}
+                height={640}
+                className="hero-screen-img"
+              />
+            </figure>
           </div>
-          <p className="hero-stage-caption">{currentScreen.caption}</p>
         </div>
       </div>
     </section>
