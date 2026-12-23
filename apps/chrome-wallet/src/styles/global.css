@@ -4284,6 +4284,15 @@ button.address-chip-link:hover {
   flex: 1;
 }
 
+.approve-passkey-status {
+  flex-shrink: 0;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border-primary);
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
 /* ═══════════════════ Activity Filter ═══════════════════ */
 
 .history-filter {

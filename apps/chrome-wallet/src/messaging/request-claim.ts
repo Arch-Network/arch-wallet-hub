@@ -7,7 +7,10 @@
  * was answered while the user was at the signing prompt.
  */
 
+import { withTimeout } from "../utils/timeout";
 import type { ClaimResult } from "./pending-requests";
+
+const ANSWER_TIMEOUT_MS = 20_000;
 
 const REFUSED: Record<Extract<ClaimResult, { ok: false }>["reason"], string> = {
   "in-flight": "This request is already being processed in another wallet window.",
@@ -48,7 +51,7 @@ export async function claimRequest(
 
   const ask = async (message: ClaimMessage): Promise<unknown> => {
     try {
-      return await send(message);
+      return await withTimeout(send(message), ANSWER_TIMEOUT_MS, "No answer from the service worker");
     } catch {
       return null; // no answer: treated as refused
     }

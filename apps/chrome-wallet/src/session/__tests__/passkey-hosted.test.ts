@@ -87,6 +87,36 @@ describe("waiting on the passkey window", () => {
     expect(notified).toHaveBeenCalledTimes(2);
   });
 
+  it("brings the passkey window to the front once it is ready", async () => {
+    const outcome = new HostedWebauthnStamper().stamp("payload").catch((err: unknown) => err);
+    await vi.waitFor(() => expect(windowsUpdate).toHaveBeenCalledWith(7, { focused: true }));
+    getPasskeyWait()!.cancel();
+    await outcome;
+  });
+
+  it("activates the tab and raises its window when a popup window can't be opened", async () => {
+    const tabsUpdate = vi.fn(async () => ({ id: 11, windowId: 3 }));
+    const tabsRemove = vi.fn(async () => {
+      windowOpen = false;
+    });
+    Object.assign(chrome.windows, { create: undefined });
+    Object.assign(chrome.tabs, {
+      create: vi.fn(async () => ({ id: 11 })),
+      update: tabsUpdate,
+      remove: tabsRemove,
+    });
+
+    const outcome = new HostedWebauthnStamper().stamp("payload").catch((err: unknown) => err);
+    await vi.waitFor(() => expect(windowsUpdate).toHaveBeenCalledWith(3, { focused: true }));
+    expect(tabsUpdate).toHaveBeenCalledWith(11, { active: true });
+    getPasskeyWait()!.cancel();
+    await outcome;
+
+    // Closing must take the tab only, never the user's browser window.
+    expect(tabsRemove).toHaveBeenCalledWith(11);
+    expect(windowsRemove).not.toHaveBeenCalled();
+  });
+
   it("still reports a window the user closed themselves as closed, not cancelled", async () => {
     const outcome = new HostedWebauthnStamper().stamp("payload").catch((err: unknown) => err);
     await vi.waitFor(() => expect(getPasskeyWait()).not.toBeNull());

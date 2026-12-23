@@ -251,6 +251,9 @@ async function runHostedPasskey(request: CeremonyRequest): Promise<CeremonyResul
         func: installPasskeyCeremony,
         args: [request],
       });
+      // `focused: true` at creation is not always honored, and the
+      // ceremony waits on a click in that window.
+      await focusPasskeyPage(opened);
       const started = Date.now();
       for (;;) {
         if (cancelled) throw new Error(PASSKEY_CANCELLED_MESSAGE);
@@ -289,8 +292,13 @@ async function runHostedPasskey(request: CeremonyRequest): Promise<CeremonyResul
 
 async function focusPasskeyPage(opened: { tabId: number; windowId?: number }): Promise<void> {
   try {
-    if (opened.windowId != null) await chrome.windows.update(opened.windowId, { focused: true });
-    else await chrome.tabs.update(opened.tabId, { active: true });
+    if (opened.windowId != null) {
+      await chrome.windows.update(opened.windowId, { focused: true });
+      return;
+    }
+    // Tab fallback: activating the tab doesn't raise the window it's in.
+    const tab = await chrome.tabs?.update?.(opened.tabId, { active: true });
+    if (tab?.windowId != null) await chrome.windows?.update?.(tab.windowId, { focused: true });
   } catch {
     /* the window is already gone; the poll reports that */
   }

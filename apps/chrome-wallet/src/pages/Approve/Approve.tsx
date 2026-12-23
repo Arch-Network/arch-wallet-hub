@@ -10,7 +10,7 @@
  *           until icons and copy land).
  */
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { useParams } from "react-router-dom";
 import { computeDisplayHash } from "@arch-network/wallet-hub-sdk";
 import { useWallet } from "../../hooks/useWallet";
@@ -78,6 +78,7 @@ import {
   EmailSessionNeededError,
 } from "../../session/ensure-signing-session";
 import SessionBootstrapper from "../../session/SessionBootstrapper";
+import { getPasskeyWait, subscribePasskeyWait } from "../../session/passkey-wait";
 import { ARCH_PRIME_APP_URL } from "../../prime/types";
 import { assessOriginRisk, hostnameFromOrigin } from "../../utils/phishing";
 import { resolveName, resolvePrimaryName } from "../../utils/name-service";
@@ -896,6 +897,7 @@ export default function Approve() {
   // approve handler.
   const [otpAccount, setOtpAccount] = useState<WalletAccount | null>(null);
   const [originRefusal, setOriginRefusal] = useState<string | null>(null);
+  const passkeyWait = useSyncExternalStore(subscribePasskeyWait, getPasskeyWait);
   // Refs, not state: a second click can land before `loading` renders.
   const approvingRef = useRef(false);
   const claimRef = useRef<RequestClaim | null>(null);
@@ -1620,7 +1622,8 @@ export default function Approve() {
       throw new Error(`Unsupported request type: ${request.type}`);
     } catch (e: any) {
       // Only errors with nothing sent land here, so it can be approved again.
-      await claimRef.current?.release();
+      // Not awaited: a silent worker must not keep the button loading.
+      void claimRef.current?.release();
       claimRef.current = null;
       if (e instanceof EmailSessionNeededError) {
         // Don't bounce the user out of the approve flow. Mount the
@@ -2018,6 +2021,12 @@ export default function Approve() {
         />
       )}
 
+      {loading && passkeyWait && (
+        <div className="approve-passkey-status" role="status">
+          Waiting for passkey approval. Check the passkey tab.
+        </div>
+      )}
+
       <div className="approve-footer">
         <button
           className="btn btn-secondary"
@@ -2074,7 +2083,7 @@ export default function Approve() {
           }
         >
           {loading
-            ? "Processing..."
+            ? passkeyWait ? "Waiting..." : "Processing..."
             : approveLabel}
         </button>
       </div>

@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * The Approve page around three failures that must not look like
- * success: a connection that wasn't saved, a spend cap that refuses, and
- * a request the wallet can't decode.
+ * The Approve page around failures that must not look like success: a
+ * connection that wasn't saved, a spend cap that refuses, a request the
+ * wallet can't decode, and a service worker or passkey that hasn't answered.
  *
  * Renders the real page; the wallet, the indexer and the service worker's
  * answers are faked.
@@ -33,12 +33,16 @@ const h = vi.hoisted(() => {
     signed: 0,
     closed: 0,
     workerRestarted: false,
+    /** Runs while the signer is busy: the passkey prompt, or a failure. */
+    signing: async (): Promise<void> => {},
+    releaseAnswers: true,
   };
   (globalThis as any).chrome = {
     storage: { session: area(() => ({})), local: area(() => h.local) },
     runtime: {
       sendMessage: async (message: any, done?: (answer: unknown) => void) => {
         h.sent.push(message);
+        if (message.type === "RELEASE_REQUEST" && !h.releaseAnswers) return new Promise(() => {});
         const answer =
           message.type === "GET_PENDING_REQUEST" ? h.request
           : message.type === "APPROVE_CONNECT" ? h.connectAnswer
@@ -80,6 +84,7 @@ vi.mock("../../../utils/indexer", async (importOriginal) => ({
 vi.mock("../../../signers/Signer", () => ({
   signerForAccount: () => ({
     signArchMessageHash: async () => {
+      await h.signing();
       h.signed++;
       return { signature64Hex: "ab".repeat(64) };
     },
@@ -91,6 +96,7 @@ vi.mock("../../../utils/wallet-autoclose", async (importOriginal) => ({
 }));
 
 const { default: Approve } = await import("../Approve");
+const { setPasskeyWait } = await import("../../../session/passkey-wait");
 
 const ORIGIN = "https://dapp.example";
 const ACCOUNT = {
@@ -147,6 +153,8 @@ beforeEach(() => {
   h.signed = 0;
   h.closed = 0;
   h.workerRestarted = false;
+  h.signing = async () => {};
+  h.releaseAnswers = true;
   h.preview = async () => ({ ok: true });
   h.authorize = async () => ({ ok: true });
   vi.stubGlobal("fetch", async () => {
@@ -375,5 +383,46 @@ describe("Arch Prime's blind-signing exemption", () => {
     expect(checkbox()).not.toBeNull();
     expect(button("Approve")).toBeUndefined();
     expect(button("Sign anyway")!.disabled).toBe(true);
+  });
+});
+
+describe("while approving", () => {
+  const HASH = { messageHashHex: "ab".repeat(32) };
+  const approve = async () => {
+    await open("SIGN_ARCH_MESSAGE_HASH", HASH);
+    checkbox().click();
+    await settle();
+    button("Sign anyway")!.click();
+    await settle();
+  };
+
+  it("says when it is waiting on the passkey, not just Processing", async () => {
+    let answer!: () => void;
+    h.signing = () => new Promise<void>((resolve) => (answer = resolve));
+    await approve();
+    expect(button("Processing...")).toBeDefined();
+
+    setPasskeyWait({ focus() {}, cancel() {} });
+    await settle();
+    expect(el.textContent).toContain("Waiting for passkey approval. Check the passkey tab.");
+    expect(button("Processing...")).toBeUndefined();
+
+    setPasskeyWait(null);
+    await settle();
+    expect(el.textContent).not.toContain("Waiting for passkey approval");
+    expect(button("Processing...")).toBeDefined();
+    answer();
+    await settle();
+  });
+
+  it("stops loading after a failure even if the release is never answered", async () => {
+    h.releaseAnswers = false;
+    h.signing = async () => {
+      throw new Error("Passkey confirmation was cancelled.");
+    };
+    await approve();
+    expect(sentTypes()).toContain("RELEASE_REQUEST");
+    expect(el.textContent).toContain("Passkey confirmation was cancelled.");
+    expect(button("Sign anyway")!.disabled).toBe(false);
   });
 });
