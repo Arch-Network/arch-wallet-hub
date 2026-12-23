@@ -8,7 +8,7 @@ import {
   SECURITY_DOC_URL,
   WALLET_HUB_SDK_URL,
 } from "../config/links";
-import { ArchMark } from "./ArchMark";
+import { ArchMark, ArchPrimeStackedMark } from "./ArchMark";
 import { ChromeIcon, GitHubIcon } from "./Icons";
 
 export function Footer() {
@@ -17,11 +17,9 @@ export function Footer() {
       <div className="container footer-top">
         <div className="footer-brand">
           <a href="#top" className="brand-link" aria-label="Arch Prime Wallet top">
-            <ArchMark size={26} />
-            <span className="brand-lockup">
-              <span className="brand-name">Arch Prime</span>
-              <span className="brand-token">WALLET</span>
-            </span>
+            <ArchPrimeStackedMark height={34} />
+            <span className="brand-divider" aria-hidden="true" />
+            <span className="brand-token">WALLET</span>
           </a>
           <p className="footer-note">
             Self-custodial Chrome extension for Arch Prime.

@@ -4,7 +4,7 @@ import {
   CHROME_WEB_STORE_URL,
   PRIMARY_INSTALL_LABEL,
 } from "../config/links";
-import { ArchMark } from "./ArchMark";
+import { ArchPrimeStackedMark } from "./ArchMark";
 import { ArrowUpRightIcon, ChromeIcon, CloseIcon, MenuIcon } from "./Icons";
 
 const NAV_LINKS = [
@@ -21,11 +21,9 @@ export function Navbar() {
     <header className="site-header">
       <div className="container nav-inner">
         <a href="#top" className="brand-link" aria-label="Arch Prime Wallet home">
-          <ArchMark size={28} />
-          <span className="brand-lockup">
-            <span className="brand-name">Arch Prime</span>
-            <span className="brand-token">WALLET</span>
-          </span>
+          <ArchPrimeStackedMark height={36} />
+          <span className="brand-divider" aria-hidden="true" />
+          <span className="brand-token">WALLET</span>
         </a>
 
         <nav className="nav-links" aria-label="Primary">
