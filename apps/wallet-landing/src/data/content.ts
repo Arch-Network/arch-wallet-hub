@@ -1,222 +1,78 @@
-export interface StoryChapter {
-  id: string;
-  numeral: "I" | "II" | "III" | "IV";
-  label: string;
-  kicker: string;
-  headline: string;
-  body: string;
-  specs: string[];
-  image: string;
-  imageAlt: string;
-}
-
-export const STORY_CHAPTERS: readonly StoryChapter[] = [
+export const SCREENS = [
   {
-    id: "dashboard",
-    numeral: "I",
-    label: "Dashboard",
-    kicker: "Unified Balance",
-    headline: "Spot assets and Prime equity in one place.",
-    body: "See Bitcoin, ARCH, APL tokens, Runes, and your Arch Prime account together. Send, receive, and swap aBTC or aUSD without leaving the toolbar.",
-    specs: [
-      "Live USD valuation across Bitcoin and Arch Mainnet",
-      "Direct Send, Receive, and in-wallet Swap",
-      "Instant Prime equity and PnL status at a glance",
-    ],
-    image: "/images/1-dashboard-dark.png",
-    imageAlt:
-      "Arch Prime Wallet dark mode dashboard showing $19,282.25 balance, Send, Receive, and Swap actions, and live Arch Prime equity",
+    id: "balances",
+    title: "Your balances",
+    body: "Bitcoin, ARCH, APL tokens and Runes, with a dollar total where there's a price. Send, receive and swap from the same screen.",
+    image: "/images/wallet-home.png",
+    alt: "Wallet home screen with a $22,910.00 total, Send, Receive and Swap buttons, and Bitcoin and ARCH balances",
   },
   {
     id: "prime",
-    numeral: "II",
-    label: "Prime",
-    kicker: "Live Margin",
-    headline: "Perps health right in your browser bar.",
-    body: "Check account equity, free collateral, withdrawable balance, margin ratio, and open cross or isolated positions in real time, then open Arch Prime in one click.",
-    specs: [
-      "Equity, unrealized PnL, and maintenance margin",
-      "Open positions with mark price and liquidation distance",
-      "Direct handoff to app.arch.network for order execution",
-    ],
-    image: "/images/2-prime-portfolio-dark.png",
-    imageAlt:
-      "Arch Prime Wallet portfolio screen showing $14,820.50 perps equity, 18.4% healthy margin ratio, and open BTC-PERP and SOL-PERP positions",
+    title: "Your Arch Prime account",
+    body: "Equity, free collateral, margin ratio and every open position, with its liquidation price. The view is read-only. When you want to place or close a trade, one button takes you to Arch Prime.",
+    image: "/images/prime-account.png",
+    alt: "Arch Prime account screen with $14,820.50 equity, an 18.4% margin ratio, and open BTC and SOL perp positions",
   },
   {
-    id: "btc-deposit",
-    numeral: "III",
-    label: "BTC Deposit",
-    kicker: "Native BTC Bridge",
-    headline: "Bridge Bitcoin straight into Prime collateral.",
-    body: "Move native BTC into your Arch Prime Main account as aBTC directly from the extension. Bridge limits, fees, and confirmation timing are shown upfront before you sign.",
-    specs: [
-      "Deposit, Withdraw, and Transfer in one funding flow",
-      "Transparent bridge limits and fee disclosure",
-      "Settles as aBTC in three Bitcoin confirmations",
-    ],
-    image: "/images/3-btc-deposit-dark.png",
-    imageAlt:
-      "Arch Prime Wallet BTC deposit screen with 0.05 BTC amount, bridge fee notice, and Review deposit button",
+    id: "funding",
+    title: "Deposits and withdrawals",
+    body: "Send BTC and it lands in your Prime account as aBTC after three confirmations. Or send USDC on Ethereum to your own deposit address and it arrives as aUSD. You see the limits and the bridge fee before you commit.",
+    image: "/images/fund-btc.png",
+    alt: "Fund Arch Prime screen with a 0.05 BTC deposit, the bridge fee, and a Review deposit button",
   },
-  {
-    id: "ausd-deposit",
-    numeral: "IV",
-    label: "aUSD Deposit",
-    kicker: "Stablecoin Funding",
-    headline: "Fund aUSD from Ethereum USDC in seconds.",
-    body: "Scan a QR code or copy your dedicated Ethereum USDC address to credit aUSD directly to your Perps account for margin trading, lending, or borrowing.",
-    specs: [
-      "Dedicated Ethereum USDC deposit address",
-      "One-click copy and scannable QR for desk transfers",
-      "Clear asset and minimum deposit guardrails",
-    ],
-    image: "/images/4-ausd-deposit-dark.png",
-    imageAlt:
-      "Arch Prime Wallet aUSD deposit screen with QR code, Ethereum USDC deposit address, and Copy address button",
-  },
-];
+] as const;
 
-export interface CustodyRow {
-  numeral: string;
-  title: string;
-  mechanism: string;
-  description: string;
+export const KEY_OPTIONS = [
+  {
+    title: "Passkey or email",
+    body: "Sign in with iCloud Keychain, 1Password, a security key, or a code we email you. Your key is held by Turnkey in a secure enclave, and Arch never sees it.",
+  },
+  {
+    title: "Recovery phrase",
+    body: "Create or import 12 words. They're encrypted on your computer with your wallet password. If you lose both, we can't get them back for you.",
+  },
+  {
+    title: "A wallet you already have",
+    body: "Link Xverse, UniSat or Phantom and keep approving there. You can also add an address as watch-only.",
+  },
+] as const;
+
+export const SIGNING_CHECKS = [
+  {
+    title: "Phishing sites",
+    body: "The site's address is compared with a list of known phishing sites and with lookalikes of ours, such as a Cyrillic “с” in arch.network. The list ships with the extension, so the check runs on your computer.",
+  },
+  {
+    title: "Transfers",
+    body: "You see the amount, the recipient and the fee, read from the transaction itself.",
+  },
+  {
+    title: "Blind signing",
+    body: "Some requests are only a hash. For those you get a red warning and have to tick a box before you can sign.",
+  },
+  {
+    title: "Daily caps",
+    body: "Give any connected site a daily cap in ARCH or BTC. Changing the cap takes your password.",
+  },
+] as const;
+
+export const CODE_SAMPLE = `const wallet = window.arch;
+if (!wallet?.isArchWallet) {
+  throw new Error("Arch Prime Wallet isn't installed");
 }
 
-export const CUSTODY_ROWS: readonly CustodyRow[] = [
-  {
-    numeral: "I",
-    title: "Passkey or Email",
-    mechanism: "Turnkey non-custodial enclaves",
-    description:
-      "Sign in with iCloud Keychain, 1Password, a hardware security key, or an email code. Private keys stay isolated in Turnkey and are never exposed to Arch.",
-  },
-  {
-    numeral: "II",
-    title: "12-Word Recovery Phrase",
-    mechanism: "Local encrypted vault",
-    description:
-      "Generate or import a standard BIP-39 phrase encrypted directly on your machine and unlocked only with your wallet password.",
-  },
-  {
-    numeral: "III",
-    title: "Linked Wallets",
-    mechanism: "External signer bridge",
-    description:
-      "Connect Xverse, UniSat, or Phantom alongside Ethereum or Solana sign-in, or watch desk addresses while keys remain in your existing wallet.",
-  },
-];
+const account = await wallet.connect();
+const balance = await wallet.getBalance();
 
-export interface SecurityRule {
-  numeral: string;
-  label: string;
-  title: string;
-  detail: string;
-}
-
-export const SECURITY_RULES: readonly SecurityRule[] = [
-  {
-    numeral: "I",
-    label: "Origin Guard",
-    title: "Offline phishing and Punycode detection",
-    detail:
-      "Every approval inspects the requesting hostname against an offline blocklist, flags IDN Punycode, and scores visual lookalikes without phoning home.",
-  },
-  {
-    numeral: "II",
-    label: "Spend Policy",
-    title: "Per-site daily spend caps",
-    detail:
-      "Cap daily ARCH and Bitcoin outflows per connected site. Limits are enforced inside the extension service worker and locked behind your password.",
-  },
-  {
-    numeral: "III",
-    label: "Clear Intent",
-    title: "Human-readable transaction approvals",
-    detail:
-      "Bitcoin PSBTs, ARCH transfers, and APL token calls are decoded into exact amounts, recipients, and fees before you confirm.",
-  },
-  {
-    numeral: "IV",
-    label: "Blind-Sign Gate",
-    title: "Explicit warnings on opaque payloads",
-    detail:
-      "Untrusted third-party sites requesting raw hashes or undecodable message signatures trigger a clear blind-signing warning.",
-  },
-];
-
-export interface ClosingStep {
-  number: string;
-  title: string;
-  detail: string;
-}
-
-export const CLOSING_STEPS: readonly ClosingStep[] = [
-  {
-    number: "01",
-    title: "Install in Chrome",
-    detail:
-      "Add Arch Prime Wallet from the Chrome Web Store or download a signed release archive from GitHub.",
-  },
-  {
-    number: "02",
-    title: "Create or link keys",
-    detail:
-      "Onboard with a Turnkey passkey, email code, local 12-word recovery phrase, or linked Bitcoin wallet.",
-  },
-  {
-    number: "03",
-    title: "Fund BTC or aUSD",
-    detail:
-      "Bridge native Bitcoin to aBTC or deposit Ethereum USDC as aUSD directly inside the extension.",
-  },
-  {
-    number: "04",
-    title: "Trade on Arch Prime",
-    detail:
-      "Track live margin health, swap, lend, borrow, and approve every signature with clear decoded intent.",
-  },
-];
-
-export const DEVELOPER_CODE_SNIPPET = `const provider = window.arch;
-if (!provider?.isArchWallet) {
-  throw new Error("Install Arch Prime Wallet to connect.");
-}
-
-// Connect and inspect the active Bitcoin + Arch account
-const account = await provider.connect();
-const balance = await provider.getBalance();
-
-// Verified ARCH transfer (decoded in the approve window)
-const { txid } = await provider.sendTransfer({
-  to: recipientArchAddress,
-  lamports: "250000000",
+const { txid } = await wallet.sendTransfer({
+  to: recipient,
+  lamports: "250000000", // 0.25 ARCH
 });
 
-// 64-byte Schnorr signature for custom Arch programs
-const { signature64Hex } = await provider.signArchMessageHash(messageHash);
+// messageHash is 32 bytes
+const { signature64Hex } =
+  await wallet.signArchMessageHash(messageHash);
 
-provider.on("accountChanged", (next) => {
-  console.log("Active account:", next?.archAddress);
+wallet.on("accountChanged", (next) => {
+  console.log(next?.archAddress);
 });`;
-
-export interface ProviderSurface {
-  symbol: string;
-  summary: string;
-}
-
-export const PROVIDER_SURFACES: readonly ProviderSurface[] = [
-  {
-    symbol: "window.arch",
-    summary: "Accounts, balances, ARCH and APL token transfers, and message signing.",
-  },
-  {
-    symbol: "signArchMessageHash()",
-    summary: "64-byte Schnorr signatures compatible with @arch-network/arch-sdk.",
-  },
-  {
-    symbol: "window.bitcoinArch",
-    summary: "Dedicated Bitcoin PSBT provider with Wallet Standard registration.",
-  },
-];
