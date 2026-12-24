@@ -247,6 +247,37 @@ export type CreateTurnkeyEmailWalletRequest = {
 
 // ── Recovery (Phase 1.10) ───────────────────────────────────────────────
 
+export type RecoveryEmailStatusResponse = {
+  recoveryEmailMasked: string | null;
+  pendingEmailMasked: string | null;
+  verified: boolean;
+  needsConfirmation: boolean;
+};
+
+export type StartRecoveryEmailConfirmRequest = {
+  email: string;
+  /** Present when resending on an existing confirmation challenge. */
+  challengeId?: string;
+};
+
+export type StartRecoveryEmailConfirmResponse = {
+  challengeId: string;
+  otpEncryptionTargetBundle: string;
+  emailMasked: string;
+  expiresAt: string;
+  alreadyVerified: boolean;
+};
+
+export type VerifyRecoveryEmailConfirmRequest = {
+  challengeId: string;
+  encryptedOtpBundle: string;
+};
+
+export type VerifyRecoveryEmailConfirmResponse = {
+  verified: boolean;
+  recoveryEmailMasked: string;
+};
+
 export type InitRecoveryEmailRequest = {
   /** Recovery email the user is supplying; the Hub finds matching wallets. */
   email: string;
