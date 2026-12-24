@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWallet } from "../../hooks/useWallet";
+import { AUTO_LOCK_OPTIONS, staysUnlockedWhenScreenLocks } from "../../state/auto-lock";
 import { walletStore } from "../../state/wallet-store";
 import { invalidateClientCache } from "../../utils/sdk";
 import { truncateAddress } from "../../utils/format";
@@ -44,15 +45,6 @@ const THEME_OPTIONS: { id: ThemePreference; label: string }[] = [
 const OPEN_AS_OPTIONS: { id: OpenAsMode; label: string }[] = [
   { id: "popup", label: "Popup" },
   { id: "sidepanel", label: "Side Panel" },
-];
-
-const AUTO_LOCK_OPTIONS: { value: number; label: string }[] = [
-  { value: 1, label: "1 minute" },
-  { value: 5, label: "5 minutes" },
-  { value: 15, label: "15 minutes" },
-  { value: 30, label: "30 minutes" },
-  { value: 60, label: "1 hour" },
-  { value: 240, label: "4 hours" },
 ];
 
 function isHttpsUrl(url: string): boolean {
@@ -301,6 +293,9 @@ export default function Settings() {
             </select>
             <div style={{ marginTop: 4, fontSize: 11, color: "var(--text-muted)" }}>
               Locks the wallet after this much inactivity.
+              {staysUnlockedWhenScreenLocks(state.autoLockMinutes ?? 60)
+                ? " Locking your screen won't lock it. Quitting the browser will."
+                : " Locking your screen or quitting the browser locks it too."}
             </div>
           </div>
 

@@ -16,11 +16,20 @@ export async function bootBackground(state: StoredState, tabs: object[] = []) {
   const onMessage = event();
   const onAlarm = event();
   const onWindowRemoved = event();
+  const onIdleState = event();
+  const alarms = new Map<string, { name: string; scheduledTime: number }>();
   const sendToTab = vi.fn(async (_tabId: number, _message: any): Promise<unknown> => undefined);
   let windows = 0;
   Object.assign(chrome, {
     action: { onClicked: event(), setPopup: async () => {} },
-    alarms: { create() {}, clear: async () => true, onAlarm },
+    alarms: {
+      create: (name: string, { delayInMinutes = 1 }: { delayInMinutes?: number }) =>
+        void alarms.set(name, { name, scheduledTime: Date.now() + delayInMinutes * 60_000 }),
+      get: async (name: string) => alarms.get(name),
+      clear: async (name: string) => alarms.delete(name),
+      onAlarm,
+    },
+    idle: { setDetectionInterval() {}, onStateChanged: onIdleState },
     runtime: {
       id: "ext",
       getURL: (path: string) => `chrome-extension://ext${path}`,
@@ -75,6 +84,10 @@ export async function bootBackground(state: StoredState, tabs: object[] = []) {
     sendToTab,
     keystore,
     pendingRequestsStore,
+    /** When the alarm is due, as `Date.now()` counts. */
+    alarmDue: (name: string) => alarms.get(name)?.scheduledTime,
+    /** The computer going idle, locking its screen, or coming back. */
+    idleState: (state: "idle" | "locked" | "active") => onIdleState.listeners[0](state),
     runAlarm: (name: string) => onAlarm.listeners[0]({ name }),
     closeWindow: (windowId: number) => onWindowRemoved.listeners[0](windowId),
   };

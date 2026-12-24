@@ -299,7 +299,7 @@ export interface AppState {
   // Persistent labeled contacts.
   contacts: Contact[];
 
-  /** Idle minutes before the wallet auto-locks. Default 60 (matches Turnkey session ceiling). */
+  /** Idle minutes before the wallet auto-locks. Default 60. Signing sessions last as long. */
   autoLockMinutes: number;
 
   /** Opt-in error reporting (Sentry). Off by default. */

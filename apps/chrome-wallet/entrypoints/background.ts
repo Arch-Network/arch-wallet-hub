@@ -4,6 +4,7 @@
 import "../src/utils/buffer-polyfill";
 import { walletStore } from "../src/state/wallet-store";
 import { refundRequestSpend } from "../src/state/wallet-vault";
+import { staysUnlockedWhenScreenLocks } from "../src/state/auto-lock";
 import { OPEN_AS_KEY, readOpenAsPreference } from "../src/state/open-as-preference";
 import { pendingRequestsStore } from "../src/messaging/pending-requests";
 import { isPendingRequestOverdue } from "../src/messaging/request-timing";
@@ -193,10 +194,7 @@ async function syncDiagnosticsFromStorage(): Promise<void> {
   }
 }
 
-/**
- * Reschedule the rolling auto-lock alarm. Called on every user-driven
- * unlock event and every chrome.idle transition back to "active".
- */
+/** Restart the auto-lock countdown. Called on unlock and on user activity. */
 async function rescheduleAutoLock(): Promise<void> {
   try {
     const state = await walletStore.getState();
@@ -210,6 +208,22 @@ async function rescheduleAutoLock(): Promise<void> {
   } catch {
     /* ignore */
   }
+}
+
+/**
+ * The user is back. An alarm that came due while the computer slept may not
+ * have fired yet, and restarting it would keep the wallet open past its time.
+ */
+async function onUserActive(): Promise<void> {
+  const alarm = await chrome.alarms.get(AUTO_LOCK_ALARM);
+  if (alarm && alarm.scheduledTime <= Date.now()) await lockNow();
+  else await rescheduleAutoLock();
+}
+
+/** Locks when the setting can't be read. */
+async function onScreenLocked(): Promise<void> {
+  const minutes = await walletStore.getState().then((state) => state.autoLockMinutes, () => 0);
+  if (!staysUnlockedWhenScreenLocks(minutes)) await lockNow();
 }
 
 const siteAccessDeps: SiteAccessDeps = {
@@ -706,9 +720,9 @@ export default defineBackground(() => {
   if (chrome.idle?.onStateChanged) {
     chrome.idle.onStateChanged.addListener(async (state) => {
       if (state === "locked") {
-        await lockNow();
+        await onScreenLocked();
       } else if (state === "active") {
-        rescheduleAutoLock();
+        await onUserActive();
       }
     });
   }
@@ -806,7 +820,7 @@ export default defineBackground(() => {
           sendResponse({ ok: false });
           return false;
         }
-        rescheduleAutoLock();
+        void onUserActive();
         sendResponse({ ok: true });
         return false;
       }
