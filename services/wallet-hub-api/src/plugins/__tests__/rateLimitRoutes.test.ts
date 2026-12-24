@@ -8,6 +8,7 @@ import { registerSessionAuth } from "../sessionAuth.js";
 import { registerAuthSessionRoutes } from "../../routes/authSessions.js";
 import { registerSigningRequestRoutes } from "../../routes/signingRequests.js";
 import { registerRecoveryRoutes } from "../../routes/recovery.js";
+import { registerRecoveryEmailConfirmRoutes } from "../../routes/recoveryEmailConfirm.js";
 import { registerIndexerRoutes } from "../../routes/indexer.js";
 
 /**
@@ -47,6 +48,9 @@ async function buildServer(mode: "enforce" | "log", logs: any[] = [], enforceGro
   await app.register(registerAuthSessionRoutes, { prefix: "/v1" });
   await app.register(registerSigningRequestRoutes, { prefix: "/v1" });
   await app.register(registerRecoveryRoutes, { prefix: "/v1" });
+  await app.register(async (scoped) => {
+    registerRecoveryEmailConfirmRoutes(scoped);
+  }, { prefix: "/v1" });
   await app.register(registerIndexerRoutes, { prefix: "/v1" });
   app.get("/v1/plain", async () => ({ ok: true }));
   for (const url of ["/v1/health", "/v1/health/ready", "/v1/docs/json", "/documentation/json"]) {
@@ -97,6 +101,16 @@ describe("route-group rate limits, registered like production", () => {
     const statuses = await hitN(app, max + 1, "POST", "/v1/recovery/email/init");
     expect(statuses.slice(0, max)).not.toContain(429);
     expect(statuses[max]).toBe(429);
+    await app.close();
+  });
+
+  it("recovery email confirmation routes use the recovery limit", async () => {
+    const app = await buildServer("enforce");
+    const max = RATE_LIMITS.recovery.max;
+    const first = await hit(app, "POST", "/v1/recovery/email/confirm/start");
+    expect(first.headers["x-ratelimit-limit"]).toBe(String(max));
+    const rest = await hitN(app, max, "POST", "/v1/recovery/email/confirm/start");
+    expect(rest[max - 1]).toBe(429);
     await app.close();
   });
 

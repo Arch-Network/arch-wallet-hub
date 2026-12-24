@@ -78,7 +78,7 @@ type CreateSubOrganizationWithEmailWalletParams = {
   subOrganizationName: string;
   rootUser: {
     userName: string;
-    userEmail: string;
+    userEmail?: string;
   };
   wallet: {
     walletName: string;
@@ -244,7 +244,7 @@ export class TurnkeyService {
         rootUsers: [
           {
             userName: params.rootUser.userName,
-            userEmail: params.rootUser.userEmail,
+            ...(params.rootUser.userEmail ? { userEmail: params.rootUser.userEmail } : {}),
             apiKeys: [],
             authenticators: [
               {
@@ -326,7 +326,7 @@ export class TurnkeyService {
         rootUsers: [
           {
             userName: params.rootUser.userName,
-            userEmail: params.rootUser.userEmail,
+            ...(params.rootUser.userEmail ? { userEmail: params.rootUser.userEmail } : {}),
             apiKeys: [],
             authenticators: [],
           },
@@ -859,6 +859,25 @@ export class TurnkeyService {
   }): Promise<{ wallets: { walletId: string }[] }> {
     const res = await this.client.getWallets({ organizationId: params.organizationId } as any);
     return { wallets: (res as any).wallets ?? [] };
+  }
+
+  /**
+   * Read a sub-org user. The parent organization can query a
+   * sub-organization; it cannot submit activities there.
+   */
+  async getUser(params: {
+    organizationId: string;
+    userId: string;
+  }): Promise<{ userId: string; userEmail: string | null }> {
+    const res = await this.client.getUser({
+      organizationId: params.organizationId,
+      userId: params.userId
+    } as any);
+    const user = (res as any).user;
+    return {
+      userId: String(user?.userId ?? params.userId),
+      userEmail: typeof user?.userEmail === "string" && user.userEmail.length > 0 ? user.userEmail : null
+    };
   }
 
   async getWalletAccountsForOrganization(params: {

@@ -8,15 +8,31 @@ import {
   getTurnkeyResourceByIdForApp,
   insertTurnkeyResource,
   listTurnkeyResourcesForUserForApp,
+  lockEmailWallets,
   markIdempotencyFailed,
   markIdempotencySucceeded,
+  pinVerifiedEmail,
   type TurnkeyResourceRow
 } from "../db/queries.js";
 import {
   getOrCreateUserByExternalId,
   getUserByExternalId,
-  updateUserRecoveryEmail
+  userHasCredentials
 } from "../db/apps.js";
+import {
+  activateConfirmedRecoveryEmail,
+  consumeReservedCreateProof,
+  findCreateProof,
+  recordReservedCreateWallet,
+  releaseCreateProof,
+  recordProvedRecoveryEmail,
+  reserveCreateProof,
+  setPendingRecoveryEmail,
+  type CreatedWalletRecord
+} from "../db/recoveryEmail.js";
+import { hashEmailForRateLimit } from "../db/recovery.js";
+import { claimEmailIdentity, setVerifiedPrimaryEmail } from "../db/identities.js";
+import { resolveExistingSignInWallet } from "../recovery/signInWallet.js";
 import {
   computeRequestHash,
   consumeIdempotencyKey
@@ -25,6 +41,13 @@ import { auditEvent } from "../audit/audit.js";
 import { findTurnkeyWalletAccount } from "../turnkey/walletAccountVerification.js";
 import { verifyWalletAuthProof } from "../turnkey/walletAuthProof.js";
 import { isTurnkeyInvalidRequest } from "../turnkey/clientError.js";
+
+function createdWalletFromProof(value: unknown): CreatedWalletRecord | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as CreatedWalletRecord;
+  if (!row.subOrganizationId || !row.walletId || !Array.isArray(row.addresses)) return null;
+  return row;
+}
 
 const CreateWalletBody = Type.Object({
   externalUserId: Type.String({ minLength: 1 }),
@@ -42,6 +65,7 @@ const CreatePasskeyWalletBody = Type.Object({
   addressFormat: Type.Optional(Type.String({ minLength: 1 })),
   derivationPath: Type.Optional(Type.String({ minLength: 1 })),
   userEmail: Type.Optional(Type.String({ format: "email" })),
+  confirmationId: Type.Optional(Type.String({ format: "uuid" })),
   passkey: Type.Object({
     challenge: Type.String({ minLength: 1 }), // base64url
     attestation: Type.Unknown()
@@ -58,6 +82,7 @@ const CreateEmailWalletBody = Type.Object({
   // userEmail is REQUIRED here -- you can't recover an email wallet
   // if we don't know which inbox to send the OTP to.
   userEmail: Type.String({ format: "email", minLength: 3 }),
+  confirmationId: Type.Optional(Type.String({ format: "uuid" })),
   walletName: Type.Optional(Type.String({ minLength: 1 })),
   addressFormat: Type.Optional(Type.String({ minLength: 1 })),
   derivationPath: Type.Optional(Type.String({ minLength: 1 })),
@@ -329,6 +354,22 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
       const requestHash = computeRequestHash(body, request.headers["x-network"]);
 
       const db = getDbPool();
+      const userEmail = (body as any).userEmail;
+      const confirmationId = typeof (body as any).confirmationId === "string" ? (body as any).confirmationId : null;
+      const provedEmail =
+        typeof userEmail === "string" && userEmail.trim().length > 0 ? userEmail.trim().toLowerCase() : null;
+      if (confirmationId) {
+        if (!provedEmail) return reply.badRequest("Confirm this email before creating the wallet");
+        const proof = await withDbTransaction(db, (client) =>
+          findCreateProof(client, {
+            appId,
+            id: confirmationId,
+            emailHash: hashEmailForRateLimit(provedEmail)
+          })
+        );
+        if (!proof) return reply.badRequest("Confirm this email before creating the wallet");
+      }
+
       const consumed = await withDbTransaction(db, async (client) => {
         const res = await consumeIdempotencyKey({
           client,
@@ -351,7 +392,22 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
 
       const userId = (consumed as { userId: string }).userId;
       const externalUserId = (body as any).externalUserId;
-      const userEmail = (body as any).userEmail;
+      let reservedProof = null as Awaited<ReturnType<typeof reserveCreateProof>>;
+      if (confirmationId && provedEmail) {
+        reservedProof = await withDbTransaction(db, (client) =>
+          reserveCreateProof(client, {
+            appId,
+            id: confirmationId,
+            emailHash: hashEmailForRateLimit(provedEmail)
+          })
+        );
+        if (!reservedProof) {
+          await withDbTransaction(db, (client) =>
+            markIdempotencyFailed(client, consumed.row.id, { message: "Confirm this email before creating the wallet" })
+          );
+          return reply.conflict("This email confirmation is already being used");
+        }
+      }
       const walletName = (body as any).walletName ?? `arch-embedded-${userId.slice(0, 8)}-${Date.now().toString(36)}`;
       const networkHint = (request.headers["x-network"] as string)?.toLowerCase();
       const isMainnet = networkHint === "mainnet";
@@ -383,18 +439,12 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
 
       try {
         const turnkey = getTurnkeyClient();
-        const subOrganizationName = `arch-${appId}-${externalUserId}`;
-        const created = await (turnkey as any).createSubOrganizationWithWallet({
-          subOrganizationName,
+        const resumed = createdWalletFromProof(reservedProof?.created_wallet);
+        const created = resumed ?? await (turnkey as any).createSubOrganizationWithWallet({
+          subOrganizationName: `arch-${appId}-${externalUserId}`,
           rootUser: {
             userName: String(externalUserId),
-            // Forward the email to Turnkey so the sub-org has it on
-            // file -- INIT_OTP_AUTH later targets the email recorded
-            // against the root user, not our Hub-side mirror.
-            userEmail:
-              typeof userEmail === "string" && userEmail.trim().length > 0
-                ? userEmail.trim()
-                : undefined,
+            ...(confirmationId && provedEmail ? { userEmail: provedEmail } : {}),
             passkey: {
               challenge: String((body as any).passkey.challenge),
               attestation: (body as any).passkey.attestation
@@ -407,34 +457,60 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
           }
         });
 
-        const defaultAddress = created.addresses[0] ?? null;
-        let defaultPublicKeyHex: string | null = null;
-        try {
-          const accountsRes = await (turnkey as any).getWalletAccountsForOrganization({
-            organizationId: created.subOrganizationId,
-            walletId: created.walletId
-          });
-          const accounts = Array.isArray(accountsRes?.accounts) ? accountsRes.accounts : [];
-          const match = defaultAddress ? accounts.find((a: any) => a?.address === defaultAddress) : null;
-          defaultPublicKeyHex = typeof match?.publicKey === "string" ? match.publicKey : null;
-        } catch (e: any) {
-          request.log.warn(
-            { err: String(e?.message ?? e), orgId: created.subOrganizationId, walletId: created.walletId },
-            "Failed to fetch Turnkey wallet accounts (suborg) for default public key"
-          );
+        const defaultAddress = resumed?.defaultAddress ?? created.addresses[0] ?? null;
+        let defaultPublicKeyHex: string | null = resumed?.defaultPublicKeyHex ?? null;
+        if (!resumed) {
+          try {
+            const accountsRes = await (turnkey as any).getWalletAccountsForOrganization({
+              organizationId: created.subOrganizationId,
+              walletId: created.walletId
+            });
+            const accounts = Array.isArray(accountsRes?.accounts) ? accountsRes.accounts : [];
+            const match = defaultAddress ? accounts.find((a: any) => a?.address === defaultAddress) : null;
+            defaultPublicKeyHex = typeof match?.publicKey === "string" ? match.publicKey : null;
+          } catch (e: any) {
+            request.log.warn(
+              { err: String(e?.message ?? e), orgId: created.subOrganizationId, walletId: created.walletId },
+              "Failed to fetch Turnkey wallet accounts (suborg) for default public key"
+            );
+          }
+          if (confirmationId) {
+            await withDbTransaction(db, (client) =>
+              recordReservedCreateWallet(client, {
+                appId,
+                id: confirmationId,
+                wallet: {
+                  subOrganizationId: created.subOrganizationId,
+                  rootUserId: created.rootUserId ?? null,
+                  walletId: created.walletId,
+                  addresses: created.addresses,
+                  activityId: created.activityId,
+                  defaultAddress,
+                  defaultPublicKeyHex
+                }
+              })
+            );
+          }
         }
 
         const response = await withDbTransaction(db, async (client) => {
-          // Phase 1.10: persist the recovery email so /recovery/email/init
-          // can resolve this user without trusting client-supplied email
-          // values at recovery time. Written only once the sub-org exists,
-          // in the same tx as the resource, so a failed create leaves any
-          // previous recovery_email untouched.
-          if (typeof userEmail === "string" && userEmail.trim().length > 0) {
-            await updateUserRecoveryEmail(client, {
+          // A proved address is written to Turnkey at create and stored
+          // as the active recovery email. Without a proof the address
+          // stays pending and is not written to Turnkey.
+          if (confirmationId && provedEmail) {
+            const consumedProof = await consumeReservedCreateProof(client, {
+              appId,
+              id: confirmationId,
+              emailHash: hashEmailForRateLimit(provedEmail)
+            });
+            if (!consumedProof) throw new Error("Confirm this email before creating the wallet");
+            await setPendingRecoveryEmail(client, { appId, userId, email: provedEmail });
+            await activateConfirmedRecoveryEmail(client, { appId, userId, email: provedEmail });
+          } else if (provedEmail) {
+            await setPendingRecoveryEmail(client, {
               appId,
               userId,
-              email: userEmail
+              email: provedEmail
             });
           }
           const resource = await insertTurnkeyResource(client, {
@@ -495,6 +571,9 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
         return response;
       } catch (err: any) {
         await withDbTransaction(db, async (client) => {
+          if (confirmationId && isTurnkeyInvalidRequest(err)) {
+            await releaseCreateProof(client, { appId, id: confirmationId });
+          }
           await auditEvent({
             client,
             appId,
@@ -529,8 +608,9 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
   // story is identical.
   //
   // SECURITY: closed unless EMAIL_WALLET_CREATE_ENABLED (config/env.ts).
-  // It takes the email on trust; /recovery/email/signin is the create
-  // path that proves the inbox before revealing the wallet.
+  // When it is open, the caller must present a confirmation proof for
+  // the address. /recovery/email/signin is the create path shipped
+  // clients use, and it proves the inbox before revealing the wallet.
   const requireEmailWalletCreateEnabled: preHandlerHookHandler = async function (_request, reply) {
     if (!server.config.EMAIL_WALLET_CREATE_ENABLED) {
       return reply.gone("Email wallets are created through POST /v1/recovery/email/signin");
@@ -566,6 +646,39 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
       const requestHash = computeRequestHash(body, request.headers["x-network"]);
 
       const db = getDbPool();
+      const confirmationId = typeof body.confirmationId === "string" ? body.confirmationId : null;
+      const provedEmail = String(body.userEmail ?? "").trim().toLowerCase();
+      if (!confirmationId || !provedEmail) {
+        return reply.badRequest("Confirm this email before creating the wallet");
+      }
+      const proof = await withDbTransaction(db, (client) =>
+        findCreateProof(client, {
+          appId,
+          id: confirmationId,
+          emailHash: hashEmailForRateLimit(provedEmail),
+        })
+      );
+      if (!proof) {
+        return reply.badRequest("Confirm this email before creating the wallet");
+      }
+
+      const blocked = await withDbTransaction(db, async (client) => {
+        await lockEmailWallets(client, { appId, email: provedEmail });
+        const resolved = await resolveExistingSignInWallet(client, {
+          appId,
+          email: provedEmail,
+          rootOrganizationId: server.config.TURNKEY_ORGANIZATION_ID,
+        });
+        if (resolved.wallet || resolved.verifiedPerson) {
+          return "This email already has a wallet";
+        }
+        if (await userHasCredentials(client, { appId, externalUserId: body.externalUserId })) {
+          return "This user already has a wallet";
+        }
+        return null;
+      });
+      if (blocked) return reply.conflict(blocked);
+
       const consumed = await withDbTransaction(db, async (client) => {
         const res = await consumeIdempotencyKey({
           client,
@@ -595,7 +708,19 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
 
       const userId = (consumed as { userId: string }).userId;
       const externalUserId = body.externalUserId;
-      const userEmail = body.userEmail;
+      const reservedProof = await withDbTransaction(db, (client) =>
+        reserveCreateProof(client, {
+          appId,
+          id: confirmationId,
+          emailHash: hashEmailForRateLimit(provedEmail),
+        })
+      );
+      if (!reservedProof) {
+        await withDbTransaction(db, (client) =>
+          markIdempotencyFailed(client, consumed.row.id, { message: "Confirm this email before creating the wallet" })
+        );
+        return reply.conflict("This email confirmation is already being used");
+      }
       const walletName =
         body.walletName ??
         `arch-embedded-${userId.slice(0, 8)}-${Date.now().toString(36)}`;
@@ -633,12 +758,12 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
 
       try {
         const turnkey = getTurnkeyClient();
-        const subOrganizationName = `arch-${appId}-${externalUserId}-email`;
-        const created = await (turnkey as any).createSubOrganizationWithEmailWallet({
-          subOrganizationName,
+        const resumed = createdWalletFromProof(reservedProof.created_wallet);
+        const created = resumed ?? await (turnkey as any).createSubOrganizationWithEmailWallet({
+          subOrganizationName: `arch-${appId}-${externalUserId}-email`,
           rootUser: {
             userName: String(externalUserId),
-            userEmail: userEmail.trim(),
+            userEmail: provedEmail,
           },
           wallet: {
             walletName,
@@ -647,42 +772,79 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
           },
         });
 
-        const defaultAddress: string | null = created.addresses[0] ?? null;
-        let defaultPublicKeyHex: string | null = null;
-        try {
-          const accountsRes = await (
-            turnkey as any
-          ).getWalletAccountsForOrganization({
-            organizationId: created.subOrganizationId,
-            walletId: created.walletId,
-          });
-          const accounts = Array.isArray(accountsRes?.accounts)
-            ? accountsRes.accounts
-            : [];
-          const match = defaultAddress
-            ? accounts.find((a: any) => a?.address === defaultAddress)
-            : null;
-          defaultPublicKeyHex =
-            typeof match?.publicKey === "string" ? match.publicKey : null;
-        } catch (e: any) {
-          request.log.warn(
-            {
-              err: String(e?.message ?? e),
-              orgId: created.subOrganizationId,
+        const defaultAddress: string | null = resumed?.defaultAddress ?? created.addresses[0] ?? null;
+        let defaultPublicKeyHex: string | null = resumed?.defaultPublicKeyHex ?? null;
+        if (!resumed || !defaultPublicKeyHex) {
+          try {
+            const accountsRes = await (
+              turnkey as any
+            ).getWalletAccountsForOrganization({
+              organizationId: created.subOrganizationId,
               walletId: created.walletId,
-            },
-            "Failed to fetch Turnkey wallet accounts (email suborg) for default public key",
+            });
+            const accounts = Array.isArray(accountsRes?.accounts)
+              ? accountsRes.accounts
+              : [];
+            const match = defaultAddress
+              ? accounts.find((a: any) => a?.address === defaultAddress)
+              : null;
+            defaultPublicKeyHex =
+              typeof match?.publicKey === "string" ? match.publicKey : null;
+          } catch (e: any) {
+            request.log.warn(
+              {
+                err: String(e?.message ?? e),
+                orgId: created.subOrganizationId,
+                walletId: created.walletId,
+              },
+              "Failed to fetch Turnkey wallet accounts (email suborg) for default public key",
+            );
+          }
+          await withDbTransaction(db, (client) =>
+            recordReservedCreateWallet(client, {
+              appId,
+              id: confirmationId,
+              wallet: {
+                subOrganizationId: created.subOrganizationId,
+                rootUserId: created.rootUserId ?? null,
+                walletId: created.walletId,
+                addresses: created.addresses,
+                activityId: created.activityId,
+                defaultAddress,
+                defaultPublicKeyHex,
+              },
+            })
           );
+        }
+        if (!defaultPublicKeyHex) {
+          throw new Error("The wallet provider did not return a public key");
         }
 
         const response = await withDbTransaction(db, async (client) => {
-          // Written only once the sub-org exists, in the same tx as the
-          // resource, so a failed create leaves any previous
-          // recovery_email untouched.
-          await updateUserRecoveryEmail(client, {
+          await lockEmailWallets(client, { appId, email: provedEmail });
+          const resolved = await resolveExistingSignInWallet(client, {
+            appId,
+            email: provedEmail,
+            rootOrganizationId: server.config.TURNKEY_ORGANIZATION_ID,
+          });
+          if (resolved.wallet || resolved.verifiedPerson) {
+            throw new Error("This email already has a wallet");
+          }
+          const consumedProof = await consumeReservedCreateProof(client, {
+            appId,
+            id: confirmationId,
+            emailHash: hashEmailForRateLimit(provedEmail),
+          });
+          if (!consumedProof) throw new Error("Confirm this email before creating the wallet");
+          await setPendingRecoveryEmail(client, {
             appId,
             userId,
-            email: userEmail,
+            email: provedEmail,
+          });
+          await activateConfirmedRecoveryEmail(client, {
+            appId,
+            userId,
+            email: provedEmail,
           });
           const resource = await insertTurnkeyResource(client, {
             appId,
@@ -697,11 +859,16 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
             defaultPublicKeyHex,
             defaultAddressFormat: addressFormat,
             defaultDerivationPath: derivationPath,
-            // Email-only sub-org: no authenticator, recovery happens
-            // via OTP-derived API key bootstrap.
             authMethod: "email",
-            keyVerified: defaultPublicKeyHex !== null,
+            keyVerified: true,
           });
+          await pinVerifiedEmail(client, { appId, resourceId: resource.id, email: provedEmail });
+          const claim = await claimEmailIdentity(client, { appId, userId, email: provedEmail });
+          const primaryWritten = await setVerifiedPrimaryEmail(client, { appId, userId, email: provedEmail });
+          await recordProvedRecoveryEmail(client, { appId, userId, email: provedEmail });
+          if (!claim.ok || !primaryWritten) {
+            throw new Error("Verified email identity belongs to another person");
+          }
 
           await auditEvent({
             client,
@@ -743,6 +910,9 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
         return response;
       } catch (err: any) {
         await withDbTransaction(db, async (client) => {
+          if (isTurnkeyInvalidRequest(err)) {
+            await releaseCreateProof(client, { appId, id: confirmationId });
+          }
           await auditEvent({
             client,
             appId,
@@ -762,6 +932,12 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
         });
         if (isTurnkeyInvalidRequest(err)) {
           return reply.badRequest("The wallet provider rejected this request");
+        }
+        if (String(err?.message ?? err) === "The wallet provider did not return a public key") {
+          return reply.code(502).send({ message: "The wallet provider did not return a public key" });
+        }
+        if (String(err?.message ?? err) === "This email already has a wallet") {
+          return reply.conflict("This email already has a wallet");
         }
         throw err;
       }

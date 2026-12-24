@@ -272,9 +272,26 @@ describe("a spend that never happened", () => {
   it("isn't signed for after the request was closed", async () => {
     const site = await connect();
     const r = await site.spend("1");
-    const signature = r.signPayload();
-    await worker.closeWindow(r.windowId);
-    expect(await signature).toMatchObject({ ok: false });
+    // Hold the post-sign check until the window is gone, so a fast sign
+    // can't finish before close and turn this into a successful signature.
+    let release!: () => void;
+    const closed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const markSigned = worker.pendingRequestsStore.markSigned;
+    worker.pendingRequestsStore.markSigned = async (id, claimId) => {
+      await closed;
+      return markSigned(id, claimId);
+    };
+    try {
+      const signature = r.signPayload();
+      await worker.closeWindow(r.windowId);
+      release();
+      expect(await signature).toMatchObject({ ok: false });
+    } finally {
+      worker.pendingRequestsStore.markSigned = markSigned;
+      release();
+    }
   });
 });
 

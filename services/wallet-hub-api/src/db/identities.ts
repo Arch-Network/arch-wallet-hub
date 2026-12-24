@@ -163,8 +163,19 @@ export async function createPerson(
   const externalUserId = params.externalUserId ?? newPersonExternalId();
   const res = await client.query<PersonRow>(
     `
-      INSERT INTO users (app_id, external_user_id, primary_email, email_verified_at, recovery_email, recovery_email_set_at)
-      VALUES ($1, $2, $3, CASE WHEN $4::boolean THEN NOW() ELSE NULL END, $3, CASE WHEN $3::text IS NULL THEN NULL ELSE NOW() END)
+      INSERT INTO users (
+        app_id, external_user_id, primary_email, email_verified_at,
+        recovery_email, recovery_email_set_at, recovery_email_verified_at,
+        recovery_email_pending, recovery_email_pending_at
+      )
+      VALUES (
+        $1, $2, $3, CASE WHEN $4::boolean THEN NOW() ELSE NULL END,
+        CASE WHEN $4::boolean THEN $3 ELSE NULL END,
+        CASE WHEN $4::boolean AND $3::text IS NOT NULL THEN NOW() ELSE NULL END,
+        CASE WHEN $4::boolean AND $3::text IS NOT NULL THEN NOW() ELSE NULL END,
+        CASE WHEN NOT $4::boolean THEN $3 ELSE NULL END,
+        CASE WHEN NOT $4::boolean AND $3::text IS NOT NULL THEN NOW() ELSE NULL END
+      )
       RETURNING id, external_user_id, primary_email, email_verified_at, recovery_email, created_at
     `,
     [params.appId, externalUserId, params.email, params.emailVerified],
