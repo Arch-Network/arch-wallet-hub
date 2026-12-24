@@ -176,6 +176,8 @@ export type CreateTurnkeyWalletRequest = {
   derivationPath?: string;
   /** Optional recovery email captured at onboarding. */
   userEmail?: string;
+  /** Proof from confirm/verify before the wallet exists. The Hub checks it. */
+  confirmationId?: string;
 };
 
 export type CreateTurnkeyPasskeyWalletRequest = CreateTurnkeyWalletRequest & {
@@ -240,6 +242,8 @@ export type VerifyEmailSignInResponse = {
 export type CreateTurnkeyEmailWalletRequest = {
   externalUserId: string;
   userEmail: string;
+  /** Required when the route is enabled. The Hub checks the proof itself. */
+  confirmationId: string;
   walletName?: string;
   addressFormat?: string;
   derivationPath?: string;
@@ -258,6 +262,8 @@ export type StartRecoveryEmailConfirmRequest = {
   email: string;
   /** Present when resending on an existing confirmation challenge. */
   challengeId?: string;
+  /** Confirm before a wallet exists. Does not require a session. */
+  forCreate?: boolean;
 };
 
 export type StartRecoveryEmailConfirmResponse = {
@@ -273,9 +279,26 @@ export type VerifyRecoveryEmailConfirmRequest = {
   encryptedOtpBundle: string;
 };
 
+export type RecoveryEmailTurnkeyUpdate = {
+  organizationId: string;
+  userId: string;
+  userEmail: string;
+};
+
 export type VerifyRecoveryEmailConfirmResponse = {
   verified: boolean;
   recoveryEmailMasked: string;
+  /** Present after a pre-wallet confirmation. Pass it to wallet create. */
+  proofId?: string;
+  /** True when the user's session must write the address on the sub-org. */
+  needsTurnkeyUpdate?: boolean;
+  verificationToken?: string;
+  challengeId?: string;
+  turnkeyUpdates?: RecoveryEmailTurnkeyUpdate[];
+};
+
+export type CompleteRecoveryEmailConfirmRequest = {
+  challengeId: string;
 };
 
 export type InitRecoveryEmailRequest = {

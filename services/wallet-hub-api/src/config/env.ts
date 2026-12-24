@@ -81,14 +81,11 @@ const EnvSchema = z.object({
       "signing-requests.create,signing-requests.submit,btc.build,btc.estimate-fee"
     ),
 
-  // POST /turnkey/email-wallets creates an email wallet for whatever
-  // address the caller names, with no proof the caller owns it, and the
-  // app key that authorizes it ships inside the extension. Closed by
-  // default: POST /recovery/email/signin is the way to create an email
+  // POST /turnkey/email-wallets is closed by default. POST
+  // /recovery/email/signin is the way shipped clients create an email
   // wallet, and it reveals the wallet only after an OTP to that inbox.
-  // Set true only while a client still onboards through this route
-  // (Arch Wallet's extension does today) or to provision the
-  // review-login wallet.
+  // When this flag is true, the route still requires a confirmation
+  // proof for the address before it creates the sub-org.
   EMAIL_WALLET_CREATE_ENABLED: z
     .enum(["true", "false"])
     .default("false")

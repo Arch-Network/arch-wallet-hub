@@ -413,13 +413,62 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     }
   }, [password, secureLegacyState, validatePassword, finishOnboarding, beginAttempt]);
 
-  const createNonCustodialWallet = useCallback(async () => {
+  const beginPasskeyEmailConfirm = useCallback(async () => {
     const err = validatePassword();
     if (err) {
       setError(err);
       return;
     }
     const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setError("Recovery email is required for passkey wallets");
+      return;
+    }
+    if (isInSidePanel()) {
+      try {
+        const handoffId =
+          self.crypto?.randomUUID?.() ??
+          `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        await chrome.storage.session.set({
+          [`${ONBOARDING_HANDOFF_PREFIX}${handoffId}`]: {
+            method: "passkey",
+            walletName,
+            email: trimmedEmail,
+            wizardStep: lastWizardStep,
+          } satisfies OnboardingHandoff,
+        });
+        await openWalletPopup({
+          path: addMode ? "/add-wallet" : "/",
+          query: {
+            resumeOnboarding: handoffId,
+          },
+        });
+        setError(
+          "Continue in the popup window to create a passkey. The side panel can't show passkey prompts.",
+        );
+      } catch (e: any) {
+        setError(e?.message || "Could not open the wallet popup");
+      }
+      return;
+    }
+    try {
+      const built = await buildClient();
+      setConfirmClient(built.client);
+      setConfirmEmail(trimmedEmail);
+      setChangingConfirmEmail(false);
+      setStep("confirm-email");
+    } catch (e: any) {
+      setError(e?.message || "Could not start email confirmation");
+    }
+  }, [validatePassword, email, walletName, lastWizardStep, addMode, buildClient]);
+
+  const createNonCustodialWallet = useCallback(async (confirmationId?: string) => {
+    const err = validatePassword();
+    if (err) {
+      setError(err);
+      return;
+    }
+    const trimmedEmail = (confirmEmail || email).trim();
     if (!trimmedEmail) {
       setError("Recovery email is required for passkey wallets");
       return;
@@ -502,6 +551,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           body: {
             externalUserId,
             userEmail: trimmedEmail,
+            ...(confirmationId ? { confirmationId } : {}),
             passkey: {
               challenge: passkey.encodedChallenge,
               attestation: passkey.attestation,
@@ -538,28 +588,13 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       } else {
         await walletStore.completeOnboarding(password, account);
       }
-      try {
-        await ensureSigningSessionForAccount(account);
-        await mintHubSessionWithRecovery(account, (await walletStore.getState()).network);
-        const tokenClient = await buildClient();
-        const externalUserId = await getExternalUserId();
-        const token = await readHubToken(externalUserId, account.id);
-        if (token) tokenClient.client.setSessionToken(token);
-        setConfirmClient(tokenClient.client);
-        setConfirmEmail(trimmedEmail);
-        setChangingConfirmEmail(false);
-        setStep("confirm-email");
-        return;
-      } catch {
-        finishOnboarding();
-        return;
-      }
+      finishOnboarding();
     } catch (e: any) {
       if (!isCurrentAttempt(attempt)) return;
       setError(hubErrorMessage(e, e?.message || "Failed to create passkey wallet", sessionFailure));
       setStep("welcome");
     }
-  }, [finishOnboarding, buildClient, addMode, walletName, email, password, validatePassword, beginAttempt, isCurrentAttempt, hubErrorMessage]);
+  }, [finishOnboarding, buildClient, addMode, walletName, email, confirmEmail, password, validatePassword, beginAttempt, isCurrentAttempt, hubErrorMessage]);
 
   /**
    * Email wallets are created by proving the inbox. `POST /turnkey/email-wallets`
@@ -1199,14 +1234,14 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   ]);
 
   const submitWizard = useCallback(() => {
-    if (wizardMethod === "passkey") void createNonCustodialWallet();
+    if (wizardMethod === "passkey") void beginPasskeyEmailConfirm();
     else if (wizardMethod === "email") void sendEmailCode();
     else if (wizardMethod === "wallet") void createWalletAuthWallet();
     else if (wizardMethod === "seed") void createLocalSeedWallet();
     else if (wizardMethod === "external") void connectExternalWallet();
   }, [
     wizardMethod,
-    createNonCustodialWallet,
+    beginPasskeyEmailConfirm,
     sendEmailCode,
     createWalletAuthWallet,
     createLocalSeedWallet,
@@ -1286,9 +1321,14 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
             key={confirmEmail}
             client={confirmClient}
             email={confirmEmail.trim()}
+            forCreate
             allowLater
-            onConfirmed={finishOnboarding}
-            onLater={finishOnboarding}
+            onConfirmed={(result) => {
+              void createNonCustodialWallet(result.proofId);
+            }}
+            onLater={() => {
+              void createNonCustodialWallet();
+            }}
             onChangeEmail={() => setChangingConfirmEmail(true)}
           />
         )}

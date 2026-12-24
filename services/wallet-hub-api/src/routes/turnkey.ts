@@ -16,7 +16,12 @@ import {
   getOrCreateUserByExternalId,
   getUserByExternalId
 } from "../db/apps.js";
-import { setPendingRecoveryEmail } from "../db/recoveryEmail.js";
+import {
+  activateConfirmedRecoveryEmail,
+  consumeCreateProof,
+  setPendingRecoveryEmail
+} from "../db/recoveryEmail.js";
+import { hashEmailForRateLimit } from "../db/recovery.js";
 import {
   computeRequestHash,
   consumeIdempotencyKey
@@ -42,6 +47,7 @@ const CreatePasskeyWalletBody = Type.Object({
   addressFormat: Type.Optional(Type.String({ minLength: 1 })),
   derivationPath: Type.Optional(Type.String({ minLength: 1 })),
   userEmail: Type.Optional(Type.String({ format: "email" })),
+  confirmationId: Type.Optional(Type.String({ format: "uuid" })),
   passkey: Type.Object({
     challenge: Type.String({ minLength: 1 }), // base64url
     attestation: Type.Unknown()
@@ -58,6 +64,7 @@ const CreateEmailWalletBody = Type.Object({
   // userEmail is REQUIRED here -- you can't recover an email wallet
   // if we don't know which inbox to send the OTP to.
   userEmail: Type.String({ format: "email", minLength: 3 }),
+  confirmationId: Type.Optional(Type.String({ format: "uuid" })),
   walletName: Type.Optional(Type.String({ minLength: 1 })),
   addressFormat: Type.Optional(Type.String({ minLength: 1 })),
   derivationPath: Type.Optional(Type.String({ minLength: 1 })),
@@ -352,6 +359,20 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
       const userId = (consumed as { userId: string }).userId;
       const externalUserId = (body as any).externalUserId;
       const userEmail = (body as any).userEmail;
+      const confirmationId = typeof (body as any).confirmationId === "string" ? (body as any).confirmationId : null;
+      const provedEmail =
+        typeof userEmail === "string" && userEmail.trim().length > 0 ? userEmail.trim().toLowerCase() : null;
+      if (confirmationId) {
+        if (!provedEmail) return reply.badRequest("Confirm this email before creating the wallet");
+        const proof = await withDbTransaction(db, (client) =>
+          consumeCreateProof(client, {
+            appId,
+            id: confirmationId,
+            emailHash: hashEmailForRateLimit(provedEmail)
+          })
+        );
+        if (!proof) return reply.badRequest("Confirm this email before creating the wallet");
+      }
       const walletName = (body as any).walletName ?? `arch-embedded-${userId.slice(0, 8)}-${Date.now().toString(36)}`;
       const networkHint = (request.headers["x-network"] as string)?.toLowerCase();
       const isMainnet = networkHint === "mainnet";
@@ -388,6 +409,7 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
           subOrganizationName,
           rootUser: {
             userName: String(externalUserId),
+            ...(confirmationId && provedEmail ? { userEmail: provedEmail } : {}),
             passkey: {
               challenge: String((body as any).passkey.challenge),
               attestation: (body as any).passkey.attestation
@@ -418,14 +440,17 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
         }
 
         const response = await withDbTransaction(db, async (client) => {
-          // Hold the address as pending until the owner enters a code.
-          // Written only once the sub-org exists, in the same tx as the
-          // resource, so a failed create leaves any previous address untouched.
-          if (typeof userEmail === "string" && userEmail.trim().length > 0) {
+          // A proved address is written to Turnkey at create and stored
+          // as the active recovery email. Without a proof the address
+          // stays pending and is not written to Turnkey.
+          if (confirmationId && provedEmail) {
+            await setPendingRecoveryEmail(client, { appId, userId, email: provedEmail });
+            await activateConfirmedRecoveryEmail(client, { appId, userId, email: provedEmail });
+          } else if (provedEmail) {
             await setPendingRecoveryEmail(client, {
               appId,
               userId,
-              email: userEmail
+              email: provedEmail
             });
           }
           const resource = await insertTurnkeyResource(client, {
@@ -520,8 +545,9 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
   // story is identical.
   //
   // SECURITY: closed unless EMAIL_WALLET_CREATE_ENABLED (config/env.ts).
-  // It takes the email on trust; /recovery/email/signin is the create
-  // path that proves the inbox before revealing the wallet.
+  // When it is open, the caller must present a confirmation proof for
+  // the address. /recovery/email/signin is the create path shipped
+  // clients use, and it proves the inbox before revealing the wallet.
   const requireEmailWalletCreateEnabled: preHandlerHookHandler = async function (_request, reply) {
     if (!server.config.EMAIL_WALLET_CREATE_ENABLED) {
       return reply.gone("Email wallets are created through POST /v1/recovery/email/signin");
@@ -587,6 +613,21 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
       const userId = (consumed as { userId: string }).userId;
       const externalUserId = body.externalUserId;
       const userEmail = body.userEmail;
+      const confirmationId = typeof body.confirmationId === "string" ? body.confirmationId : null;
+      const provedEmail = userEmail.trim().toLowerCase();
+      if (!confirmationId) {
+        return reply.badRequest("Confirm this email before creating the wallet");
+      }
+      const proof = await withDbTransaction(db, (client) =>
+        consumeCreateProof(client, {
+          appId,
+          id: confirmationId,
+          emailHash: hashEmailForRateLimit(provedEmail),
+        })
+      );
+      if (!proof) {
+        return reply.badRequest("Confirm this email before creating the wallet");
+      }
       const walletName =
         body.walletName ??
         `arch-embedded-${userId.slice(0, 8)}-${Date.now().toString(36)}`;
@@ -629,6 +670,7 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
           subOrganizationName,
           rootUser: {
             userName: String(externalUserId),
+            userEmail: provedEmail,
           },
           wallet: {
             walletName,
@@ -668,11 +710,16 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
         const response = await withDbTransaction(db, async (client) => {
           // Written only once the sub-org exists, in the same tx as the
           // resource, so a failed create leaves any previous address
-          // untouched. The address stays pending until a code confirms it.
+          // untouched. The proof already showed this inbox.
           await setPendingRecoveryEmail(client, {
             appId,
             userId,
-            email: userEmail,
+            email: provedEmail,
+          });
+          await activateConfirmedRecoveryEmail(client, {
+            appId,
+            userId,
+            email: provedEmail,
           });
           const resource = await insertTurnkeyResource(client, {
             appId,

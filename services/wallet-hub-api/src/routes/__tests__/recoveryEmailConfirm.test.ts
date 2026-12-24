@@ -1,17 +1,20 @@
 import sensible from "@fastify/sensible";
 import Fastify from "fastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createTurnkeyAccessFake } from "../../turnkey/parentOrgAccessFake.js";
 
 /**
- * Recovery email confirmation: a code proves the inbox before the
- * address becomes the active recovery email. Challenges are bound to
- * the session user, the app, and the address.
+ * Recovery email confirmation: a code proves the inbox. The Hub parent
+ * key reads Turnkey and does not write a sub-org user. Confirming does
+ * not claim the sign-in identity.
  */
 
 const APP = "app";
 const USER = "user-1";
 const OTHER = "user-2";
 const EMAIL = "ada.wallet@example.com";
+const PARENT_ORG = "root-org";
+const PARENT_KEY = "parent-key";
 
 function tokenFor(contact: string): string {
   const claims = { contact, exp: "4102444800000", id: "token-1", public_key: "02" + "ee".repeat(32) };
@@ -25,12 +28,18 @@ const mocks = vi.hoisted(() => {
   return {
     users,
     challenges,
-    sessionUserId: "user-1",
+    sessionUserId: "user-1" as string | null,
+    sendCount: 0,
+    userSendCount: 0,
+    turnkeyEmail: "ada.wallet@example.com" as string | null,
     reset() {
       users.clear();
       challenges.clear();
       seq = 0;
       this.sessionUserId = USER;
+      this.sendCount = 0;
+      this.userSendCount = 0;
+      this.turnkeyEmail = EMAIL;
       users.set(USER, {
         id: USER,
         recovery_email: null,
@@ -51,7 +60,13 @@ const mocks = vi.hoisted(() => {
         activityId: "act-init",
       })),
       verifyOtp: vi.fn(async () => ({ verificationToken: tokenFor(EMAIL), activityId: "act-verify" })),
-      updateUserEmail: vi.fn(async () => ({ activityId: "act-email" })),
+      getUser: vi.fn(async (p: { organizationId: string; userId: string }) => ({
+        userId: p.userId,
+        userEmail: mocks.turnkeyEmail,
+      })),
+      updateUserEmail: vi.fn(async () => {
+        throw new Error("parent organization cannot write a sub-organization");
+      }),
     },
     nextId() {
       seq += 1;
@@ -68,12 +83,15 @@ vi.mock("../../audit/audit.js", () => ({ auditEvent: async () => undefined }));
 vi.mock("../../turnkey/store.js", () => ({ getTurnkeyClient: () => mocks.turnkey }));
 vi.mock("../../auth/sessionToken.js", async (orig) => ({
   ...(await orig<typeof import("../../auth/sessionToken.js")>()),
-  resolveSessionToken: async () => ({
-    sessionId: "sess",
-    appId: APP,
-    userId: mocks.sessionUserId,
-    externalUserId: "ext-1",
-  }),
+  resolveSessionToken: async () =>
+    mocks.sessionUserId
+      ? {
+          sessionId: "sess",
+          appId: APP,
+          userId: mocks.sessionUserId,
+          externalUserId: "ext-1",
+        }
+      : null,
 }));
 vi.mock("../../db/apps.js", async (orig) => ({
   ...(await orig<typeof import("../../db/apps.js")>()),
@@ -89,16 +107,15 @@ vi.mock("../../db/queries.js", async (orig) => ({
     },
   ],
 }));
-vi.mock("../../db/identities.js", async (orig) => ({
-  ...(await orig<typeof import("../../db/identities.js")>()),
-  claimEmailIdentity: async () => ({ ok: true }),
-  setVerifiedPrimaryEmail: async () => true,
-}));
 vi.mock("../../db/recoveryEmail.js", () => ({
   getRecoveryEmailState: async (_c: unknown, p: { userId: string }) => mocks.users.get(p.userId) ?? null,
   setPendingRecoveryEmail: async (_c: unknown, p: { userId: string; email: string }) => {
     const user = mocks.users.get(p.userId);
     user.recovery_email_pending = p.email.trim().toLowerCase();
+  },
+  clearPendingRecoveryEmail: async (_c: unknown, p: { userId: string }) => {
+    const user = mocks.users.get(p.userId);
+    user.recovery_email_pending = null;
   },
   activateConfirmedRecoveryEmail: async (_c: unknown, p: { userId: string; email: string }) => {
     const user = mocks.users.get(p.userId);
@@ -109,8 +126,9 @@ vi.mock("../../db/recoveryEmail.js", () => ({
     user.recovery_email_pending = null;
     return true;
   },
-  countRecentConfirmations: async () => mocks.challenges.size,
-  insertConfirmation: async (_c: unknown, p: { userId: string; emailHash: string; otpId: string }) => {
+  countRecentConfirmationSends: async () => mocks.sendCount,
+  countRecentConfirmationSendsForUser: async () => mocks.userSendCount,
+  insertConfirmation: async (_c: unknown, p: { userId: string | null; emailHash: string; otpId: string }) => {
     const row = {
       id: mocks.nextId(),
       app_id: APP,
@@ -124,6 +142,8 @@ vi.mock("../../db/recoveryEmail.js", () => ({
       expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     };
     mocks.challenges.set(row.id, row);
+    mocks.sendCount += 1;
+    if (p.userId) mocks.userSendCount += 1;
     return row;
   },
   getConfirmation: async (_c: unknown, p: { id: string }) => mocks.challenges.get(p.id) ?? null,
@@ -134,6 +154,8 @@ vi.mock("../../db/recoveryEmail.js", () => ({
     row.otp_id = p.otpId;
     row.otp_start_count += 1;
     row.otp_started_at = new Date().toISOString();
+    mocks.sendCount += 1;
+    if (row.user_id) mocks.userSendCount += 1;
     return row;
   },
   incrementConfirmationAttempt: async (_c: unknown, p: { id: string; maxAttempts: number }) => {
@@ -154,7 +176,7 @@ import { registerRecoveryEmailConfirmRoutes } from "../recoveryEmailConfirm.js";
 
 async function buildServer() {
   const app = Fastify();
-  app.decorate("config", { TURNKEY_ORGANIZATION_ID: "root-org" } as never);
+  app.decorate("config", { TURNKEY_ORGANIZATION_ID: PARENT_ORG } as never);
   app.addHook("onRequest", async (request) => {
     (request as any).app = { appId: APP, apiKeyId: "key", apiKeyPrefix: "p" };
   });
@@ -183,15 +205,18 @@ describe("recovery email confirmation", () => {
     vi.clearAllMocks();
     mocks.reset();
     mocks.turnkey.verifyOtp.mockResolvedValue({ verificationToken: tokenFor(EMAIL), activityId: "act-verify" });
+    mocks.turnkey.getUser.mockImplementation(async (p: { organizationId: string; userId: string }) => ({
+      userId: p.userId,
+      userEmail: mocks.turnkeyEmail,
+    }));
   });
 
-  it("keeps a new address pending until the code succeeds", async () => {
+  it("marks the address confirmed when Turnkey already holds it, and does not write Turnkey", async () => {
     const app = await buildServer();
     const started = await start(app);
     expect(started.statusCode).toBe(200);
     expect(mocks.users.get(USER).recovery_email).toBeNull();
     expect(mocks.users.get(USER).recovery_email_pending).toBe(EMAIL);
-    expect(mocks.turnkey.initOtp).toHaveBeenCalledWith(expect.objectContaining({ contact: EMAIL }));
 
     const verified = await app.inject({
       method: "POST",
@@ -200,13 +225,71 @@ describe("recovery email confirmation", () => {
       payload: { challengeId: started.json().challengeId, encryptedOtpBundle: "bundle" },
     });
     expect(verified.statusCode).toBe(200);
+    expect(verified.json().verified).toBe(true);
     expect(mocks.users.get(USER).recovery_email).toBe(EMAIL);
     expect(mocks.users.get(USER).recovery_email_verified_at).toBeTruthy();
-    expect(mocks.turnkey.updateUserEmail).toHaveBeenCalledWith({
-      organizationId: "sub-1",
-      userId: "root-1",
-      userEmail: EMAIL,
+    expect(mocks.turnkey.getUser).toHaveBeenCalledWith({ organizationId: "sub-1", userId: "root-1" });
+    expect(mocks.turnkey.updateUserEmail).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("asks the user's session to update Turnkey when the sub-org email differs", async () => {
+    mocks.turnkeyEmail = null;
+    const app = await buildServer();
+    const started = await start(app);
+    const verified = await app.inject({
+      method: "POST",
+      url: "/v1/recovery/email/confirm/verify",
+      headers: auth,
+      payload: { challengeId: started.json().challengeId, encryptedOtpBundle: "bundle" },
     });
+    expect(verified.statusCode).toBe(200);
+    expect(verified.json()).toMatchObject({
+      verified: false,
+      needsTurnkeyUpdate: true,
+      turnkeyUpdates: [{ organizationId: "sub-1", userId: "root-1", userEmail: EMAIL }],
+    });
+    expect(mocks.users.get(USER).recovery_email).toBeNull();
+    expect(mocks.turnkey.updateUserEmail).not.toHaveBeenCalled();
+
+    const blocked = await app.inject({
+      method: "POST",
+      url: "/v1/recovery/email/confirm/complete",
+      headers: auth,
+      payload: { challengeId: started.json().challengeId },
+    });
+    expect(blocked.statusCode).toBe(409);
+    expect(mocks.users.get(USER).recovery_email).toBeNull();
+
+    mocks.turnkeyEmail = EMAIL;
+    const completed = await app.inject({
+      method: "POST",
+      url: "/v1/recovery/email/confirm/complete",
+      headers: auth,
+      payload: { challengeId: started.json().challengeId },
+    });
+    expect(completed.statusCode).toBe(200);
+    expect(mocks.users.get(USER).recovery_email).toBe(EMAIL);
+    await app.close();
+  });
+
+  it("returns a create proof when the code is confirmed before a wallet exists", async () => {
+    mocks.sessionUserId = null;
+    const app = await buildServer();
+    const started = await app.inject({
+      method: "POST",
+      url: "/v1/recovery/email/confirm/start",
+      payload: { email: EMAIL, forCreate: true },
+    });
+    expect(started.statusCode).toBe(200);
+    const verified = await app.inject({
+      method: "POST",
+      url: "/v1/recovery/email/confirm/verify",
+      payload: { challengeId: started.json().challengeId, encryptedOtpBundle: "bundle" },
+    });
+    expect(verified.statusCode).toBe(200);
+    expect(verified.json().proofId).toBe(started.json().challengeId);
+    expect(mocks.users.get(USER).recovery_email).toBeNull();
     await app.close();
   });
 
@@ -218,6 +301,24 @@ describe("recovery email confirmation", () => {
     expect(started.statusCode).toBe(200);
     expect(mocks.users.get(USER).recovery_email).toBe("old@example.com");
     expect(mocks.users.get(USER).recovery_email_pending).toBe("new@example.com");
+    await app.close();
+  });
+
+  it("cancels a pending address and keeps the current one", async () => {
+    mocks.users.get(USER).recovery_email = EMAIL;
+    mocks.users.get(USER).recovery_email_verified_at = "then";
+    mocks.users.get(USER).recovery_email_pending = "new@example.com";
+    const app = await buildServer();
+    const cancelled = await app.inject({
+      method: "POST",
+      url: "/v1/recovery/email/confirm/cancel",
+      headers: auth,
+      payload: {},
+    });
+    expect(cancelled.statusCode).toBe(200);
+    expect(mocks.users.get(USER).recovery_email).toBe(EMAIL);
+    expect(mocks.users.get(USER).recovery_email_pending).toBeNull();
+    expect(cancelled.json().needsConfirmation).toBe(false);
     await app.close();
   });
 
@@ -276,16 +377,26 @@ describe("recovery email confirmation", () => {
     await app.close();
   });
 
-  it("rate limits confirmation starts", async () => {
+  it("rate limits confirmation sends to one address", async () => {
+    mocks.sendCount = 10;
     const app = await buildServer();
-    for (let i = 0; i < 10; i++) mocks.challenges.set(`seed-${i}`, { id: `seed-${i}` });
     const started = await start(app);
     expect(started.statusCode).toBe(429);
     expect(mocks.turnkey.initOtp).not.toHaveBeenCalled();
     await app.close();
   });
 
-  it("requires a session to replace or confirm an address", async () => {
+  it("rate limits confirmation sends from one user", async () => {
+    mocks.userSendCount = 10;
+    const app = await buildServer();
+    const started = await start(app, "other-address@example.com");
+    expect(started.statusCode).toBe(429);
+    expect(mocks.turnkey.initOtp).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("requires a session to replace or confirm an address on an existing wallet", async () => {
+    mocks.sessionUserId = null;
     const app = await buildServer();
     const started = await app.inject({
       method: "POST",
@@ -323,6 +434,34 @@ describe("recovery email confirmation", () => {
     const app = await buildServer();
     const started = await start(app);
     expect(mocks.challenges.get(started.json().challengeId).email_hash).toBe(hashEmailForRateLimit(EMAIL));
+    await app.close();
+  });
+
+  it("records the parent key on Turnkey reads and never stamps a sub-org write", async () => {
+    const fake = createTurnkeyAccessFake({ parentOrganizationId: PARENT_ORG, parentPublicKey: PARENT_KEY });
+    fake.setUser("sub-1", "root-1", EMAIL);
+    mocks.turnkey.getUser.mockImplementation(async (p: { organizationId: string; userId: string }) =>
+      fake.getUser({ ...p, stampedBy: PARENT_KEY }),
+    );
+    const app = await buildServer();
+    const started = await start(app);
+    const verified = await app.inject({
+      method: "POST",
+      url: "/v1/recovery/email/confirm/verify",
+      headers: auth,
+      payload: { challengeId: started.json().challengeId, encryptedOtpBundle: "bundle" },
+    });
+    expect(verified.statusCode).toBe(200);
+    expect(fake.calls.every((call) => call.method === "getUser" && call.organizationId === "sub-1" && call.stampedBy === PARENT_KEY)).toBe(true);
+    expect(fake.calls.length).toBeGreaterThan(0);
+    await expect(
+      fake.updateUserEmail({
+        organizationId: "sub-1",
+        userId: "root-1",
+        userEmail: EMAIL,
+        stampedBy: PARENT_KEY,
+      }),
+    ).rejects.toThrow(/cannot write a sub-organization/);
     await app.close();
   });
 });

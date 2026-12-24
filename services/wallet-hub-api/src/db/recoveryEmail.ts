@@ -47,6 +47,22 @@ export async function setPendingRecoveryEmail(
   );
 }
 
+/** Drop a pending address. The active recovery email is unchanged. */
+export async function clearPendingRecoveryEmail(
+  client: PoolClient,
+  params: { appId: string; userId: string }
+): Promise<void> {
+  await client.query(
+    `
+      UPDATE users
+         SET recovery_email_pending = NULL,
+             recovery_email_pending_at = NULL
+       WHERE id = $1 AND app_id = $2
+    `,
+    [params.userId, params.appId]
+  );
+}
+
 /**
  * Make `email` the active recovery address after the inbox was proved.
  * Clears a matching pending value. Does not replace a different active
@@ -131,10 +147,10 @@ export async function markActiveRecoveryEmailVerified(
 export type RecoveryEmailConfirmationRow = {
   id: string;
   app_id: string;
-  user_id: string;
+  user_id: string | null;
   email_hash: string;
   otp_id: string | null;
-  status: "pending" | "consumed" | "expired" | "failed";
+  status: "pending" | "proved" | "consumed" | "expired" | "failed";
   attempts: number;
   otp_start_count: number;
   otp_started_at: string | null;
@@ -143,13 +159,14 @@ export type RecoveryEmailConfirmationRow = {
   consumed_at: string | null;
 };
 
-export async function countRecentConfirmations(
+/** Codes sent to this address in the window, including resends. */
+export async function countRecentConfirmationSends(
   client: PoolClient,
   params: { appId: string; emailHash: string; windowMs: number }
 ): Promise<number> {
   const res = await client.query<{ count: string }>(
     `
-      SELECT COUNT(*)::text AS count
+      SELECT COALESCE(SUM(otp_start_count), 0)::text AS count
         FROM recovery_email_confirmations
        WHERE app_id = $1
          AND email_hash = $2
@@ -160,9 +177,27 @@ export async function countRecentConfirmations(
   return Number(res.rows[0]?.count ?? 0);
 }
 
+/** Codes this user asked the Hub to send in the window, including resends. */
+export async function countRecentConfirmationSendsForUser(
+  client: PoolClient,
+  params: { appId: string; userId: string; windowMs: number }
+): Promise<number> {
+  const res = await client.query<{ count: string }>(
+    `
+      SELECT COALESCE(SUM(otp_start_count), 0)::text AS count
+        FROM recovery_email_confirmations
+       WHERE app_id = $1
+         AND user_id = $2
+         AND created_at > NOW() - ($3::int * INTERVAL '1 millisecond')
+    `,
+    [params.appId, params.userId, params.windowMs]
+  );
+  return Number(res.rows[0]?.count ?? 0);
+}
+
 export async function insertConfirmation(
   client: PoolClient,
-  params: { appId: string; userId: string; emailHash: string; otpId: string; ttlMs: number }
+  params: { appId: string; userId: string | null; emailHash: string; otpId: string; ttlMs: number }
 ): Promise<RecoveryEmailConfirmationRow> {
   const res = await client.query<RecoveryEmailConfirmationRow>(
     `
@@ -234,15 +269,46 @@ export async function incrementConfirmationAttempt(
 
 export async function markConfirmationStatus(
   client: PoolClient,
-  params: { appId: string; id: string; status: "consumed" | "expired" | "failed" }
+  params: { appId: string; id: string; status: "proved" | "consumed" | "expired" | "failed"; ttlMs?: number }
 ): Promise<void> {
   await client.query(
     `
       UPDATE recovery_email_confirmations
          SET status = $3,
-             consumed_at = CASE WHEN $3 = 'consumed' THEN NOW() ELSE consumed_at END
+             consumed_at = CASE WHEN $3 = 'consumed' THEN NOW() ELSE consumed_at END,
+             expires_at = CASE
+               WHEN $3 = 'proved' AND $4::int IS NOT NULL
+                 THEN NOW() + ($4::int * INTERVAL '1 millisecond')
+               ELSE expires_at
+             END
        WHERE app_id = $1 AND id = $2
     `,
-    [params.appId, params.id, params.status]
+    [params.appId, params.id, params.status, params.ttlMs ?? null]
   );
+}
+
+/**
+ * Use a pre-wallet proof once. The proof must belong to this app, match
+ * the address, still be unexpired, and not already have a user.
+ */
+export async function consumeCreateProof(
+  client: PoolClient,
+  params: { appId: string; id: string; emailHash: string }
+): Promise<RecoveryEmailConfirmationRow | null> {
+  const res = await client.query<RecoveryEmailConfirmationRow>(
+    `
+      UPDATE recovery_email_confirmations
+         SET status = 'consumed',
+             consumed_at = NOW()
+       WHERE app_id = $1
+         AND id = $2
+         AND user_id IS NULL
+         AND email_hash = $3
+         AND status = 'proved'
+         AND expires_at > NOW()
+       RETURNING *
+    `,
+    [params.appId, params.id, params.emailHash]
+  );
+  return res.rows[0] ?? null;
 }

@@ -17,6 +17,12 @@ const mocks = vi.hoisted(() => {
     setPendingRecoveryEmail: vi.fn(async (_c: unknown, p: { email: string }) => {
       db.pendingEmail = p.email.trim().toLowerCase();
     }),
+    activateConfirmedRecoveryEmail: vi.fn(async (_c: unknown, p: { email: string }) => {
+      db.recoveryEmail = p.email.trim().toLowerCase();
+      db.pendingEmail = null;
+      return true;
+    }),
+    consumeCreateProof: vi.fn(async () => ({ id: "proof-1" })),
     insertTurnkeyResource: vi.fn(async (_c: unknown, p: any) => {
       db.resources.push(p);
       return { id: "resource-1", ...p };
@@ -72,6 +78,12 @@ vi.mock("../../db/apps.js", async (orig) => ({
 }));
 vi.mock("../../db/recoveryEmail.js", () => ({
   setPendingRecoveryEmail: mocks.setPendingRecoveryEmail,
+  activateConfirmedRecoveryEmail: mocks.activateConfirmedRecoveryEmail,
+  consumeCreateProof: mocks.consumeCreateProof,
+}));
+vi.mock("../../db/recovery.js", async (orig) => ({
+  ...(await orig<typeof import("../../db/recovery.js")>()),
+  hashEmailForRateLimit: (email: string) => email.trim().toLowerCase(),
 }));
 vi.mock("../../db/queries.js", async (orig) => ({
   ...(await orig<typeof import("../../db/queries.js")>()),
@@ -106,7 +118,7 @@ const routes = [
     name: "/turnkey/email-wallets",
     url: "/v1/turnkey/email-wallets",
     create: () => mocks.turnkey.createSubOrganizationWithEmailWallet,
-    payload: { externalUserId: "ext-1", userEmail: "New@Example.com" },
+    payload: { externalUserId: "ext-1", userEmail: "New@Example.com", confirmationId: "11111111-1111-4111-8111-000000000001" },
   },
   {
     name: "/turnkey/passkey-wallets",
@@ -172,12 +184,45 @@ describe.each(routes)("$name recovery email persistence", ({ url, create, payloa
     mocks.db.recoveryEmail = "previous@example.com";
     const res = await post();
     expect(res.statusCode).toBe(200);
-    expect(mocks.db.recoveryEmail).toBe("previous@example.com");
-    expect(mocks.db.pendingEmail).toBe("new@example.com");
     expect(mocks.db.resources).toHaveLength(1);
     expect(create()).toHaveBeenCalledTimes(1);
     const createdArg = (create().mock.calls as unknown as Array<[{ rootUser?: { userEmail?: string } }]>)[0]?.[0];
-    expect(createdArg?.rootUser?.userEmail).toBeUndefined();
+    if (url.includes("email-wallets")) {
+      expect(createdArg?.rootUser?.userEmail).toBe("new@example.com");
+      expect(mocks.db.recoveryEmail).toBe("new@example.com");
+    } else {
+      expect(createdArg?.rootUser?.userEmail).toBeUndefined();
+      expect(mocks.db.recoveryEmail).toBe("previous@example.com");
+      expect(mocks.db.pendingEmail).toBe("new@example.com");
+    }
+  });
+});
+
+describe("passkey create with a confirmation proof", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.db.recoveryEmail = null;
+    mocks.db.pendingEmail = null;
+    mocks.db.resources = [];
+  });
+
+  it("writes the proved address on the new sub-org", async () => {
+    const app = await buildServer();
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/turnkey/passkey-wallets",
+      headers: { "idempotency-key": "idem-key" },
+      payload: {
+        ...routes[1].payload,
+        confirmationId: "11111111-1111-4111-8111-000000000001",
+      },
+    });
+    await app.close();
+    expect(res.statusCode).toBe(200);
+    expect(mocks.consumeCreateProof).toHaveBeenCalled();
+    const createdArg = (mocks.turnkey.createSubOrganizationWithWallet.mock.calls as unknown as Array<[{ rootUser?: { userEmail?: string } }]>)[0]?.[0];
+    expect(createdArg?.rootUser?.userEmail).toBe("new@example.com");
+    expect(mocks.db.recoveryEmail).toBe("new@example.com");
   });
 });
 
@@ -192,6 +237,19 @@ describe("/turnkey/email-wallets is closed unless EMAIL_WALLET_CREATE_ENABLED", 
       DATABASE_URL: "postgres://u:p@localhost:5432/db",
     } as NodeJS.ProcessEnv);
     expect(env.EMAIL_WALLET_CREATE_ENABLED).toBe(false);
+  });
+
+  it("refuses an enabled create that has no confirmation proof", async () => {
+    const app = await buildServer({ emailWalletCreateEnabled: true });
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/turnkey/email-wallets",
+      headers: { "idempotency-key": "idem-key" },
+      payload: { externalUserId: "ext-1", userEmail: "someone-else@example.com" },
+    });
+    await app.close();
+    expect(res.statusCode).toBe(400);
+    expect(mocks.turnkey.createSubOrganizationWithEmailWallet).not.toHaveBeenCalled();
   });
 
   it("answers 410 and creates nothing for any email", async () => {

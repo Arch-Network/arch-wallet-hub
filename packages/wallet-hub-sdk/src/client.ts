@@ -33,6 +33,7 @@ import type {
   StartRecoveryEmailConfirmResponse,
   VerifyRecoveryEmailConfirmRequest,
   VerifyRecoveryEmailConfirmResponse,
+  CompleteRecoveryEmailConfirmRequest,
   InitRecoveryEmailRequest,
   InitRecoveryEmailResponse,
   StartRecoveryEmailOtpRequest,
@@ -685,6 +686,22 @@ export class WalletHubClient {
     return await this.requestJson(`/recovery/email/confirm/verify`, {
       method: "POST",
       body: JSON.stringify(body)
+    });
+  }
+
+  async completeRecoveryEmailConfirm(
+    body: CompleteRecoveryEmailConfirmRequest
+  ): Promise<VerifyRecoveryEmailConfirmResponse> {
+    return await this.requestJson(`/recovery/email/confirm/complete`, {
+      method: "POST",
+      body: JSON.stringify(body)
+    });
+  }
+
+  async cancelRecoveryEmailConfirm(): Promise<RecoveryEmailStatusResponse> {
+    return await this.requestJson(`/recovery/email/confirm/cancel`, {
+      method: "POST",
+      body: JSON.stringify({})
     });
   }
 

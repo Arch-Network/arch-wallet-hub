@@ -43,10 +43,14 @@ describe("recovery email confirmation client", () => {
     await client.getRecoveryEmailStatus();
     await client.startRecoveryEmailConfirm({ email: "ada@example.com" });
     await client.verifyRecoveryEmailConfirm({ challengeId: "chal-1", encryptedOtpBundle: "bundle" });
+    await client.completeRecoveryEmailConfirm({ challengeId: "chal-1" });
+    await client.cancelRecoveryEmailConfirm();
     expect(calls.map((c) => c.path)).toEqual([
       "/recovery/email/status",
       "/recovery/email/confirm/start",
       "/recovery/email/confirm/verify",
+      "/recovery/email/confirm/complete",
+      "/recovery/email/confirm/cancel",
     ]);
   });
 });

@@ -16,6 +16,7 @@ export default function RecoveryEmailNotice({
 }) {
   const navigate = useNavigate();
   const [show, setShow] = useState(false);
+  const [pending, setPending] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -25,7 +26,10 @@ export default function RecoveryEmailNotice({
         await mintHubSessionWithRecovery(account, network);
         const client = await getClient();
         const status = await client.getRecoveryEmailStatus();
-        if (!cancelled) setShow(status.needsConfirmation);
+        if (!cancelled) {
+          setShow(status.needsConfirmation);
+          setPending(Boolean(status.pendingEmailMasked));
+        }
       } catch {
         if (!cancelled) setShow(false);
       }
@@ -42,6 +46,27 @@ export default function RecoveryEmailNotice({
       <button className="btn btn-link" type="button" onClick={() => navigate("/settings")}>
         Confirm email
       </button>
+      {pending && (
+        <button
+          className="btn btn-link"
+          type="button"
+          onClick={() => {
+            void (async () => {
+              try {
+                await mintHubSessionWithRecovery(account, network);
+                const client = await getClient();
+                const status = await client.cancelRecoveryEmailConfirm();
+                setShow(status.needsConfirmation);
+                setPending(Boolean(status.pendingEmailMasked));
+              } catch {
+                setShow(true);
+              }
+            })();
+          }}
+        >
+          Keep current email
+        </button>
+      )}
     </div>
   );
 }

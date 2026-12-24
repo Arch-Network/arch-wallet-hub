@@ -989,6 +989,7 @@ function RecoveryEmailConfirmPanel({
               key={email.trim()}
               client={client}
               email={email.trim()}
+              account={account}
               onConfirmed={() => {
                 setNeedsConfirmation(false);
                 setOpen(false);
@@ -996,6 +997,23 @@ function RecoveryEmailConfirmPanel({
               }}
               onChangeEmail={() => setEmail("")}
             />
+          )}
+          {client && (
+            <button
+              className="btn btn-link"
+              type="button"
+              onClick={() => {
+                void client.cancelRecoveryEmailConfirm().then(() => {
+                  setOpen(false);
+                  setMessage("Pending recovery email cancelled.");
+                  void client.getRecoveryEmailStatus().then((status) => {
+                    setNeedsConfirmation(status.needsConfirmation);
+                  });
+                });
+              }}
+            >
+              Keep current email
+            </button>
           )}
         </>
       )}

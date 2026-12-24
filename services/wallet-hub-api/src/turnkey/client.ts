@@ -862,30 +862,22 @@ export class TurnkeyService {
   }
 
   /**
-   * Set the sub-org root user's email after the inbox has been proved.
-   * Legacy INIT_OTP_AUTH sends only to this address. An empty string
-   * clears it. Parent-org credentials stamp the sub-org activity.
+   * Read a sub-org user. The parent organization can query a
+   * sub-organization; it cannot submit activities there.
    */
-  async updateUserEmail(params: {
+  async getUser(params: {
     organizationId: string;
     userId: string;
-    userEmail: string;
-  }): Promise<{ activityId: string }> {
-    const res = await (this.client as any).updateUserEmail({
-      type: "ACTIVITY_TYPE_UPDATE_USER_EMAIL",
-      timestampMs: nowMs(),
+  }): Promise<{ userId: string; userEmail: string | null }> {
+    const res = await this.client.getUser({
       organizationId: params.organizationId,
-      parameters: {
-        userId: params.userId,
-        userEmail: params.userEmail
-      }
-    });
-    const activityId = res.activity.id;
-    const { activity } = await this.settleActivity(activityId, params.organizationId, res.activity);
-    if (activity.status !== "ACTIVITY_STATUS_COMPLETED") {
-      throw new Error(`Turnkey updateUserEmail did not complete: ${activityId}`);
-    }
-    return { activityId };
+      userId: params.userId
+    } as any);
+    const user = (res as any).user;
+    return {
+      userId: String(user?.userId ?? params.userId),
+      userEmail: typeof user?.userEmail === "string" && user.userEmail.length > 0 ? user.userEmail : null
+    };
   }
 
   async getWalletAccountsForOrganization(params: {

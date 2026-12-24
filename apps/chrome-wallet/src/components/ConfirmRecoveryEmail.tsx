@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { encryptOtpCodeToBundle } from "@turnkey/crypto";
-import type { WalletHubClient } from "@arch-network/wallet-hub-sdk";
+import type { VerifyRecoveryEmailConfirmResponse, WalletHubClient } from "@arch-network/wallet-hub-sdk";
 import { generateRecoveryKeypair } from "../crypto/turnkey-bundle";
 import { walletHubErrorStatus } from "../utils/sdk";
 import ErrorBanner from "./ErrorBanner";
@@ -14,6 +14,8 @@ import {
   confirmErrorMessage,
   isSixDigitCode,
 } from "../recovery/confirm-copy";
+import type { WalletAccount } from "../state/types";
+import { stampTurnkeyUserEmail } from "../recovery/stamp-user-email";
 
 type Challenge = {
   challengeId: string;
@@ -24,6 +26,8 @@ type Challenge = {
 export default function ConfirmRecoveryEmail({
   client,
   email,
+  account,
+  forCreate,
   allowLater,
   onConfirmed,
   onLater,
@@ -31,8 +35,10 @@ export default function ConfirmRecoveryEmail({
 }: {
   client: WalletHubClient;
   email: string;
+  account?: WalletAccount;
+  forCreate?: boolean;
   allowLater?: boolean;
-  onConfirmed: () => void;
+  onConfirmed: (result: VerifyRecoveryEmailConfirmResponse) => void;
   onLater?: () => void;
   onChangeEmail?: () => void;
 }) {
@@ -48,9 +54,10 @@ export default function ConfirmRecoveryEmail({
       const started = await client.startRecoveryEmailConfirm({
         email,
         challengeId: challenge?.challengeId,
+        forCreate,
       });
       if (started.alreadyVerified) {
-        onConfirmed();
+        onConfirmed({ verified: true, recoveryEmailMasked: started.emailMasked });
         return;
       }
       setChallenge({
@@ -67,6 +74,19 @@ export default function ConfirmRecoveryEmail({
     }
   };
 
+  const finishTurnkeyUpdate = async (verified: VerifyRecoveryEmailConfirmResponse) => {
+    if (!verified.needsTurnkeyUpdate) return verified;
+    if (!account || !verified.verificationToken || !verified.challengeId || !verified.turnkeyUpdates) {
+      throw new Error("Open this wallet, then confirm the email again.");
+    }
+    await stampTurnkeyUserEmail({
+      account,
+      verificationToken: verified.verificationToken,
+      updates: verified.turnkeyUpdates,
+    });
+    return client.completeRecoveryEmailConfirm({ challengeId: verified.challengeId });
+  };
+
   const verify = async () => {
     if (!challenge || !isSixDigitCode(code)) {
       setError("Enter the 6-digit code from the email");
@@ -81,11 +101,15 @@ export default function ConfirmRecoveryEmail({
         challenge.otpEncryptionTargetBundle,
         keypair.publicKeyHex,
       );
-      await client.verifyRecoveryEmailConfirm({
+      const verified = await client.verifyRecoveryEmailConfirm({
         challengeId: challenge.challengeId,
         encryptedOtpBundle,
       });
-      onConfirmed();
+      const finished = await finishTurnkeyUpdate(verified);
+      if (!finished.verified) {
+        throw new Error("Could not confirm this email");
+      }
+      onConfirmed(finished.proofId ? finished : { ...finished, proofId: verified.proofId });
     } catch (e: unknown) {
       const status = walletHubErrorStatus(e);
       setError(confirmErrorMessage(status, e instanceof Error ? e.message : "Could not confirm this email"));
