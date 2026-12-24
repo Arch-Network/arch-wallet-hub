@@ -16,6 +16,8 @@ import {
 } from "../recovery/confirm-copy";
 import type { WalletAccount } from "../state/types";
 import { stampTurnkeyUserEmail } from "../recovery/stamp-user-email";
+import { EmailSessionNeededError } from "../session/ensure-signing-session";
+import SessionBootstrapper from "../session/SessionBootstrapper";
 
 type Challenge = {
   challengeId: string;
@@ -46,6 +48,8 @@ export default function ConfirmRecoveryEmail({
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [otpAccount, setOtpAccount] = useState<WalletAccount | null>(null);
+  const [pendingVerify, setPendingVerify] = useState<VerifyRecoveryEmailConfirmResponse | null>(null);
 
   const sendCode = async () => {
     setBusy(true);
@@ -79,11 +83,20 @@ export default function ConfirmRecoveryEmail({
     if (!account || !verified.verificationToken || !verified.challengeId || !verified.turnkeyUpdates) {
       throw new Error("Open this wallet, then confirm the email again.");
     }
-    await stampTurnkeyUserEmail({
-      account,
-      verificationToken: verified.verificationToken,
-      updates: verified.turnkeyUpdates,
-    });
+    try {
+      await stampTurnkeyUserEmail({
+        account,
+        verificationToken: verified.verificationToken,
+        updates: verified.turnkeyUpdates,
+      });
+    } catch (e: unknown) {
+      if (e instanceof EmailSessionNeededError) {
+        setOtpAccount(e.account);
+        setPendingVerify(verified);
+        throw e;
+      }
+      throw e;
+    }
     return client.completeRecoveryEmailConfirm({ challengeId: verified.challengeId });
   };
 
@@ -111,12 +124,43 @@ export default function ConfirmRecoveryEmail({
       }
       onConfirmed(finished.proofId ? finished : { ...finished, proofId: verified.proofId });
     } catch (e: unknown) {
+      if (e instanceof EmailSessionNeededError) return;
       const status = walletHubErrorStatus(e);
       setError(confirmErrorMessage(status, e instanceof Error ? e.message : "Could not confirm this email"));
     } finally {
       setBusy(false);
     }
   };
+
+  if (otpAccount) {
+    return (
+      <SessionBootstrapper
+        account={otpAccount}
+        onReady={() => {
+          setOtpAccount(null);
+          const verified = pendingVerify;
+          setPendingVerify(null);
+          if (!verified) return;
+          setBusy(true);
+          void finishTurnkeyUpdate(verified)
+            .then((finished) => {
+              if (!finished.verified) throw new Error("Could not confirm this email");
+              onConfirmed(finished.proofId ? finished : { ...finished, proofId: verified.proofId });
+            })
+            .catch((e: unknown) => {
+              if (e instanceof EmailSessionNeededError) return;
+              const status = walletHubErrorStatus(e);
+              setError(confirmErrorMessage(status, e instanceof Error ? e.message : "Could not confirm this email"));
+            })
+            .finally(() => setBusy(false));
+        }}
+        onCancel={() => {
+          setOtpAccount(null);
+          setPendingVerify(null);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="card">

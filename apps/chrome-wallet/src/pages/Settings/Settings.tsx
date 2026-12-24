@@ -940,9 +940,11 @@ function RecoveryEmailConfirmPanel({
 }) {
   const [email, setEmail] = useState(account.recoveryEmail ?? "");
   const [needsConfirmation, setNeedsConfirmation] = useState(false);
+  const [pending, setPending] = useState(false);
   const [client, setClient] = useState<Awaited<ReturnType<typeof getClient>> | null>(null);
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -954,6 +956,7 @@ function RecoveryEmailConfirmPanel({
         if (cancelled) return;
         setClient(hub);
         setNeedsConfirmation(status.needsConfirmation);
+        setPending(Boolean(status.pendingEmailMasked));
       } catch {
         if (!cancelled) setNeedsConfirmation(false);
       }
@@ -991,24 +994,33 @@ function RecoveryEmailConfirmPanel({
               email={email.trim()}
               account={account}
               onConfirmed={() => {
+                const confirmed = email.trim().toLowerCase();
+                void walletStore.updateAccount(account.id, { recoveryEmail: confirmed });
                 setNeedsConfirmation(false);
+                setPending(false);
                 setOpen(false);
                 setMessage("Recovery email confirmed.");
               }}
               onChangeEmail={() => setEmail("")}
             />
           )}
-          {client && (
+          {error && <ErrorBanner message={error} />}
+          {client && pending && (
             <button
               className="btn btn-link"
               type="button"
               onClick={() => {
+                setError(null);
                 void client.cancelRecoveryEmailConfirm().then(() => {
                   setOpen(false);
+                  setPending(false);
                   setMessage("Pending recovery email cancelled.");
                   void client.getRecoveryEmailStatus().then((status) => {
                     setNeedsConfirmation(status.needsConfirmation);
+                    setPending(Boolean(status.pendingEmailMasked));
                   });
+                }).catch((e: unknown) => {
+                  setError(e instanceof Error ? e.message : "Could not keep the current email");
                 });
               }}
             >

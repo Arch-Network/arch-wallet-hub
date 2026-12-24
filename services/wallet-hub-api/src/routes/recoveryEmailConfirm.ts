@@ -40,15 +40,18 @@ import { getDbPool } from "../db/pool.js";
 import {
   activateConfirmedRecoveryEmail,
   clearPendingRecoveryEmail,
-  countRecentConfirmationSends,
-  countRecentConfirmationSendsForUser,
+  expireOpenConfirmationsForUser,
   getConfirmation,
   getConfirmationForUpdate,
   getRecoveryEmailState,
   incrementConfirmationAttempt,
   insertConfirmation,
+  markConfirmationProved,
+  markConfirmationSendFailed,
+  markConfirmationSendSent,
   markConfirmationStatus,
   recordConfirmationSend,
+  reserveConfirmationSend,
   setPendingRecoveryEmail
 } from "../db/recoveryEmail.js";
 import { listTurnkeyResourcesForUserForApp } from "../db/queries.js";
@@ -69,6 +72,7 @@ import { setDefaultRateLimitGroup } from "../plugins/rateLimit.js";
 const CONFIRM_TTL_MS = 10 * 60 * 1000;
 const CONFIRM_MAX_SENDS_PER_EMAIL = 10;
 const CONFIRM_MAX_SENDS_PER_USER = 10;
+const CONFIRM_MAX_SENDS_PER_CALLER = 10;
 const CONFIRM_WINDOW_MS = 60 * 60 * 1000;
 const CONFIRM_MAX_ATTEMPTS = 5;
 const CONFIRM_MAX_SENDS = 5;
@@ -208,7 +212,7 @@ async function readTurnkeyEmails(params: {
 }
 
 function turnkeyShowsEmail(targets: TurnkeyEmailTarget[], email: string): boolean {
-  if (targets.length === 0) return true;
+  if (targets.length === 0) return false;
   return targets.every((target) => (target.userEmail ?? "").trim().toLowerCase() === email);
 }
 
@@ -346,63 +350,38 @@ export function registerRecoveryEmailConfirmRoutes(server: FastifyInstance) {
         }
       }
 
-      const recentEmail = await withDbTransaction(getDbPool(), (client) =>
-        countRecentConfirmationSends(client, { appId, emailHash, windowMs: CONFIRM_WINDOW_MS })
+      const callerKey = forCreate ? request.ip || "unknown" : null;
+      const reserved = await withDbTransaction(getDbPool(), (client) =>
+        reserveConfirmationSend(client, {
+          appId,
+          userId,
+          emailHash,
+          callerKey,
+          windowMs: CONFIRM_WINDOW_MS,
+          maxPerEmail: CONFIRM_MAX_SENDS_PER_EMAIL,
+          maxPerUser: CONFIRM_MAX_SENDS_PER_USER,
+          maxPerCaller: CONFIRM_MAX_SENDS_PER_CALLER,
+          challengeId: body.challengeId,
+          maxSendsPerChallenge: CONFIRM_MAX_SENDS,
+          cooldownMs: CONFIRM_RESEND_COOLDOWN_MS
+        })
       );
-      if (recentEmail >= CONFIRM_MAX_SENDS_PER_EMAIL) {
+      if (!reserved.ok) {
         await audit(request, {
           appId,
           userId,
           eventType: "recovery_email.confirm_start",
-          entityId: null,
-          payloadJson: { reason: "rate_limited", emailHash, recent: recentEmail },
+          entityId: body.challengeId ?? null,
+          payloadJson: { reason: reserved.reason, emailHash },
           outcome: "failed"
         });
+        if (reserved.reason === "challenge_limit") {
+          return reply.tooManyRequests("Too many codes sent. Start again later.");
+        }
+        if (reserved.reason === "cooldown") {
+          return reply.tooManyRequests("Wait before requesting another code.");
+        }
         return reply.tooManyRequests("Too many confirmation codes. Try again later.");
-      }
-
-      if (userId) {
-        const recentUser = await withDbTransaction(getDbPool(), (client) =>
-          countRecentConfirmationSendsForUser(client, { appId, userId, windowMs: CONFIRM_WINDOW_MS })
-        );
-        if (recentUser >= CONFIRM_MAX_SENDS_PER_USER) {
-          await audit(request, {
-            appId,
-            userId,
-            eventType: "recovery_email.confirm_start",
-            entityId: null,
-            payloadJson: { reason: "user_rate_limited", recent: recentUser },
-            outcome: "failed"
-          });
-          return reply.tooManyRequests("Too many confirmation codes. Try again later.");
-        }
-      }
-
-      if (body.challengeId) {
-        const existing = await withDbTransaction(getDbPool(), (client) =>
-          getConfirmation(client, { appId, id: body.challengeId! })
-        );
-        if (
-          existing &&
-          existing.user_id === userId &&
-          existing.email_hash === emailHash &&
-          existing.status === "pending" &&
-          new Date(existing.expires_at).getTime() > Date.now()
-        ) {
-          const startedAt = existing.otp_started_at ? new Date(existing.otp_started_at).getTime() : 0;
-          if (existing.otp_start_count >= CONFIRM_MAX_SENDS) {
-            return reply.tooManyRequests("Too many codes sent. Start again later.");
-          }
-          if (Date.now() - startedAt < CONFIRM_RESEND_COOLDOWN_MS) {
-            return reply.tooManyRequests("Wait before requesting another code.");
-          }
-        }
-      }
-
-      if (userId) {
-        await withDbTransaction(getDbPool(), (client) =>
-          setPendingRecoveryEmail(client, { appId, userId, email })
-        );
       }
 
       let otp: { otpId: string; otpEncryptionTargetBundle: string; activityId: string };
@@ -415,6 +394,9 @@ export function registerRecoveryEmailConfirmRoutes(server: FastifyInstance) {
         });
       } catch (err) {
         request.log.warn({ appId, emailHash, err: turnkeyErrorText(err) }, "recovery_email.confirm_start.otp_failed");
+        await withDbTransaction(getDbPool(), (client) =>
+          markConfirmationSendFailed(client, { appId, id: reserved.send.id })
+        );
         await audit(request, {
           appId,
           userId,
@@ -427,6 +409,7 @@ export function registerRecoveryEmailConfirmRoutes(server: FastifyInstance) {
       }
 
       const challenge = await withDbTransaction(getDbPool(), async (client) => {
+        let row = null as Awaited<ReturnType<typeof insertConfirmation>> | null;
         if (body.challengeId) {
           const existing = await getConfirmationForUpdate(client, { appId, id: body.challengeId });
           if (
@@ -435,21 +418,27 @@ export function registerRecoveryEmailConfirmRoutes(server: FastifyInstance) {
             existing.email_hash === emailHash &&
             existing.status === "pending"
           ) {
-            const updated = await recordConfirmationSend(client, {
+            row = await recordConfirmationSend(client, {
               appId,
               id: existing.id,
               otpId: otp.otpId
             });
-            if (updated) return updated;
           }
         }
-        return insertConfirmation(client, {
-          appId,
-          userId,
-          emailHash,
-          otpId: otp.otpId,
-          ttlMs: CONFIRM_TTL_MS
-        });
+        if (!row) {
+          row = await insertConfirmation(client, {
+            appId,
+            userId,
+            emailHash,
+            otpId: otp.otpId,
+            ttlMs: CONFIRM_TTL_MS
+          });
+        }
+        if (userId) {
+          await setPendingRecoveryEmail(client, { appId, userId, email });
+        }
+        await markConfirmationSendSent(client, { appId, id: reserved.send.id, confirmationId: row.id });
+        return row;
       });
 
       await audit(request, {
@@ -505,100 +494,129 @@ export function registerRecoveryEmailConfirmRoutes(server: FastifyInstance) {
         });
         return reply.notFound("Unknown challenge");
       }
+      if (challenge.status === "proved" && !userId) {
+        if (new Date(challenge.expires_at).getTime() <= Date.now()) {
+          await withDbTransaction(getDbPool(), (client) =>
+            markConfirmationStatus(client, { appId, id: challenge.id, status: "expired" })
+          );
+          return reply.gone("Challenge expired");
+        }
+        return {
+          verified: true,
+          recoveryEmailMasked: "***",
+          proofId: challenge.id
+        };
+      }
       if (challenge.status === "proved" && userId) {
+        if (new Date(challenge.expires_at).getTime() <= Date.now()) {
+          await withDbTransaction(getDbPool(), (client) =>
+            markConfirmationStatus(client, { appId, id: challenge.id, status: "expired" })
+          );
+          return reply.gone("Challenge expired");
+        }
+      } else if (challenge.status !== "pending") {
         return reply.gone("Challenge already used or expired");
-      }
-      if (challenge.status !== "pending") {
-        return reply.gone("Challenge already used or expired");
-      }
-      if (new Date(challenge.expires_at).getTime() <= Date.now()) {
+      } else if (new Date(challenge.expires_at).getTime() <= Date.now()) {
         await withDbTransaction(getDbPool(), (client) =>
           markConfirmationStatus(client, { appId, id: challenge.id, status: "expired" })
         );
         return reply.gone("Challenge expired");
       }
-      if (!challenge.otp_id) {
-        return reply.badRequest("Verification code has not been sent");
-      }
 
-      const counted = await withDbTransaction(getDbPool(), (client) =>
-        incrementConfirmationAttempt(client, {
-          appId,
-          id: challenge.id,
-          maxAttempts: CONFIRM_MAX_ATTEMPTS
-        })
-      );
-      if (!counted) {
-        await withDbTransaction(getDbPool(), (client) =>
-          markConfirmationStatus(client, { appId, id: challenge.id, status: "failed" })
+      let verificationToken = challenge.verification_token;
+      let activityId: string | null = null;
+      let email: string;
+
+      if (challenge.status === "pending") {
+        if (!challenge.otp_id) {
+          return reply.badRequest("Verification code has not been sent");
+        }
+
+        const counted = await withDbTransaction(getDbPool(), (client) =>
+          incrementConfirmationAttempt(client, {
+            appId,
+            id: challenge.id,
+            maxAttempts: CONFIRM_MAX_ATTEMPTS
+          })
         );
-        return reply.tooManyRequests("Too many verification attempts");
-      }
+        if (!counted) {
+          await withDbTransaction(getDbPool(), (client) =>
+            markConfirmationStatus(client, { appId, id: challenge.id, status: "failed" })
+          );
+          return reply.tooManyRequests("Too many verification attempts");
+        }
 
-      let verificationToken: string;
-      let activityId: string;
-      try {
-        ({ verificationToken, activityId } = await getTurnkeyClient().verifyOtp({
-          otpId: challenge.otp_id,
-          encryptedOtpBundle: body.encryptedOtpBundle,
-          expirationSeconds: VERIFICATION_TOKEN_TTL_SECONDS
-        }));
-      } catch (err) {
-        request.log.warn(
-          { appId, challengeId: challenge.id, attempt: counted.attempts, err: turnkeyErrorText(err) },
-          "recovery_email.confirm_verify.rejected"
+        try {
+          ({ verificationToken, activityId } = await getTurnkeyClient().verifyOtp({
+            otpId: challenge.otp_id,
+            encryptedOtpBundle: body.encryptedOtpBundle,
+            expirationSeconds: VERIFICATION_TOKEN_TTL_SECONDS
+          }));
+        } catch (err) {
+          request.log.warn(
+            { appId, challengeId: challenge.id, attempt: counted.attempts, err: turnkeyErrorText(err) },
+            "recovery_email.confirm_verify.rejected"
+          );
+          await audit(request, {
+            appId,
+            userId,
+            eventType: "recovery_email.confirm_verify",
+            entityId: challenge.id,
+            payloadJson: { reason: "invalid_code", attempt: counted.attempts, emailHash: challenge.email_hash },
+            outcome: "failed"
+          });
+          return reply.unauthorized("Invalid or expired code");
+        }
+
+        const verification = readOtpVerification(verificationToken);
+        email = verification.contact.trim().toLowerCase();
+        if (hashEmailForRateLimit(email) !== challenge.email_hash) {
+          await audit(request, {
+            appId,
+            userId,
+            eventType: "recovery_email.confirm_verify",
+            entityId: challenge.id,
+            payloadJson: { reason: "email_mismatch" },
+            outcome: "failed"
+          });
+          return reply.badRequest("That code was sent to a different address");
+        }
+
+        const proved = await withDbTransaction(getDbPool(), (client) =>
+          markConfirmationProved(client, {
+            appId,
+            id: challenge.id,
+            ttlMs: PROOF_TTL_MS,
+            verificationToken
+          })
         );
-        await audit(request, {
-          appId,
-          userId,
-          eventType: "recovery_email.confirm_verify",
-          entityId: challenge.id,
-          payloadJson: { reason: "invalid_code", attempt: counted.attempts, emailHash: challenge.email_hash },
-          outcome: "failed"
-        });
-        return reply.unauthorized("Invalid or expired code");
-      }
-
-      const verification = readOtpVerification(verificationToken);
-      const email = verification.contact.trim().toLowerCase();
-      if (hashEmailForRateLimit(email) !== challenge.email_hash) {
-        await audit(request, {
-          appId,
-          userId,
-          eventType: "recovery_email.confirm_verify",
-          entityId: challenge.id,
-          payloadJson: { reason: "email_mismatch" },
-          outcome: "failed"
-        });
-        return reply.badRequest("That code was sent to a different address");
+        if (!proved) return reply.conflict("This email could not be confirmed");
+      } else {
+        const state = userId
+          ? await withDbTransaction(getDbPool(), (client) => getRecoveryEmailState(client, { appId, userId }))
+          : null;
+        email = (state?.recovery_email_pending ?? state?.recovery_email ?? "").trim().toLowerCase();
+        if (!email || hashEmailForRateLimit(email) !== challenge.email_hash) {
+          return reply.badRequest("That code does not match the address waiting to be confirmed");
+        }
       }
 
       if (!userId) {
-        const proved = await withDbTransaction(getDbPool(), async (client) => {
-          const locked = await getConfirmationForUpdate(client, { appId, id: challenge.id });
-          if (!locked || locked.status !== "pending" || locked.user_id !== null) return false;
-          await markConfirmationStatus(client, {
-            appId,
-            id: locked.id,
-            status: "proved",
-            ttlMs: PROOF_TTL_MS
-          });
-          await auditEvent({
+        await withDbTransaction(getDbPool(), (client) =>
+          auditEvent({
             client,
             appId,
             requestId: request.id,
             userId: null,
             eventType: "recovery_email.confirm_verify",
             entityType: "recovery_email_confirmation",
-            entityId: locked.id,
+            entityId: challenge.id,
             turnkeyActivityId: activityId,
             turnkeyRequestId: null,
-            payloadJson: { emailHash: locked.email_hash, proof: true },
+            payloadJson: { emailHash: challenge.email_hash, proof: true },
             outcome: "succeeded"
-          });
-          return true;
-        });
-        if (!proved) return reply.conflict("This email could not be confirmed");
+          })
+        );
         return {
           verified: true,
           recoveryEmailMasked: maskEmail(email),
@@ -659,14 +677,9 @@ export function registerRecoveryEmailConfirmRoutes(server: FastifyInstance) {
         }
       }
 
-      await withDbTransaction(getDbPool(), (client) =>
-        markConfirmationStatus(client, {
-          appId,
-          id: challenge.id,
-          status: "proved",
-          ttlMs: PROOF_TTL_MS
-        })
-      );
+      if (!verificationToken) {
+        return reply.gone("Challenge already used or expired");
+      }
 
       return {
         verified: false,
@@ -780,9 +793,10 @@ export function registerRecoveryEmailConfirmRoutes(server: FastifyInstance) {
     async (request, reply) => {
       const session = request.session;
       if (!session) return reply.unauthorized("Missing session");
-      await withDbTransaction(getDbPool(), (client) =>
-        clearPendingRecoveryEmail(client, { appId: session.appId, userId: session.userId })
-      );
+      await withDbTransaction(getDbPool(), async (client) => {
+        await clearPendingRecoveryEmail(client, { appId: session.appId, userId: session.userId });
+        await expireOpenConfirmationsForUser(client, { appId: session.appId, userId: session.userId });
+      });
       await audit(request, {
         appId: session.appId,
         userId: session.userId,

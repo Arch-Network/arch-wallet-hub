@@ -22,6 +22,11 @@ const mocks = vi.hoisted(() => {
       db.pendingEmail = null;
       return true;
     }),
+    findCreateProof: vi.fn(async () => ({ id: "proof-1", created_wallet: null })),
+    reserveCreateProof: vi.fn(async () => ({ id: "proof-1", created_wallet: null })),
+    recordReservedCreateWallet: vi.fn(async () => undefined),
+    consumeReservedCreateProof: vi.fn(async () => ({ id: "proof-1" })),
+    releaseCreateProof: vi.fn(async () => undefined),
     consumeCreateProof: vi.fn(async () => ({ id: "proof-1" })),
     insertTurnkeyResource: vi.fn(async (_c: unknown, p: any) => {
       db.resources.push(p);
@@ -79,7 +84,20 @@ vi.mock("../../db/apps.js", async (orig) => ({
 vi.mock("../../db/recoveryEmail.js", () => ({
   setPendingRecoveryEmail: mocks.setPendingRecoveryEmail,
   activateConfirmedRecoveryEmail: mocks.activateConfirmedRecoveryEmail,
+  recordProvedRecoveryEmail: async () => undefined,
+  findCreateProof: mocks.findCreateProof,
+  reserveCreateProof: mocks.reserveCreateProof,
+  recordReservedCreateWallet: mocks.recordReservedCreateWallet,
+  consumeReservedCreateProof: mocks.consumeReservedCreateProof,
+  releaseCreateProof: mocks.releaseCreateProof,
   consumeCreateProof: mocks.consumeCreateProof,
+}));
+vi.mock("../../db/identities.js", () => ({
+  claimEmailIdentity: async () => ({ ok: true }),
+  setVerifiedPrimaryEmail: async () => true,
+}));
+vi.mock("../../recovery/signInWallet.js", () => ({
+  resolveExistingSignInWallet: async () => ({ wallet: null, verifiedPerson: null }),
 }));
 vi.mock("../../db/recovery.js", async (orig) => ({
   ...(await orig<typeof import("../../db/recovery.js")>()),
@@ -90,6 +108,8 @@ vi.mock("../../db/queries.js", async (orig) => ({
   insertTurnkeyResource: mocks.insertTurnkeyResource,
   markIdempotencySucceeded: async () => undefined,
   markIdempotencyFailed: async () => undefined,
+  lockEmailWallets: async () => undefined,
+  pinVerifiedEmail: async () => undefined,
 }));
 
 import { getEnv } from "../../config/env.js";
@@ -219,7 +239,8 @@ describe("passkey create with a confirmation proof", () => {
     });
     await app.close();
     expect(res.statusCode).toBe(200);
-    expect(mocks.consumeCreateProof).toHaveBeenCalled();
+    expect(mocks.reserveCreateProof).toHaveBeenCalled();
+    expect(mocks.consumeReservedCreateProof).toHaveBeenCalled();
     const createdArg = (mocks.turnkey.createSubOrganizationWithWallet.mock.calls as unknown as Array<[{ rootUser?: { userEmail?: string } }]>)[0]?.[0];
     expect(createdArg?.rootUser?.userEmail).toBe("new@example.com");
     expect(mocks.db.recoveryEmail).toBe("new@example.com");

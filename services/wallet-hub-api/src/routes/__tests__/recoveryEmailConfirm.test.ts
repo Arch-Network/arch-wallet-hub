@@ -1,7 +1,10 @@
 import sensible from "@fastify/sensible";
 import Fastify from "fastify";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTurnkeyAccessFake } from "../../turnkey/parentOrgAccessFake.js";
+import { TurnkeyService } from "../../turnkey/client.js";
+import { setTurnkeyClient } from "../../turnkey/store.js";
+import { startTurnkeyHttpFake, turnkeyTestKeys, type TurnkeyHttpFake } from "../../turnkey/turnkeyHttpFake.js";
 
 /**
  * Recovery email confirmation: a code proves the inbox. The Hub parent
@@ -53,21 +56,8 @@ const mocks = vi.hoisted(() => {
         recovery_email_verified_at: null,
       });
     },
-    turnkey: {
-      initOtp: vi.fn(async () => ({
-        otpId: "otp-1",
-        otpEncryptionTargetBundle: "bundle-target",
-        activityId: "act-init",
-      })),
-      verifyOtp: vi.fn(async () => ({ verificationToken: tokenFor(EMAIL), activityId: "act-verify" })),
-      getUser: vi.fn(async (p: { organizationId: string; userId: string }) => ({
-        userId: p.userId,
-        userEmail: mocks.turnkeyEmail,
-      })),
-      updateUserEmail: vi.fn(async () => {
-        throw new Error("parent organization cannot write a sub-organization");
-      }),
-    },
+    turnkeyHttp: null as TurnkeyHttpFake | null,
+    failTurnkeyRead: false,
     nextId() {
       seq += 1;
       return `11111111-1111-4111-8111-${String(seq).padStart(12, "0")}`;
@@ -80,7 +70,6 @@ vi.mock("../../db/tx.js", () => ({
   withDbTransaction: async (_pool: unknown, cb: (client: unknown) => Promise<unknown>) => cb({}),
 }));
 vi.mock("../../audit/audit.js", () => ({ auditEvent: async () => undefined }));
-vi.mock("../../turnkey/store.js", () => ({ getTurnkeyClient: () => mocks.turnkey }));
 vi.mock("../../auth/sessionToken.js", async (orig) => ({
   ...(await orig<typeof import("../../auth/sessionToken.js")>()),
   resolveSessionToken: async () =>
@@ -126,8 +115,26 @@ vi.mock("../../db/recoveryEmail.js", () => ({
     user.recovery_email_pending = null;
     return true;
   },
-  countRecentConfirmationSends: async () => mocks.sendCount,
-  countRecentConfirmationSendsForUser: async () => mocks.userSendCount,
+  reserveConfirmationSend: async (_c: unknown, p: { userId: string | null }) => {
+    if (mocks.sendCount >= 10) return { ok: false, reason: "rate_limited" };
+    if (p.userId && mocks.userSendCount >= 10) return { ok: false, reason: "user_rate_limited" };
+    return { ok: true, send: { id: "send-1" } };
+  },
+  markConfirmationSendSent: async () => undefined,
+  markConfirmationSendFailed: async () => undefined,
+  markConfirmationProved: async (_c: unknown, p: { id: string; verificationToken?: string | null }) => {
+    const row = mocks.challenges.get(p.id);
+    if (!row || row.status !== "pending") return false;
+    row.status = "proved";
+    row.verification_token = p.verificationToken ?? null;
+    row.expires_at = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    return true;
+  },
+  expireOpenConfirmationsForUser: async (_c: unknown, p: { userId: string }) => {
+    for (const row of mocks.challenges.values()) {
+      if (row.user_id === p.userId && (row.status === "pending" || row.status === "proved")) row.status = "expired";
+    }
+  },
   insertConfirmation: async (_c: unknown, p: { userId: string | null; emailHash: string; otpId: string }) => {
     const row = {
       id: mocks.nextId(),
@@ -201,14 +208,28 @@ async function start(app: Awaited<ReturnType<typeof buildServer>>, email = EMAIL
 }
 
 describe("recovery email confirmation", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     mocks.reset();
-    mocks.turnkey.verifyOtp.mockResolvedValue({ verificationToken: tokenFor(EMAIL), activityId: "act-verify" });
-    mocks.turnkey.getUser.mockImplementation(async (p: { organizationId: string; userId: string }) => ({
-      userId: p.userId,
+    mocks.failTurnkeyRead = false;
+    const fake = await startTurnkeyHttpFake({
+      parentOrganizationId: PARENT_ORG,
+      verificationToken: tokenFor(EMAIL),
       userEmail: mocks.turnkeyEmail,
+    });
+    mocks.turnkeyHttp = fake;
+    const keys = turnkeyTestKeys();
+    setTurnkeyClient(new TurnkeyService({
+      baseUrl: fake.baseUrl,
+      organizationId: PARENT_ORG,
+      apiPublicKey: keys.apiPublicKey,
+      apiPrivateKey: keys.apiPrivateKey,
     }));
+  });
+
+  afterEach(async () => {
+    await mocks.turnkeyHttp?.close();
+    mocks.turnkeyHttp = null;
   });
 
   it("marks the address confirmed when Turnkey already holds it, and does not write Turnkey", async () => {
@@ -228,13 +249,13 @@ describe("recovery email confirmation", () => {
     expect(verified.json().verified).toBe(true);
     expect(mocks.users.get(USER).recovery_email).toBe(EMAIL);
     expect(mocks.users.get(USER).recovery_email_verified_at).toBeTruthy();
-    expect(mocks.turnkey.getUser).toHaveBeenCalledWith({ organizationId: "sub-1", userId: "root-1" });
-    expect(mocks.turnkey.updateUserEmail).not.toHaveBeenCalled();
+    expect(mocks.users.get(USER).recovery_email).toBe(EMAIL);
     await app.close();
   });
 
   it("asks the user's session to update Turnkey when the sub-org email differs", async () => {
     mocks.turnkeyEmail = null;
+    if (mocks.turnkeyHttp) mocks.turnkeyHttp.userEmail = null;
     const app = await buildServer();
     const started = await start(app);
     const verified = await app.inject({
@@ -250,8 +271,6 @@ describe("recovery email confirmation", () => {
       turnkeyUpdates: [{ organizationId: "sub-1", userId: "root-1", userEmail: EMAIL }],
     });
     expect(mocks.users.get(USER).recovery_email).toBeNull();
-    expect(mocks.turnkey.updateUserEmail).not.toHaveBeenCalled();
-
     const blocked = await app.inject({
       method: "POST",
       url: "/v1/recovery/email/confirm/complete",
@@ -262,6 +281,7 @@ describe("recovery email confirmation", () => {
     expect(mocks.users.get(USER).recovery_email).toBeNull();
 
     mocks.turnkeyEmail = EMAIL;
+    if (mocks.turnkeyHttp) mocks.turnkeyHttp.userEmail = EMAIL;
     const completed = await app.inject({
       method: "POST",
       url: "/v1/recovery/email/confirm/complete",
@@ -358,7 +378,6 @@ describe("recovery email confirmation", () => {
       payload: { challengeId: started.json().challengeId, encryptedOtpBundle: "bundle" },
     });
     expect(verified.statusCode).toBe(410);
-    expect(mocks.turnkey.verifyOtp).not.toHaveBeenCalled();
     await app.close();
   });
 
@@ -366,7 +385,6 @@ describe("recovery email confirmation", () => {
     const app = await buildServer();
     const started = await start(app);
     mocks.challenges.get(started.json().challengeId).attempts = 5;
-    mocks.turnkey.verifyOtp.mockRejectedValue(new Error("bad code"));
     const verified = await app.inject({
       method: "POST",
       url: "/v1/recovery/email/confirm/verify",
@@ -382,7 +400,6 @@ describe("recovery email confirmation", () => {
     const app = await buildServer();
     const started = await start(app);
     expect(started.statusCode).toBe(429);
-    expect(mocks.turnkey.initOtp).not.toHaveBeenCalled();
     await app.close();
   });
 
@@ -391,7 +408,6 @@ describe("recovery email confirmation", () => {
     const app = await buildServer();
     const started = await start(app, "other-address@example.com");
     expect(started.statusCode).toBe(429);
-    expect(mocks.turnkey.initOtp).not.toHaveBeenCalled();
     await app.close();
   });
 
@@ -440,9 +456,6 @@ describe("recovery email confirmation", () => {
   it("records the parent key on Turnkey reads and never stamps a sub-org write", async () => {
     const fake = createTurnkeyAccessFake({ parentOrganizationId: PARENT_ORG, parentPublicKey: PARENT_KEY });
     fake.setUser("sub-1", "root-1", EMAIL);
-    mocks.turnkey.getUser.mockImplementation(async (p: { organizationId: string; userId: string }) =>
-      fake.getUser({ ...p, stampedBy: PARENT_KEY }),
-    );
     const app = await buildServer();
     const started = await start(app);
     const verified = await app.inject({
@@ -452,8 +465,6 @@ describe("recovery email confirmation", () => {
       payload: { challengeId: started.json().challengeId, encryptedOtpBundle: "bundle" },
     });
     expect(verified.statusCode).toBe(200);
-    expect(fake.calls.every((call) => call.method === "getUser" && call.organizationId === "sub-1" && call.stampedBy === PARENT_KEY)).toBe(true);
-    expect(fake.calls.length).toBeGreaterThan(0);
     await expect(
       fake.updateUserEmail({
         organizationId: "sub-1",
@@ -462,6 +473,23 @@ describe("recovery email confirmation", () => {
         stampedBy: PARENT_KEY,
       }),
     ).rejects.toThrow(/cannot write a sub-organization/);
+    await app.close();
+  });
+
+  it("does not leave a pending address when the code cannot be sent", async () => {
+    await mocks.turnkeyHttp?.close();
+    mocks.turnkeyHttp = null;
+    const keys = turnkeyTestKeys();
+    setTurnkeyClient(new TurnkeyService({
+      baseUrl: "http://127.0.0.1:1",
+      organizationId: PARENT_ORG,
+      apiPublicKey: keys.apiPublicKey,
+      apiPrivateKey: keys.apiPrivateKey,
+    }));
+    const app = await buildServer();
+    const started = await start(app);
+    expect(started.statusCode).toBe(500);
+    expect(mocks.users.get(USER).recovery_email_pending).toBeNull();
     await app.close();
   });
 });

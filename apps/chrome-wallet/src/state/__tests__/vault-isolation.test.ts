@@ -132,7 +132,22 @@ describe("a wallet page and the service worker", () => {
   describe("when Chrome restarts the service worker", () => {
     it("locks, tells open pages, and keeps everything that was stored", async () => {
       await page.walletStore.setAutoLockMinutes(42);
-      await vi.waitFor(() => expect(storage.session.data).toEqual({ arch_wallet_unlocked: true }));
+      await vi.waitFor(() => {
+        expect(storage.session.data).toEqual({ arch_wallet_unlocked: true });
+        expect(storage.local.data).toMatchObject({
+          arch_wallet_has_recoverable_account_hint: false,
+          arch_wallet_has_seed_wallet_hint: true,
+        });
+      });
+      // Hint writes are fire-and-forget, so wait until storage stops changing
+      // before treating later keys as restart traffic.
+      let last = "";
+      await vi.waitFor(() => {
+        const now = JSON.stringify([storage.local.data, storage.session.data]);
+        const quiet = now === last;
+        last = now;
+        expect(quiet).toBe(true);
+      });
       const changes: string[] = [];
       chrome.storage.onChanged.addListener((c) => changes.push(...Object.keys(c)));
 
