@@ -25,6 +25,7 @@ import { registerArchAccountRoutes } from "./routes/archAccounts.js";
 import { registerSigningRequestRoutes } from "./routes/signingRequests.js";
 import { registerBtcTransactionRoutes } from "./routes/btcTransactions.js";
 import { registerRecoveryRoutes } from "./routes/recovery.js";
+import { registerRecoveryEmailConfirmRoutes } from "./routes/recoveryEmailConfirm.js";
 import { registerExtensionRoutes } from "./routes/extension.js";
 import { registerErrorReportRoutes } from "./routes/errorReports.js";
 import { registerIndexerRoutes } from "./routes/indexer.js";
@@ -153,6 +154,9 @@ export async function createServer() {
   await server.register(registerSigningRequestRoutes, { prefix: "/v1" });
   await server.register(registerBtcTransactionRoutes, { prefix: "/v1" });
   await server.register(registerRecoveryRoutes, { prefix: "/v1" });
+  await server.register(async (scoped) => {
+    registerRecoveryEmailConfirmRoutes(scoped);
+  }, { prefix: "/v1" });
   await server.register(registerExtensionRoutes, { prefix: "/v1" });
   await server.register(registerErrorReportRoutes, { prefix: "/v1" });
   await server.register(registerIndexerRoutes, { prefix: "/v1" });

@@ -78,7 +78,7 @@ type CreateSubOrganizationWithEmailWalletParams = {
   subOrganizationName: string;
   rootUser: {
     userName: string;
-    userEmail: string;
+    userEmail?: string;
   };
   wallet: {
     walletName: string;
@@ -244,7 +244,7 @@ export class TurnkeyService {
         rootUsers: [
           {
             userName: params.rootUser.userName,
-            userEmail: params.rootUser.userEmail,
+            ...(params.rootUser.userEmail ? { userEmail: params.rootUser.userEmail } : {}),
             apiKeys: [],
             authenticators: [
               {
@@ -326,7 +326,7 @@ export class TurnkeyService {
         rootUsers: [
           {
             userName: params.rootUser.userName,
-            userEmail: params.rootUser.userEmail,
+            ...(params.rootUser.userEmail ? { userEmail: params.rootUser.userEmail } : {}),
             apiKeys: [],
             authenticators: [],
           },
@@ -859,6 +859,33 @@ export class TurnkeyService {
   }): Promise<{ wallets: { walletId: string }[] }> {
     const res = await this.client.getWallets({ organizationId: params.organizationId } as any);
     return { wallets: (res as any).wallets ?? [] };
+  }
+
+  /**
+   * Set the sub-org root user's email after the inbox has been proved.
+   * Legacy INIT_OTP_AUTH sends only to this address. An empty string
+   * clears it. Parent-org credentials stamp the sub-org activity.
+   */
+  async updateUserEmail(params: {
+    organizationId: string;
+    userId: string;
+    userEmail: string;
+  }): Promise<{ activityId: string }> {
+    const res = await (this.client as any).updateUserEmail({
+      type: "ACTIVITY_TYPE_UPDATE_USER_EMAIL",
+      timestampMs: nowMs(),
+      organizationId: params.organizationId,
+      parameters: {
+        userId: params.userId,
+        userEmail: params.userEmail
+      }
+    });
+    const activityId = res.activity.id;
+    const { activity } = await this.settleActivity(activityId, params.organizationId, res.activity);
+    if (activity.status !== "ACTIVITY_STATUS_COMPLETED") {
+      throw new Error(`Turnkey updateUserEmail did not complete: ${activityId}`);
+    }
+    return { activityId };
   }
 
   async getWalletAccountsForOrganization(params: {

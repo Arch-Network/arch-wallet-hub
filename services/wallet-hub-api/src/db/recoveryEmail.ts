@@ -1,0 +1,248 @@
+/**
+ * Recovery-email confirmation state (migration 024).
+ *
+ * `recovery_email` is the address recovery and sign-in look up.
+ * `recovery_email_pending` is an address waiting for a code. A pending
+ * address is never written to `recovery_email`.
+ */
+
+import type { PoolClient } from "pg";
+
+export type RecoveryEmailState = {
+  id: string;
+  recovery_email: string | null;
+  recovery_email_pending: string | null;
+  recovery_email_verified_at: string | null;
+};
+
+export async function getRecoveryEmailState(
+  client: PoolClient,
+  params: { appId: string; userId: string }
+): Promise<RecoveryEmailState | null> {
+  const res = await client.query<RecoveryEmailState>(
+    `
+      SELECT id, recovery_email, recovery_email_pending, recovery_email_verified_at
+        FROM users
+       WHERE app_id = $1 AND id = $2
+    `,
+    [params.appId, params.userId]
+  );
+  return res.rows[0] ?? null;
+}
+
+/** Store an address until its owner enters a code. Does not change recovery_email. */
+export async function setPendingRecoveryEmail(
+  client: PoolClient,
+  params: { appId: string; userId: string; email: string }
+): Promise<void> {
+  const email = params.email.trim().toLowerCase();
+  await client.query(
+    `
+      UPDATE users
+         SET recovery_email_pending = $3::text,
+             recovery_email_pending_at = NOW()
+       WHERE id = $1 AND app_id = $2
+    `,
+    [params.userId, params.appId, email]
+  );
+}
+
+/**
+ * Make `email` the active recovery address after the inbox was proved.
+ * Clears a matching pending value. Does not replace a different active
+ * address unless `email` is the pending replacement.
+ */
+export async function activateConfirmedRecoveryEmail(
+  client: PoolClient,
+  params: { appId: string; userId: string; email: string }
+): Promise<boolean> {
+  const email = params.email.trim().toLowerCase();
+  const res = await client.query(
+    `
+      UPDATE users
+         SET recovery_email = $3::text,
+             recovery_email_set_at = NOW(),
+             recovery_email_verified_at = NOW(),
+             recovery_email_pending = NULL,
+             recovery_email_pending_at = NULL
+       WHERE id = $1 AND app_id = $2
+         AND (
+           lower(COALESCE(recovery_email_pending, '')) = $3
+           OR lower(COALESCE(recovery_email, '')) = $3
+         )
+    `,
+    [params.userId, params.appId, email]
+  );
+  return res.rowCount === 1;
+}
+
+/**
+ * After a sign-in code proved `email`, record it as the recovery address
+ * when the user has none or already uses this one. A different active
+ * address is left in place.
+ */
+export async function recordProvedRecoveryEmail(
+  client: PoolClient,
+  params: { appId: string; userId: string; email: string }
+): Promise<void> {
+  const email = params.email.trim().toLowerCase();
+  await client.query(
+    `
+      UPDATE users
+         SET recovery_email = $3::text,
+             recovery_email_set_at = COALESCE(recovery_email_set_at, NOW()),
+             recovery_email_verified_at = COALESCE(recovery_email_verified_at, NOW()),
+             recovery_email_pending = CASE
+               WHEN lower(COALESCE(recovery_email_pending, '')) = $3 THEN NULL
+               ELSE recovery_email_pending
+             END,
+             recovery_email_pending_at = CASE
+               WHEN lower(COALESCE(recovery_email_pending, '')) = $3 THEN NULL
+               ELSE recovery_email_pending_at
+             END
+       WHERE id = $1 AND app_id = $2
+         AND (recovery_email IS NULL OR lower(recovery_email) = $3)
+    `,
+    [params.userId, params.appId, email]
+  );
+}
+
+/**
+ * Record that a recovery or sign-in code proved the active address.
+ * Leaves a different pending replacement untouched.
+ */
+export async function markActiveRecoveryEmailVerified(
+  client: PoolClient,
+  params: { appId: string; userId: string; emailHash: string; hashEmail: (email: string) => string }
+): Promise<void> {
+  const state = await getRecoveryEmailState(client, params);
+  if (!state?.recovery_email) return;
+  if (params.hashEmail(state.recovery_email) !== params.emailHash) return;
+  await client.query(
+    `
+      UPDATE users
+         SET recovery_email_verified_at = COALESCE(recovery_email_verified_at, NOW())
+       WHERE id = $1 AND app_id = $2
+    `,
+    [params.userId, params.appId]
+  );
+}
+
+export type RecoveryEmailConfirmationRow = {
+  id: string;
+  app_id: string;
+  user_id: string;
+  email_hash: string;
+  otp_id: string | null;
+  status: "pending" | "consumed" | "expired" | "failed";
+  attempts: number;
+  otp_start_count: number;
+  otp_started_at: string | null;
+  created_at: string;
+  expires_at: string;
+  consumed_at: string | null;
+};
+
+export async function countRecentConfirmations(
+  client: PoolClient,
+  params: { appId: string; emailHash: string; windowMs: number }
+): Promise<number> {
+  const res = await client.query<{ count: string }>(
+    `
+      SELECT COUNT(*)::text AS count
+        FROM recovery_email_confirmations
+       WHERE app_id = $1
+         AND email_hash = $2
+         AND created_at > NOW() - ($3::int * INTERVAL '1 millisecond')
+    `,
+    [params.appId, params.emailHash, params.windowMs]
+  );
+  return Number(res.rows[0]?.count ?? 0);
+}
+
+export async function insertConfirmation(
+  client: PoolClient,
+  params: { appId: string; userId: string; emailHash: string; otpId: string; ttlMs: number }
+): Promise<RecoveryEmailConfirmationRow> {
+  const res = await client.query<RecoveryEmailConfirmationRow>(
+    `
+      INSERT INTO recovery_email_confirmations
+        (app_id, user_id, email_hash, otp_id, otp_start_count, otp_started_at, expires_at)
+      VALUES ($1, $2, $3, $4, 1, NOW(), NOW() + ($5::int * INTERVAL '1 millisecond'))
+      RETURNING *
+    `,
+    [params.appId, params.userId, params.emailHash, params.otpId, params.ttlMs]
+  );
+  return res.rows[0]!;
+}
+
+export async function getConfirmation(
+  client: PoolClient,
+  params: { appId: string; id: string }
+): Promise<RecoveryEmailConfirmationRow | null> {
+  const res = await client.query<RecoveryEmailConfirmationRow>(
+    `SELECT * FROM recovery_email_confirmations WHERE app_id = $1 AND id = $2`,
+    [params.appId, params.id]
+  );
+  return res.rows[0] ?? null;
+}
+
+export async function getConfirmationForUpdate(
+  client: PoolClient,
+  params: { appId: string; id: string }
+): Promise<RecoveryEmailConfirmationRow | null> {
+  const res = await client.query<RecoveryEmailConfirmationRow>(
+    `SELECT * FROM recovery_email_confirmations WHERE app_id = $1 AND id = $2 FOR UPDATE`,
+    [params.appId, params.id]
+  );
+  return res.rows[0] ?? null;
+}
+
+export async function recordConfirmationSend(
+  client: PoolClient,
+  params: { appId: string; id: string; otpId: string }
+): Promise<RecoveryEmailConfirmationRow | null> {
+  const res = await client.query<RecoveryEmailConfirmationRow>(
+    `
+      UPDATE recovery_email_confirmations
+         SET otp_id = $3,
+             otp_start_count = otp_start_count + 1,
+             otp_started_at = NOW()
+       WHERE app_id = $1 AND id = $2 AND status = 'pending'
+       RETURNING *
+    `,
+    [params.appId, params.id, params.otpId]
+  );
+  return res.rows[0] ?? null;
+}
+
+export async function incrementConfirmationAttempt(
+  client: PoolClient,
+  params: { appId: string; id: string; maxAttempts: number }
+): Promise<RecoveryEmailConfirmationRow | null> {
+  const res = await client.query<RecoveryEmailConfirmationRow>(
+    `
+      UPDATE recovery_email_confirmations
+         SET attempts = attempts + 1
+       WHERE app_id = $1 AND id = $2 AND status = 'pending' AND attempts < $3
+       RETURNING *
+    `,
+    [params.appId, params.id, params.maxAttempts]
+  );
+  return res.rows[0] ?? null;
+}
+
+export async function markConfirmationStatus(
+  client: PoolClient,
+  params: { appId: string; id: string; status: "consumed" | "expired" | "failed" }
+): Promise<void> {
+  await client.query(
+    `
+      UPDATE recovery_email_confirmations
+         SET status = $3,
+             consumed_at = CASE WHEN $3 = 'consumed' THEN NOW() ELSE consumed_at END
+       WHERE app_id = $1 AND id = $2
+    `,
+    [params.appId, params.id, params.status]
+  );
+}

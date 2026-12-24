@@ -14,9 +14,9 @@ import {
 } from "../db/queries.js";
 import {
   getOrCreateUserByExternalId,
-  getUserByExternalId,
-  updateUserRecoveryEmail
+  getUserByExternalId
 } from "../db/apps.js";
+import { setPendingRecoveryEmail } from "../db/recoveryEmail.js";
 import {
   computeRequestHash,
   consumeIdempotencyKey
@@ -388,13 +388,6 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
           subOrganizationName,
           rootUser: {
             userName: String(externalUserId),
-            // Forward the email to Turnkey so the sub-org has it on
-            // file -- INIT_OTP_AUTH later targets the email recorded
-            // against the root user, not our Hub-side mirror.
-            userEmail:
-              typeof userEmail === "string" && userEmail.trim().length > 0
-                ? userEmail.trim()
-                : undefined,
             passkey: {
               challenge: String((body as any).passkey.challenge),
               attestation: (body as any).passkey.attestation
@@ -425,13 +418,11 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
         }
 
         const response = await withDbTransaction(db, async (client) => {
-          // Phase 1.10: persist the recovery email so /recovery/email/init
-          // can resolve this user without trusting client-supplied email
-          // values at recovery time. Written only once the sub-org exists,
-          // in the same tx as the resource, so a failed create leaves any
-          // previous recovery_email untouched.
+          // Hold the address as pending until the owner enters a code.
+          // Written only once the sub-org exists, in the same tx as the
+          // resource, so a failed create leaves any previous address untouched.
           if (typeof userEmail === "string" && userEmail.trim().length > 0) {
-            await updateUserRecoveryEmail(client, {
+            await setPendingRecoveryEmail(client, {
               appId,
               userId,
               email: userEmail
@@ -638,7 +629,6 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
           subOrganizationName,
           rootUser: {
             userName: String(externalUserId),
-            userEmail: userEmail.trim(),
           },
           wallet: {
             walletName,
@@ -677,9 +667,9 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
 
         const response = await withDbTransaction(db, async (client) => {
           // Written only once the sub-org exists, in the same tx as the
-          // resource, so a failed create leaves any previous
-          // recovery_email untouched.
-          await updateUserRecoveryEmail(client, {
+          // resource, so a failed create leaves any previous address
+          // untouched. The address stays pending until a code confirms it.
+          await setPendingRecoveryEmail(client, {
             appId,
             userId,
             email: userEmail,

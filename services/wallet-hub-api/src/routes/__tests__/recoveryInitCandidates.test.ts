@@ -359,6 +359,37 @@ describe("recovery init candidates", () => {
     await app.close();
   });
 
+  it("does not offer a wallet whose recovery email is still pending", async () => {
+    const app = await buildServer();
+    seedUser({ recovery_email: null });
+    seedResource({
+      id: "passkey-res",
+      auth_method: "passkey",
+      organization_id: "passkey-sub",
+      default_address: "tb1p-pass-addr",
+    });
+
+    const res = await init(app);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().candidates).toEqual([]);
+    const challengeId = res.json().challengeId as string;
+    const started = await app.inject({
+      method: "POST",
+      url: "/v1/recovery/email/start",
+      payload: { challengeId, candidateToken: "none", email: EMAIL },
+    });
+    const startedV2 = await app.inject({
+      method: "POST",
+      url: "/v1/recovery/email/v2/start",
+      payload: { challengeId, candidateToken: "none", email: EMAIL },
+    });
+    expect(started.statusCode).toBeGreaterThanOrEqual(400);
+    expect(startedV2.statusCode).toBeGreaterThanOrEqual(400);
+    expect(mocks.turnkey.initOtpAuth).not.toHaveBeenCalled();
+    expect(mocks.turnkey.initOtp).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it("keeps passkey recovery via recovery_email", async () => {
     const app = await buildServer();
     seedUser();
