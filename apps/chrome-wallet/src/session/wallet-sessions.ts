@@ -11,19 +11,20 @@ import { isExternalAccount, type AppState, type WalletAccount } from "../state/t
 import { ensureHubSession } from "../utils/hub-session";
 import { passkeyBootstrap } from "./bootstrap-passkey";
 import { walletBootstrap } from "./bootstrap-wallet";
+import { MAX_SESSION_TTL_SECONDS } from "./constants";
 import { sessionManager } from "./SessionManager";
 
 /**
  * Session TTL tied to the user's auto-lock setting (minutes -> seconds),
  * so "the session lives exactly as long as the wallet would stay
- * unlocked anyway." SessionManager caps it at MAX_SESSION_TTL_SECONDS,
- * the longest auto-lock choice.
+ * unlocked anyway." Capped here too, because the Hub refuses a longer
+ * email session instead of shortening it.
  */
 function sessionTtlSecondsFromState(state: AppState): number {
   const mins = Number.isFinite(state.autoLockMinutes)
     ? Math.max(1, Math.floor(state.autoLockMinutes))
     : 60;
-  return mins * 60;
+  return Math.min(mins * 60, MAX_SESSION_TTL_SECONDS);
 }
 
 export const walletSessions = {
