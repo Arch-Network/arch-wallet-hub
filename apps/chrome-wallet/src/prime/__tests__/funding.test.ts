@@ -55,8 +55,10 @@ beforeEach(() => {
   storage.local.data[PRIME_BADGE_ALERTS_KEY] = false;
   stubWebLocks();
 });
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
+  // The worker may still be reacting to the last write; `chrome` has to be there for that.
+  await new Promise((resolve) => setTimeout(resolve, 50));
   vi.unstubAllGlobals();
 });
 
@@ -207,8 +209,10 @@ describe("a send with an unknown outcome", () => {
   it("is forgotten when the account is switched", async () => {
     const { vault, unresolved } = await unknownDeposit();
     await vault("setActiveAccount", "other");
+    // The worker reads the change after the write, as in the aUSD session's test below.
+    await new Promise((resolve) => setTimeout(resolve, 50));
     await vault("setActiveAccount", "seed");
-    await vi.waitFor(async () => expect(await unresolved()).toBeNull());
+    expect(await unresolved()).toBeNull();
   });
 });
 
