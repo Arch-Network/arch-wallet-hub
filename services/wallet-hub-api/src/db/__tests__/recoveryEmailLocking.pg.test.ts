@@ -16,6 +16,22 @@ import {
 
 const url = process.env.TEST_DATABASE_URL ?? "postgres://wallet:wallet@127.0.0.1:5432/wallet_hub_test";
 
+function assertThrowawayTestDatabase(connectionString: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(connectionString);
+  } catch {
+    throw new Error("Refusing to drop schema: TEST_DATABASE_URL is not a valid URL");
+  }
+  const host = parsed.hostname;
+  const database = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
+  const local = host === "127.0.0.1" || host === "localhost" || host === "::1";
+  const throwaway = database === "wallet_hub_test" || database.endsWith("_test");
+  if (!local || !throwaway) {
+    throw new Error("Refusing to drop schema unless the database is a local or CI test database");
+  }
+}
+
 async function canConnect(): Promise<boolean> {
   const pool = new pg.Pool({ connectionString: url, connectionTimeoutMillis: 1500 });
   try {
@@ -38,6 +54,7 @@ describe.skipIf(!available)("recovery email confirmation locking", () => {
   let appId = "";
 
   beforeAll(async () => {
+    assertThrowawayTestDatabase(url);
     await pool.query("DROP SCHEMA public CASCADE");
     await pool.query("CREATE SCHEMA public");
     const migrationsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../migrations");

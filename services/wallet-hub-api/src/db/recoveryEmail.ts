@@ -426,6 +426,10 @@ export async function markConfirmationStatus(
       UPDATE recovery_email_confirmations
          SET status = $3,
              consumed_at = CASE WHEN $3 = 'consumed' THEN NOW() ELSE consumed_at END,
+             verification_token = CASE
+               WHEN $3 IN ('consumed', 'expired', 'failed') THEN NULL
+               ELSE verification_token
+             END,
              expires_at = CASE
                WHEN $3 = 'proved' AND $4::int IS NOT NULL
                  THEN NOW() + ($4::int * INTERVAL '1 millisecond')
@@ -462,12 +466,36 @@ export async function expireOpenConfirmationsForUser(
   await client.query(
     `
       UPDATE recovery_email_confirmations
-         SET status = 'expired'
+         SET status = 'expired',
+             verification_token = NULL
        WHERE app_id = $1
          AND user_id = $2
          AND status IN ('pending', 'proved')
     `,
     [params.appId, params.userId]
+  );
+}
+
+/** Expire abandoned challenges and drop any stored verification token. */
+export async function expireAbandonedConfirmations(
+  client: PoolClient,
+  params: { appId: string }
+): Promise<void> {
+  await client.query(
+    `
+      UPDATE recovery_email_confirmations
+         SET status = CASE
+               WHEN status IN ('pending', 'proved', 'reserved') THEN 'expired'
+               ELSE status
+             END,
+             verification_token = NULL
+       WHERE app_id = $1
+         AND (
+           (expires_at <= NOW() AND status IN ('pending', 'proved', 'reserved'))
+           OR (verification_token IS NOT NULL AND status IN ('consumed', 'expired', 'failed'))
+         )
+    `,
+    [params.appId]
   );
 }
 

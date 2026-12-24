@@ -774,7 +774,7 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
 
         const defaultAddress: string | null = resumed?.defaultAddress ?? created.addresses[0] ?? null;
         let defaultPublicKeyHex: string | null = resumed?.defaultPublicKeyHex ?? null;
-        if (!resumed) {
+        if (!resumed || !defaultPublicKeyHex) {
           try {
             const accountsRes = await (
               turnkey as any

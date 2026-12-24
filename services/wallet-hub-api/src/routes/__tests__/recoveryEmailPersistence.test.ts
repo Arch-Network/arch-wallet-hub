@@ -22,8 +22,8 @@ const mocks = vi.hoisted(() => {
       db.pendingEmail = null;
       return true;
     }),
-    findCreateProof: vi.fn(async () => ({ id: "proof-1", created_wallet: null })),
-    reserveCreateProof: vi.fn(async () => ({ id: "proof-1", created_wallet: null })),
+    findCreateProof: vi.fn(async (): Promise<{ id: string; created_wallet: Record<string, unknown> | null }> => ({ id: "proof-1", created_wallet: null })),
+    reserveCreateProof: vi.fn(async (): Promise<{ id: string; created_wallet: Record<string, unknown> | null }> => ({ id: "proof-1", created_wallet: null })),
     recordReservedCreateWallet: vi.fn(async () => undefined),
     consumeReservedCreateProof: vi.fn(async () => ({ id: "proof-1" })),
     releaseCreateProof: vi.fn(async () => undefined),
@@ -244,6 +244,58 @@ describe("passkey create with a confirmation proof", () => {
     const createdArg = (mocks.turnkey.createSubOrganizationWithWallet.mock.calls as unknown as Array<[{ rootUser?: { userEmail?: string } }]>)[0]?.[0];
     expect(createdArg?.rootUser?.userEmail).toBe("new@example.com");
     expect(mocks.db.recoveryEmail).toBe("new@example.com");
+  });
+});
+
+describe("email create resume", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.db.recoveryEmail = null;
+    mocks.db.pendingEmail = null;
+    mocks.db.resources = [];
+  });
+
+  it("fetches wallet accounts again when the saved public key is null", async () => {
+    mocks.findCreateProof.mockResolvedValueOnce({
+      id: "proof-1",
+      created_wallet: {
+        subOrganizationId: "sub-org-1",
+        rootUserId: "root-user-1",
+        walletId: "wallet-1",
+        addresses: ["tb1p-new"],
+        activityId: "activity-1",
+        defaultAddress: "tb1p-new",
+        defaultPublicKeyHex: null,
+      },
+    });
+    mocks.reserveCreateProof.mockResolvedValueOnce({
+      id: "proof-1",
+      created_wallet: {
+        subOrganizationId: "sub-org-1",
+        rootUserId: "root-user-1",
+        walletId: "wallet-1",
+        addresses: ["tb1p-new"],
+        activityId: "activity-1",
+        defaultAddress: "tb1p-new",
+        defaultPublicKeyHex: null,
+      },
+    });
+    const app = await buildServer();
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/turnkey/email-wallets",
+      headers: { "idempotency-key": "idem-resume" },
+      payload: {
+        externalUserId: "ext-1",
+        userEmail: "new@example.com",
+        confirmationId: "11111111-1111-4111-8111-000000000001",
+      },
+    });
+    await app.close();
+    expect(res.statusCode).toBe(200);
+    expect(mocks.turnkey.createSubOrganizationWithEmailWallet).not.toHaveBeenCalled();
+    expect(mocks.turnkey.getWalletAccountsForOrganization).toHaveBeenCalled();
+    expect(res.json().defaultPublicKeyHex).toBe("02" + "aa".repeat(32));
   });
 });
 

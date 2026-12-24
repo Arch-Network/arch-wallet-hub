@@ -40,6 +40,7 @@ import { getDbPool } from "../db/pool.js";
 import {
   activateConfirmedRecoveryEmail,
   clearPendingRecoveryEmail,
+  expireAbandonedConfirmations,
   expireOpenConfirmationsForUser,
   getConfirmation,
   getConfirmationForUpdate,
@@ -72,7 +73,7 @@ import { setDefaultRateLimitGroup } from "../plugins/rateLimit.js";
 const CONFIRM_TTL_MS = 10 * 60 * 1000;
 const CONFIRM_MAX_SENDS_PER_EMAIL = 10;
 const CONFIRM_MAX_SENDS_PER_USER = 10;
-const CONFIRM_MAX_SENDS_PER_CALLER = 10;
+const CONFIRM_MAX_SENDS_PER_CALLER_DEFAULT = 100;
 const CONFIRM_WINDOW_MS = 60 * 60 * 1000;
 const CONFIRM_MAX_ATTEMPTS = 5;
 const CONFIRM_MAX_SENDS = 5;
@@ -350,7 +351,15 @@ export function registerRecoveryEmailConfirmRoutes(server: FastifyInstance) {
         }
       }
 
-      const callerKey = forCreate ? request.ip || "unknown" : null;
+      await withDbTransaction(getDbPool(), (client) =>
+        expireAbandonedConfirmations(client, { appId })
+      );
+      // request.ip is the client address after one trusted proxy hop.
+      // A missing address skips the caller cap instead of sharing one bucket.
+      const callerIp = typeof request.ip === "string" ? request.ip.trim() : "";
+      const callerKey = forCreate && callerIp ? callerIp : null;
+      const maxPerCaller =
+        server.config.RECOVERY_EMAIL_CONFIRM_MAX_SENDS_PER_CALLER ?? CONFIRM_MAX_SENDS_PER_CALLER_DEFAULT;
       const reserved = await withDbTransaction(getDbPool(), (client) =>
         reserveConfirmationSend(client, {
           appId,
@@ -360,7 +369,7 @@ export function registerRecoveryEmailConfirmRoutes(server: FastifyInstance) {
           windowMs: CONFIRM_WINDOW_MS,
           maxPerEmail: CONFIRM_MAX_SENDS_PER_EMAIL,
           maxPerUser: CONFIRM_MAX_SENDS_PER_USER,
-          maxPerCaller: CONFIRM_MAX_SENDS_PER_CALLER,
+          maxPerCaller,
           challengeId: body.challengeId,
           maxSendsPerChallenge: CONFIRM_MAX_SENDS,
           cooldownMs: CONFIRM_RESEND_COOLDOWN_MS
@@ -501,11 +510,7 @@ export function registerRecoveryEmailConfirmRoutes(server: FastifyInstance) {
           );
           return reply.gone("Challenge expired");
         }
-        return {
-          verified: true,
-          recoveryEmailMasked: "***",
-          proofId: challenge.id
-        };
+        return reply.gone("Request a new code to confirm this email");
       }
       if (challenge.status === "proved" && userId) {
         if (new Date(challenge.expires_at).getTime() <= Date.now()) {
@@ -587,7 +592,7 @@ export function registerRecoveryEmailConfirmRoutes(server: FastifyInstance) {
             appId,
             id: challenge.id,
             ttlMs: PROOF_TTL_MS,
-            verificationToken
+            verificationToken: userId ? verificationToken : null
           })
         );
         if (!proved) return reply.conflict("This email could not be confirmed");

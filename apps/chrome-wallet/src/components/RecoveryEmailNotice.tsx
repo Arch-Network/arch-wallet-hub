@@ -4,7 +4,7 @@ import type { NetworkId, WalletAccount } from "../state/types";
 import { isTurnkeyAccount } from "../state/types";
 import { getClient } from "../utils/sdk";
 import { mintHubSessionWithRecovery } from "../session/hub-session-recovery";
-import { CONFIRM_EXISTING } from "../recovery/confirm-copy";
+import { CONFIRM_EXISTING, CONFIRM_UNFINISHED } from "../recovery/confirm-copy";
 
 /** Prompt a signed-in user to confirm a recovery email that is not yet proved. */
 export default function RecoveryEmailNotice({
@@ -42,7 +42,7 @@ export default function RecoveryEmailNotice({
   if (!show) return null;
   return (
     <div className="warning-banner" role="status">
-      {CONFIRM_EXISTING}{" "}
+      {pending ? CONFIRM_UNFINISHED : CONFIRM_EXISTING}{" "}
       <button className="btn btn-link" type="button" onClick={() => navigate("/settings")}>
         Confirm email
       </button>

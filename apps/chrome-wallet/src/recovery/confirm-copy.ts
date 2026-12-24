@@ -14,6 +14,12 @@ export const CONFIRM_CHANGE = "Use a different email";
 
 export const CONFIRM_RESEND = "Resend code";
 
+export const CONFIRM_UNFINISHED =
+  "This email change is unfinished. Confirm again to finish the remaining wallets.";
+
+export const CONFIRM_TOKEN_EXPIRED =
+  "This confirmation expired. Request a new code to finish updating the remaining wallets.";
+
 export function confirmCodeHint(emailMasked: string | null | undefined): string {
   return emailMasked
     ? `Enter the 6-digit code sent to ${emailMasked}.`

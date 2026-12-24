@@ -34,6 +34,8 @@ const mocks = vi.hoisted(() => {
     sessionUserId: "user-1" as string | null,
     sendCount: 0,
     userSendCount: 0,
+    lastCallerKey: null as string | null,
+    callerKeys: [] as Array<string | null>,
     turnkeyEmail: "ada.wallet@example.com" as string | null,
     reset() {
       users.clear();
@@ -42,6 +44,8 @@ const mocks = vi.hoisted(() => {
       this.sessionUserId = USER;
       this.sendCount = 0;
       this.userSendCount = 0;
+      this.lastCallerKey = null;
+      this.callerKeys = [];
       this.turnkeyEmail = EMAIL;
       users.set(USER, {
         id: USER,
@@ -115,11 +119,17 @@ vi.mock("../../db/recoveryEmail.js", () => ({
     user.recovery_email_pending = null;
     return true;
   },
-  reserveConfirmationSend: async (_c: unknown, p: { userId: string | null }) => {
+  reserveConfirmationSend: async (_c: unknown, p: { userId: string | null; callerKey: string | null; maxPerCaller: number }) => {
+    mocks.lastCallerKey = p.callerKey;
+    mocks.callerKeys.push(p.callerKey);
     if (mocks.sendCount >= 10) return { ok: false, reason: "rate_limited" };
     if (p.userId && mocks.userSendCount >= 10) return { ok: false, reason: "user_rate_limited" };
+    if (p.callerKey && mocks.callerKeys.filter((key) => key === p.callerKey).length > p.maxPerCaller) {
+      return { ok: false, reason: "caller_rate_limited" };
+    }
     return { ok: true, send: { id: "send-1" } };
   },
+  expireAbandonedConfirmations: async () => undefined,
   markConfirmationSendSent: async () => undefined,
   markConfirmationSendFailed: async () => undefined,
   markConfirmationProved: async (_c: unknown, p: { id: string; verificationToken?: string | null }) => {
@@ -132,7 +142,10 @@ vi.mock("../../db/recoveryEmail.js", () => ({
   },
   expireOpenConfirmationsForUser: async (_c: unknown, p: { userId: string }) => {
     for (const row of mocks.challenges.values()) {
-      if (row.user_id === p.userId && (row.status === "pending" || row.status === "proved")) row.status = "expired";
+      if (row.user_id === p.userId && (row.status === "pending" || row.status === "proved")) {
+        row.status = "expired";
+        row.verification_token = null;
+      }
     }
   },
   insertConfirmation: async (_c: unknown, p: { userId: string | null; emailHash: string; otpId: string }) => {
@@ -173,7 +186,11 @@ vi.mock("../../db/recoveryEmail.js", () => ({
   },
   markConfirmationStatus: async (_c: unknown, p: { id: string; status: string }) => {
     const row = mocks.challenges.get(p.id);
-    if (row) row.status = p.status;
+    if (!row) return;
+    row.status = p.status;
+    if (p.status === "consumed" || p.status === "expired" || p.status === "failed") {
+      row.verification_token = null;
+    }
   },
 }));
 
@@ -290,6 +307,7 @@ describe("recovery email confirmation", () => {
     });
     expect(completed.statusCode).toBe(200);
     expect(mocks.users.get(USER).recovery_email).toBe(EMAIL);
+    expect(mocks.challenges.get(started.json().challengeId).verification_token).toBeNull();
     await app.close();
   });
 
@@ -309,7 +327,28 @@ describe("recovery email confirmation", () => {
     });
     expect(verified.statusCode).toBe(200);
     expect(verified.json().proofId).toBe(started.json().challengeId);
+    expect(mocks.challenges.get(started.json().challengeId).verification_token).toBeNull();
     expect(mocks.users.get(USER).recovery_email).toBeNull();
+    const replay = await app.inject({
+      method: "POST",
+      url: "/v1/recovery/email/confirm/verify",
+      payload: { challengeId: started.json().challengeId, encryptedOtpBundle: "bundle" },
+    });
+    expect(replay.statusCode).toBe(410);
+    expect(replay.json().proofId).toBeUndefined();
+    await app.close();
+  });
+
+  it("does not put callers with no IP in one shared unknown bucket", async () => {
+    mocks.sessionUserId = null;
+    const app = await buildServer();
+    const started = await app.inject({
+      method: "POST",
+      url: "/v1/recovery/email/confirm/start",
+      payload: { email: EMAIL, forCreate: true },
+    });
+    expect(started.statusCode).toBe(200);
+    expect(mocks.lastCallerKey).not.toBe("unknown");
     await app.close();
   });
 

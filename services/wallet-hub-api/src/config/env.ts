@@ -91,6 +91,12 @@ const EnvSchema = z.object({
     .default("false")
     .transform((v) => v === "true"),
 
+  // Pre-wallet confirmation sends from one client IP per hour.
+  // Offices and mobile carriers share an address, so the default is
+  // higher than the per-email cap. The recovery route still allows
+  // 10 requests per minute per IP.
+  RECOVERY_EMAIL_CONFIRM_MAX_SENDS_PER_CALLER: z.coerce.number().int().positive().default(100),
+
   // Postgres
   //
   // Two ways to configure the DB:

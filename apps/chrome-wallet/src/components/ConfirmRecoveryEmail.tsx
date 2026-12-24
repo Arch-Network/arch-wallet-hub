@@ -10,12 +10,17 @@ import {
   CONFIRM_LATER,
   CONFIRM_RESEND,
   CONFIRM_TITLE,
+  CONFIRM_TOKEN_EXPIRED,
+  CONFIRM_UNFINISHED,
   confirmCodeHint,
   confirmErrorMessage,
   isSixDigitCode,
 } from "../recovery/confirm-copy";
 import type { WalletAccount } from "../state/types";
-import { stampTurnkeyUserEmail } from "../recovery/stamp-user-email";
+import {
+  RecoveryEmailTokenExpiredError,
+  stampTurnkeyUserEmail,
+} from "../recovery/stamp-user-email";
 import { EmailSessionNeededError } from "../session/ensure-signing-session";
 import SessionBootstrapper from "../session/SessionBootstrapper";
 
@@ -50,6 +55,7 @@ export default function ConfirmRecoveryEmail({
   const [busy, setBusy] = useState(false);
   const [otpAccount, setOtpAccount] = useState<WalletAccount | null>(null);
   const [pendingVerify, setPendingVerify] = useState<VerifyRecoveryEmailConfirmResponse | null>(null);
+  const [unfinished, setUnfinished] = useState(false);
 
   const sendCode = async () => {
     setBusy(true);
@@ -88,11 +94,19 @@ export default function ConfirmRecoveryEmail({
         account,
         verificationToken: verified.verificationToken,
         updates: verified.turnkeyUpdates,
+        challengeId: verified.challengeId,
       });
+      setUnfinished(false);
     } catch (e: unknown) {
+      setUnfinished(true);
       if (e instanceof EmailSessionNeededError) {
         setOtpAccount(e.account);
         setPendingVerify(verified);
+        throw e;
+      }
+      if (e instanceof RecoveryEmailTokenExpiredError) {
+        setPendingVerify(null);
+        setChallenge(null);
         throw e;
       }
       throw e;
@@ -125,8 +139,17 @@ export default function ConfirmRecoveryEmail({
       onConfirmed(finished.proofId ? finished : { ...finished, proofId: verified.proofId });
     } catch (e: unknown) {
       if (e instanceof EmailSessionNeededError) return;
+      if (e instanceof RecoveryEmailTokenExpiredError) {
+        setError(CONFIRM_TOKEN_EXPIRED);
+        return;
+      }
       const status = walletHubErrorStatus(e);
-      setError(confirmErrorMessage(status, e instanceof Error ? e.message : "Could not confirm this email"));
+      const fallback = e instanceof Error ? e.message : "Could not confirm this email";
+      setUnfinished((was) => {
+        const next = was || Boolean(pendingVerify);
+        setError(next ? CONFIRM_UNFINISHED : confirmErrorMessage(status, fallback));
+        return next;
+      });
     } finally {
       setBusy(false);
     }
@@ -149,14 +172,18 @@ export default function ConfirmRecoveryEmail({
             })
             .catch((e: unknown) => {
               if (e instanceof EmailSessionNeededError) return;
-              const status = walletHubErrorStatus(e);
-              setError(confirmErrorMessage(status, e instanceof Error ? e.message : "Could not confirm this email"));
+              if (e instanceof RecoveryEmailTokenExpiredError) {
+                setError(CONFIRM_TOKEN_EXPIRED);
+                return;
+              }
+              setError(CONFIRM_UNFINISHED);
             })
             .finally(() => setBusy(false));
         }}
         onCancel={() => {
           setOtpAccount(null);
-          setPendingVerify(null);
+          setUnfinished(true);
+          setError(CONFIRM_UNFINISHED);
         }}
       />
     );
@@ -166,7 +193,35 @@ export default function ConfirmRecoveryEmail({
     <div className="card">
       <h2 className="onboarding-title" style={{ fontSize: 18 }}>{CONFIRM_TITLE}</h2>
       <p className="onboarding-sub">{challenge ? confirmCodeHint(challenge.emailMasked) : CONFIRM_INTRO}</p>
+      {unfinished && <p className="onboarding-sub">{CONFIRM_UNFINISHED}</p>}
       {error && <ErrorBanner message={error} />}
+      {unfinished && pendingVerify && (
+        <button
+          className="btn btn-primary btn-full"
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            setError(null);
+            void finishTurnkeyUpdate(pendingVerify)
+              .then((finished) => {
+                if (!finished.verified) throw new Error("Could not confirm this email");
+                onConfirmed(finished.proofId ? finished : { ...finished, proofId: pendingVerify.proofId });
+              })
+              .catch((e: unknown) => {
+                if (e instanceof EmailSessionNeededError) return;
+                if (e instanceof RecoveryEmailTokenExpiredError) {
+                  setError(CONFIRM_TOKEN_EXPIRED);
+                  return;
+                }
+                setError(CONFIRM_UNFINISHED);
+              })
+              .finally(() => setBusy(false));
+          }}
+        >
+          Resume email update
+        </button>
+      )}
       {!challenge ? (
         <button className="btn btn-primary btn-full" disabled={busy} onClick={() => void sendCode()}>
           {busy ? "Sending..." : "Send code"}

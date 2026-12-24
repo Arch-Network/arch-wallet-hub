@@ -14,7 +14,7 @@ import RecoverViaEmailCta from "../../components/RecoverViaEmailCta";
 import ConfirmRecoveryEmail from "../../components/ConfirmRecoveryEmail";
 import { getClient } from "../../utils/sdk";
 import { mintHubSessionWithRecovery } from "../../session/hub-session-recovery";
-import { CONFIRM_EXISTING } from "../../recovery/confirm-copy";
+import { CONFIRM_EXISTING, CONFIRM_UNFINISHED } from "../../recovery/confirm-copy";
 import TestRecoveryEmailButton from "../../components/TestRecoveryEmailButton";
 import { ConnectedSiteRow } from "../../components/ConnectedSiteRow";
 import type { AccountAddress, ConnectedSite, NetworkId, OpenAsMode, WalletAccount } from "../../state/types";
@@ -970,6 +970,9 @@ function RecoveryEmailConfirmPanel({
     <div style={{ marginTop: 12 }}>
       {needsConfirmation && (
         <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: "0 0 8px" }}>{CONFIRM_EXISTING}</p>
+      )}
+      {pending && (
+        <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: "0 0 8px" }}>{CONFIRM_UNFINISHED}</p>
       )}
       {message && <p style={{ fontSize: 12, color: "var(--success)" }}>{message}</p>}
       {!open ? (
