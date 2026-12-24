@@ -37,6 +37,7 @@ import { isSpentRecoveryChallenge } from "../../state/recovery-session";
 import { createArchPasskey } from "../../session/passkey-hosted";
 import { passkeyUserName } from "../../session/passkey-webauthn";
 import RecoveryDisclosure from "../../components/RecoveryDisclosure";
+import ConfirmRecoveryEmail from "../../components/ConfirmRecoveryEmail";
 import RecoveryPhraseGrid from "../../components/RecoveryPhraseGrid";
 import { keepWalletWindowOpen } from "../../utils/wallet-autoclose";
 import ArchLogoAnimated from "../../components/ArchLogoAnimated";
@@ -74,7 +75,7 @@ interface OnboardingProps {
   secureLegacyState?: unknown;
 }
 
-type Step = "welcome" | "secure" | "creating" | "email-code";
+type Step = "welcome" | "secure" | "creating" | "email-code" | "confirm-email";
 
 /**
  * The welcome flow is split into a wizard. Each value here maps
@@ -254,6 +255,9 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     otpEncryptionTargetBundle: string;
     emailMasked: string;
   } | null>(null);
+  const [confirmClient, setConfirmClient] = useState<Awaited<ReturnType<typeof createStandaloneHubClient>>["client"] | null>(null);
+  const [confirmEmail, setConfirmEmail] = useState("");
+  const [changingConfirmEmail, setChangingConfirmEmail] = useState(false);
 
   // Wizard substate. `wizardStep` is the current screen index;
   // `wizardMethod` is the auth-method selected on step 0. Both
@@ -534,7 +538,22 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       } else {
         await walletStore.completeOnboarding(password, account);
       }
-      finishOnboarding();
+      try {
+        await ensureSigningSessionForAccount(account);
+        await mintHubSessionWithRecovery(account, (await walletStore.getState()).network);
+        const tokenClient = await buildClient();
+        const externalUserId = await getExternalUserId();
+        const token = await readHubToken(externalUserId, account.id);
+        if (token) tokenClient.client.setSessionToken(token);
+        setConfirmClient(tokenClient.client);
+        setConfirmEmail(trimmedEmail);
+        setChangingConfirmEmail(false);
+        setStep("confirm-email");
+        return;
+      } catch {
+        finishOnboarding();
+        return;
+      }
     } catch (e: any) {
       if (!isCurrentAttempt(attempt)) return;
       setError(hubErrorMessage(e, e?.message || "Failed to create passkey wallet", sessionFailure));
@@ -1233,6 +1252,50 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     [nextDisabled, handlePrimary],
   );
 
+  if (step === "confirm-email" && confirmClient) {
+    return (
+      <div className="onboarding">
+        <SignalFieldCanvas />
+        <div className="onboarding-logo">
+          <ArchLogoAnimated />
+        </div>
+        {changingConfirmEmail ? (
+          <form
+            className="onboarding-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!confirmEmail.trim()) return;
+              setChangingConfirmEmail(false);
+            }}
+          >
+            <h1 className="onboarding-title">Use a different email</h1>
+            <p className="onboarding-sub">Enter the address that should receive recovery codes.</p>
+            <input
+              className="input"
+              type="email"
+              value={confirmEmail}
+              onChange={(e) => setConfirmEmail(e.target.value)}
+              autoComplete="email"
+            />
+            <button className="btn btn-primary btn-full" type="submit" disabled={!confirmEmail.trim()}>
+              Continue
+            </button>
+          </form>
+        ) : (
+          <ConfirmRecoveryEmail
+            key={confirmEmail}
+            client={confirmClient}
+            email={confirmEmail.trim()}
+            allowLater
+            onConfirmed={finishOnboarding}
+            onLater={finishOnboarding}
+            onChangeEmail={() => setChangingConfirmEmail(true)}
+          />
+        )}
+      </div>
+    );
+  }
+
   if (step === "email-code") {
     return (
       <div className="onboarding">
@@ -1830,7 +1893,7 @@ function DetailsStep({
         <p id="onboarding-email-hint" className="onboarding-field-hint">
           {method === "email"
             ? "Required - codes sent here approve signing and recover this wallet."
-            : "Required - this is how you recover the wallet if you lose your passkey."}
+            : "Required. We'll send a code to confirm this address before it can recover the wallet."}
         </p>
       </div>
     </div>

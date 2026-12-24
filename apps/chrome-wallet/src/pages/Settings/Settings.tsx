@@ -11,6 +11,10 @@ import ShowRecoveryPhrase from "../../components/ShowRecoveryPhrase";
 import { signerInfo } from "../../wallets/capabilities";
 import CopyButton from "../../components/CopyButton";
 import RecoverViaEmailCta from "../../components/RecoverViaEmailCta";
+import ConfirmRecoveryEmail from "../../components/ConfirmRecoveryEmail";
+import { getClient } from "../../utils/sdk";
+import { mintHubSessionWithRecovery } from "../../session/hub-session-recovery";
+import { CONFIRM_EXISTING } from "../../recovery/confirm-copy";
 import TestRecoveryEmailButton from "../../components/TestRecoveryEmailButton";
 import { ConnectedSiteRow } from "../../components/ConnectedSiteRow";
 import type { AccountAddress, ConnectedSite, NetworkId, OpenAsMode, WalletAccount } from "../../state/types";
@@ -379,6 +383,7 @@ export default function Settings() {
                 email={activeAccount.recoveryEmail}
                 resourceId={activeAccount.turnkeyResourceId}
               />
+              <RecoveryEmailConfirmPanel account={activeAccount} network={state.network} />
             </>
           )}
         </div>
@@ -923,5 +928,77 @@ export default function Settings() {
         Arch Wallet v{APP_VERSION} &middot; Powered by Wallet Hub
       </div>
     </>
+  );
+}
+
+function RecoveryEmailConfirmPanel({
+  account,
+  network,
+}: {
+  account: WalletAccount;
+  network: NetworkId;
+}) {
+  const [email, setEmail] = useState(account.recoveryEmail ?? "");
+  const [needsConfirmation, setNeedsConfirmation] = useState(false);
+  const [client, setClient] = useState<Awaited<ReturnType<typeof getClient>> | null>(null);
+  const [open, setOpen] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        await mintHubSessionWithRecovery(account, network);
+        const hub = await getClient();
+        const status = await hub.getRecoveryEmailStatus();
+        if (cancelled) return;
+        setClient(hub);
+        setNeedsConfirmation(status.needsConfirmation);
+      } catch {
+        if (!cancelled) setNeedsConfirmation(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [account, network]);
+
+  return (
+    <div style={{ marginTop: 12 }}>
+      {needsConfirmation && (
+        <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: "0 0 8px" }}>{CONFIRM_EXISTING}</p>
+      )}
+      {message && <p style={{ fontSize: 12, color: "var(--success)" }}>{message}</p>}
+      {!open ? (
+        <button className="btn btn-secondary btn-full" type="button" onClick={() => setOpen(true)}>
+          {needsConfirmation ? "Confirm recovery email" : "Change recovery email"}
+        </button>
+      ) : (
+        <>
+          <label className="input-label" htmlFor="settings-recovery-email">Recovery email</label>
+          <input
+            id="settings-recovery-email"
+            className="input"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            style={{ width: "100%", boxSizing: "border-box", marginBottom: 8 }}
+          />
+          {client && email.trim() && (
+            <ConfirmRecoveryEmail
+              key={email.trim()}
+              client={client}
+              email={email.trim()}
+              onConfirmed={() => {
+                setNeedsConfirmation(false);
+                setOpen(false);
+                setMessage("Recovery email confirmed.");
+              }}
+              onChangeEmail={() => setEmail("")}
+            />
+          )}
+        </>
+      )}
+    </div>
   );
 }
