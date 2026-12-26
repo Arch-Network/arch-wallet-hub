@@ -4,6 +4,7 @@ import { walletStore } from "../state/wallet-store";
 import { keepWalletWindowOpen } from "../utils/wallet-autoclose";
 import ErrorBanner from "./ErrorBanner";
 import RecoveryPhraseGrid from "./RecoveryPhraseGrid";
+import PasswordInput from "./PasswordInput";
 
 type View = { step: "closed" } | { step: "password" } | { step: "phrase"; phrase: string };
 
@@ -73,17 +74,15 @@ export default function ShowRecoveryPhrase({ accountId }: { accountId: string })
         <label className="input-label" htmlFor="show-phrase-password">
           Wallet password
         </label>
-        <input
+        <PasswordInput
           id="show-phrase-password"
-          className="input"
-          type="password"
           autoComplete="current-password"
           autoFocus
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? "show-phrase-error" : undefined}
-          style={{ width: "100%", boxSizing: "border-box", marginBottom: 8 }}
+          style={{ marginBottom: 8 }}
         />
         <div style={{ display: "flex", gap: 8 }}>
           <button type="button" className="btn btn-sm btn-secondary" style={{ flex: 1 }} disabled={checking} onClick={close}>

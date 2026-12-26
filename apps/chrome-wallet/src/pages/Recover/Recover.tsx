@@ -98,6 +98,7 @@ import { passkeyUserName } from "../../session/passkey-webauthn";
 import { resolveRecoveredHubResourceId } from "../../utils/hub-resource";
 import ErrorBanner from "../../components/ErrorBanner";
 import ArchIcon from "../../components/ArchIcon";
+import PasswordInput from "../../components/PasswordInput";
 
 type Step = "email" | "otp" | "pick" | "password" | "done";
 
@@ -997,9 +998,7 @@ export default function Recover({ onRecovered }: RecoverProps) {
           contact and connected site on this device will be removed.
           Remember your password? Unlock first to keep them.
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-            <input
-              className="input"
-              type="password"
+            <PasswordInput
               aria-label="Current wallet password"
               value={unlockPassword}
               onChange={(e) => setUnlockPassword(e.target.value)}
@@ -1008,7 +1007,7 @@ export default function Recover({ onRecovered }: RecoverProps) {
               }}
               placeholder="Current password"
               autoComplete="current-password"
-              style={{ flex: 1, minWidth: 0, boxSizing: "border-box" }}
+              style={{ flex: 1, minWidth: 0 }}
             />
             <button
               type="button"
@@ -1235,14 +1234,11 @@ export default function Recover({ onRecovered }: RecoverProps) {
           </p>
           <div style={{ marginBottom: 8, textAlign: "left", width: "100%" }}>
             <label className="input-label" htmlFor="recover-password">New password</label>
-            <input
+            <PasswordInput
               id="recover-password"
-              className="input"
-              type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="At least 8 characters"
-              style={{ width: "100%", boxSizing: "border-box" }}
               autoComplete="new-password"
             />
             {password && (
@@ -1259,14 +1255,11 @@ export default function Recover({ onRecovered }: RecoverProps) {
           </div>
           <div style={{ marginBottom: 12, textAlign: "left", width: "100%" }}>
             <label className="input-label" htmlFor="recover-password-confirm">Confirm</label>
-            <input
+            <PasswordInput
               id="recover-password-confirm"
-              className="input"
-              type="password"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               placeholder="Re-enter password"
-              style={{ width: "100%", boxSizing: "border-box" }}
               autoComplete="new-password"
             />
           </div>

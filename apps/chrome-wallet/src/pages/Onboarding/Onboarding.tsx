@@ -49,6 +49,7 @@ import { connectionAddresses } from "../../wallets/relink";
 import { CreateMethodStep, IntentStep } from "./IntentStep";
 import ErrorBanner from "../../components/ErrorBanner";
 import SegmentedControl from "../../components/SegmentedControl";
+import PasswordInput from "../../components/PasswordInput";
 import {
   connectEthereumWallet,
   connectSolanaWallet,
@@ -151,10 +152,8 @@ function PasswordFields({ password, confirm, onPassword, onConfirm }: PasswordFi
         <label className="onboarding-field-label" htmlFor="onboarding-password">
           Password
         </label>
-        <input
+        <PasswordInput
           id="onboarding-password"
-          className="input"
-          type="password"
           value={password}
           onChange={(e) => onPassword(e.target.value)}
           placeholder="At least 8 characters"
@@ -175,10 +174,8 @@ function PasswordFields({ password, confirm, onPassword, onConfirm }: PasswordFi
         <label className="onboarding-field-label" htmlFor="onboarding-password-confirm">
           Confirm password
         </label>
-        <input
+        <PasswordInput
           id="onboarding-password-confirm"
-          className="input"
-          type="password"
           value={confirm}
           onChange={(e) => onConfirm(e.target.value)}
           placeholder="Re-enter your password"

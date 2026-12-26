@@ -236,7 +236,15 @@ test.describe("Chrome wallet functional flows", () => {
     await seedWallet(popup, { unlocked: false });
     await popup.reload();
     await expect(popup.getByText(/unlock/i).first()).toBeVisible();
-    await popup.getByPlaceholder("Your password").fill("wrong-password");
+    const password = popup.getByPlaceholder("Your password");
+    await password.fill("wrong-passwor");
+    await popup.getByRole("button", { name: "Show password" }).click();
+    await expect(password).toHaveAttribute("type", "text");
+    await expect(password).toBeFocused();
+    await popup.keyboard.type("d");
+    await expect(password).toHaveValue("wrong-password");
+    await popup.getByRole("button", { name: "Hide password" }).click();
+    await expect(password).toHaveAttribute("type", "password");
     await popup.getByRole("button", { name: /unlock/i }).click();
     await expect(popup.getByText(/incorrect password/i)).toBeVisible();
 

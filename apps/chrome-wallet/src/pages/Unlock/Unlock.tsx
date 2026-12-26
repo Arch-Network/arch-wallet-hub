@@ -3,6 +3,7 @@ import ForgotPasswordHelp from "../../components/ForgotPasswordHelp";
 import { hasRecoverableAccountHint, hasSeedWalletHint } from "../../state/account-hints";
 import ErrorBanner from "../../components/ErrorBanner";
 import ArchLogoAnimated from "../../components/ArchLogoAnimated";
+import PasswordInput from "../../components/PasswordInput";
 import SignalFieldCanvas from "../../components/motion/SignalFieldCanvas";
 
 interface UnlockProps {
@@ -108,11 +109,9 @@ export default function Unlock({ onUnlock }: UnlockProps) {
             <label className="input-label" htmlFor="unlock-password">
               Password
             </label>
-            <input
+            <PasswordInput
               ref={inputRef}
               id="unlock-password"
-              className="input"
-              type="password"
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? "unlock-error" : undefined}
               value={password}

@@ -29,6 +29,7 @@ import ErrorBanner from "../../components/ErrorBanner";
 import MainnetSwitchConfirm from "../../components/MainnetSwitchConfirm";
 import { useMainnetSwitchConfirm } from "../../hooks/useMainnetSwitchConfirm";
 import SegmentedControl from "../../components/SegmentedControl";
+import PasswordInput from "../../components/PasswordInput";
 import PrimeAlertsToggle from "../../prime/PrimeAlertsToggle";
 
 const NETWORKS: { id: NetworkId; label: string }[] = [
@@ -306,29 +307,26 @@ export default function Settings() {
               {pwSaved && (
                 <div style={{ marginBottom: 8, color: "var(--success)", fontSize: 12 }}>Password changed</div>
               )}
-              <input
-                className="input"
-                type="password"
+              <PasswordInput
                 placeholder="Current password"
+                autoComplete="current-password"
                 value={pwOld}
                 onChange={(e) => setPwOld(e.target.value)}
-                style={{ width: "100%", boxSizing: "border-box", marginBottom: 6 }}
+                style={{ marginBottom: 6 }}
               />
-              <input
-                className="input"
-                type="password"
+              <PasswordInput
                 placeholder="New password"
+                autoComplete="new-password"
                 value={pwNew}
                 onChange={(e) => setPwNew(e.target.value)}
-                style={{ width: "100%", boxSizing: "border-box", marginBottom: 6 }}
+                style={{ marginBottom: 6 }}
               />
-              <input
-                className="input"
-                type="password"
+              <PasswordInput
                 placeholder="Confirm new password"
+                autoComplete="new-password"
                 value={pwConfirm}
                 onChange={(e) => setPwConfirm(e.target.value)}
-                style={{ width: "100%", boxSizing: "border-box", marginBottom: 6 }}
+                style={{ marginBottom: 6 }}
               />
               <button className="btn btn-sm btn-primary" onClick={handleChangePassword}>
                 Update password
