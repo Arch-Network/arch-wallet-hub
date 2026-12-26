@@ -15,7 +15,7 @@ import RecoverViaEmailCta from "../../components/RecoverViaEmailCta";
 import TestRecoveryEmailButton from "../../components/TestRecoveryEmailButton";
 import { ConnectedSiteRow } from "../../components/ConnectedSiteRow";
 import type { AccountAddress, ConnectedSite, NetworkId, OpenAsMode, WalletAccount } from "../../state/types";
-import { DEFAULT_HUB_BASE_URL, isAllowedHubBaseUrl, isExternalAccount, isLocalAccount, isTurnkeyAccount, isWatchAccount } from "../../state/types";
+import { DEFAULT_HUB_BASE_URL, isAllowedHubBaseUrl, isExternalAccount, isGoogleAccount, isLocalAccount, isTurnkeyAccount, isWatchAccount } from "../../state/types";
 import { APP_VERSION } from "../../utils/version";
 import { isAnsEnabledForNetwork, openAnsManager } from "../../utils/name-service";
 import DiagnosticsLogView from "../../components/DiagnosticsLogView";
@@ -353,16 +353,21 @@ export default function Settings() {
             <>
               <RecoverViaEmailCta
                 pinToActiveAccount
+                hubUserId={activeAccount.hubUserId}
                 resourceId={activeAccount.turnkeyResourceId}
                 label={
                   activeAccount.authMethod === "passkey"
                     ? "Add or replace passkey"
-                    : "Re-verify email signing"
+                    : isGoogleAccount(activeAccount)
+                      ? "Recover with an email code"
+                      : "Re-verify email signing"
                 }
                 title={
                   activeAccount.authMethod === "passkey"
                     ? "Use email recovery to attach a new passkey to this wallet"
-                    : "Re-bootstrap this email wallet's signing session via OTP"
+                    : isGoogleAccount(activeAccount)
+                      ? "Open this wallet's signing session with an emailed code when you can't use Google"
+                      : "Re-bootstrap this email wallet's signing session via OTP"
                 }
               />
               {/* Deliverability probe -- lives next to the recovery

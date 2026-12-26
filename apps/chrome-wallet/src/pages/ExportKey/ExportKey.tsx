@@ -14,7 +14,7 @@ import { EmailSessionNeededError } from "../../session/ensure-signing-session";
 import { verifyFreshlyForExport } from "../../session/export-verification";
 import SessionBootstrapper from "../../session/SessionBootstrapper";
 import BackBar from "../../components/BackBar";
-import { isTurnkeyAccount, type WalletAccount } from "../../state/types";
+import { isGoogleAccount, isTurnkeyAccount, type WalletAccount } from "../../state/types";
 import { isInSidePanel, openWalletPopup } from "../../utils/runtime-context";
 import {
   TURNKEY_EXPORT_IFRAME_URL,
@@ -132,7 +132,7 @@ export default function ExportKey() {
             setPendingPostOtpRevealAccountId(null);
             setOtpAccount(null);
           }}
-          title="Verify email"
+          title={isGoogleAccount(otpAccount) ? "Continue with Google" : "Verify email"}
         />
         <SessionBootstrapper
           account={otpAccount}

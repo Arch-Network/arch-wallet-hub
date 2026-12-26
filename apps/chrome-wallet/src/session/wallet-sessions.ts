@@ -108,15 +108,16 @@ export const walletSessions = {
   },
 
   /**
-   * Open a Turnkey IndexedDB session for the active account. The
-   * stamper's public key was already registered by OTP_LOGIN_V2;
+   * Open a Turnkey IndexedDB session for `account`, by default the
+   * active one. The stamper's public key was already registered by
+   * OTP_LOGIN_V2 (or OAUTH_LOGIN, for a Google wallet);
    * this does not decrypt a credential bundle or stamp STAMP_LOGIN.
    */
-  async openEmailSession(args: { stamper: IndexedDbStamper }): Promise<void> {
+  async openEmailSession(args: { stamper: IndexedDbStamper; account?: WalletAccount }): Promise<void> {
     const state = await walletStore.requireUnlockedState();
-    const account = state.activeAccountId
-      ? state.accounts.find((a) => a.id === state.activeAccountId)
-      : null;
+    const account =
+      args.account ??
+      (state.activeAccountId ? state.accounts.find((a) => a.id === state.activeAccountId) : null);
     if (!account) throw new Error("No active account to open a session for");
     if (isExternalAccount(account)) {
       throw new Error("External wallets sign in their source wallet; no Turnkey session is available");

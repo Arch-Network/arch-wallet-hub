@@ -5,12 +5,13 @@
  */
 import {
   isExternalAccount,
+  isGoogleAccount,
   isLocalAccount,
   isWatchAccount,
   type WalletAccount,
 } from "../state/types";
 
-export type SignerKind = "passkey" | "email" | "wallet" | "seed" | "xverse" | "unisat" | "phantom" | "watch";
+export type SignerKind = "passkey" | "email" | "google" | "wallet" | "seed" | "xverse" | "unisat" | "phantom" | "watch";
 
 export interface SignerInfo {
   kind: SignerKind;
@@ -33,6 +34,7 @@ export function signerKind(account: WalletAccount): SignerKind {
     return "xverse";
   }
   if (isLocalAccount(account) || account.authMethod === "seed") return "seed";
+  if (isGoogleAccount(account)) return "google";
   if (account.authMethod === "email") return "email";
   if (account.authMethod === "wallet") return "wallet";
   return "passkey";
@@ -41,6 +43,7 @@ export function signerKind(account: WalletAccount): SignerKind {
 const SIGNERS: Record<SignerKind, Omit<SignerInfo, "kind">> = {
   passkey: { label: "Passkey", badge: "Passkey", external: false, canSign: true, approveLabel: "Approve" },
   email: { label: "Email", badge: "Email", external: false, canSign: true, approveLabel: "Approve" },
+  google: { label: "Google", badge: "Google", external: false, canSign: true, approveLabel: "Approve" },
   wallet: { label: "Wallet", badge: "Wallet", external: false, canSign: true, approveLabel: "Approve" },
   seed: { label: "Recovery phrase", badge: "Seed", external: false, canSign: true, approveLabel: "Approve" },
   xverse: { label: "Xverse", badge: "Xverse", external: true, canSign: true, approveLabel: "Continue in Xverse" },

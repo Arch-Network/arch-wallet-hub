@@ -1,7 +1,7 @@
 import type { WalletAccount } from "../state/types";
 import { isExternalAccount, isWatchAccount } from "../state/types";
 import { walletStore } from "../state/wallet-store";
-import { getClient, getExternalUserId } from "./sdk";
+import { getClient, hubUserIdForAccount } from "./sdk";
 import { pickHubResource } from "./hub-resource-match";
 
 const confirmed = new Set<string>();
@@ -17,7 +17,7 @@ export async function reconcileHubResourceId(account: WalletAccount): Promise<vo
   const key = `${account.id}:${account.turnkeyResourceId}`;
   if (confirmed.has(key)) return;
   try {
-    const externalUserId = await getExternalUserId();
+    const externalUserId = await hubUserIdForAccount(account);
     const client = await getClient();
     const listed = await client.listTurnkeyWallets(externalUserId);
     const wallets = listed.wallets ?? [];

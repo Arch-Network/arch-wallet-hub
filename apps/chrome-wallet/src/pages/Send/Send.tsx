@@ -81,6 +81,7 @@ import { mintHubSessionWithRecovery } from "../../session/hub-session-recovery";
 import {
   EmailSessionNeededError,
   ensureSigningSessionForAccount,
+  requireSignInSession,
 } from "../../session/ensure-signing-session";
 import SessionBootstrapper from "../../session/SessionBootstrapper";
 import {
@@ -755,6 +756,7 @@ export default function Send({ networkStatus }: SendProps) {
       } else {
         if (!isLocalAccount(activeAccount) && !activeAccount.organizationId)
           throw new Error("Missing organization ID for this wallet");
+        await requireSignInSession(activeAccount);
         setSignStatus("Signing transaction…");
         // Locally-built PSBT, session-stamped signer. The signer
         // figures out whether the active session was bootstrapped via
@@ -786,6 +788,10 @@ export default function Send({ networkStatus }: SendProps) {
 
       setStep(4);
     } catch (err: any) {
+      if (err instanceof EmailSessionNeededError) {
+        setOtpAccount(err.account);
+        return;
+      }
       setError(err.message || "Transaction signing failed");
       if (!isUserRejection(err)) {
         void notifyTxFailed({

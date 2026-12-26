@@ -92,7 +92,7 @@ function handoffMessage(account: WalletAccount | null, action: string): string {
   if (signer?.external) {
     return `Continue in the popup window to ${action}. You'll approve in ${signer.label} there.`;
   }
-  if (signer?.kind === "email") return `Continue in the popup window to ${action}.`;
+  if (signer?.kind === "email" || signer?.kind === "google") return `Continue in the popup window to ${action}.`;
   return `Continue in the popup window to ${action}. The side panel can't show passkey prompts.`;
 }
 

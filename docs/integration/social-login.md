@@ -44,6 +44,44 @@ code for the existing wallet, opens a session, stamps
 `CREATE_OAUTH_PROVIDERS` with it, and calls `POST /v1/auth/identities/link`.
 Until that ships the person signs in with the email code.
 
+## The Chrome extension
+
+"Continue with Google" in the wallet extension (`apps/chrome-wallet`) makes
+the same call. The code is `src/session/google-oidc.ts` (Google),
+`src/session/google-sign-in.ts` (the Hub call, the stored account, the
+session and the error texts) and `src/session/GoogleSessionGate.tsx`
+(signing in again).
+
+- **Client id.** The extension uses Arch Prime's Google web client id.
+  Turnkey knows a person by issuer, subject and audience, so another id
+  would give the same person a second wallet.
+- **Window and redirect.** `chrome.identity.launchWebAuthFlow` opens Google
+  and catches the redirect to `https://<extension id>.chromiumapp.org/`. The
+  published extension needs this exact address under *Authorized redirect
+  URIs* of that client, trailing slash included:
+  `https://gkkpjeinjoglmlngnjaehlkkepehjkei.chromiumapp.org/`.
+- **Development builds.** An unpacked build has another extension id, so
+  Google answers `redirect_uri_mismatch` until that build's own address is
+  registered too. Print it with `chrome.identity.getRedirectURL()` in the
+  wallet page's console. The tests fake the identity API and need nothing
+  registered.
+- **The stored account** has `authMethod: "email"`, `signInProvider:
+  "google"` and `hubUserId`. It is an email wallet in everything but how its
+  signing session opens. `hubUserId` is the `externalUserId` from the
+  answer, used in place of the install id, so the wallet can sit beside
+  wallets that belong to the install's own user.
+- **When the session ends** (lock, auto-lock, or a key Turnkey no longer
+  honours) the next signature asks for Google again. The answer must name
+  the same `organizationId`. An emailed code still recovers the wallet.
+- **The `identity` permission** has no warning in Chrome's
+  [permissions list](https://developer.chrome.com/docs/extensions/reference/permissions-list).
+  `identity.email` does; the extension must not ask for it.
+- **Session length.** This route registers the key for thirty days and takes
+  no shorter wish. The extension deletes its half when the wallet locks and
+  stops using it after the auto-lock time, but quitting the browser without
+  locking leaves the key in the profile, and Turnkey honours it for the rest
+  of the thirty days.
+
 ## The person
 
 Migration 019 gives `users` a `primary_email` + `email_verified_at`; 020

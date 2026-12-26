@@ -1,5 +1,7 @@
 /**
- * SessionBootstrapper -- email-wallet OTP gate.
+ * SessionBootstrapper -- the gate that opens an email wallet's signing
+ * session: an emailed code, or Google for a wallet that signs in with it
+ * (`GoogleSessionGate.tsx`). The rest of this file is the emailed code.
  *
  * Lifecycle:
  *   - Mounted whenever the active account is `authMethod === "email"`
@@ -47,7 +49,8 @@ import {
   installEmailSessionKey,
   signOtpLoginWithKeyPair,
 } from "./bootstrap-email";
-import type { WalletAccount } from "../state/types";
+import { isGoogleAccount, type WalletAccount } from "../state/types";
+import GoogleSessionGate from "./GoogleSessionGate";
 import { isSpentRecoveryChallenge } from "../state/recovery-session";
 import { createStandaloneHubClient } from "../utils/sdk";
 import { log } from "../utils/log";
@@ -105,7 +108,14 @@ function candidateMatchesAccount(
   return false;
 }
 
-export default function SessionBootstrapper({
+export default function SessionBootstrapper(props: Props) {
+  if (isGoogleAccount(props.account)) {
+    return <GoogleSessionGate account={props.account} onReady={props.onReady} onCancel={props.onCancel} />;
+  }
+  return <EmailSessionBootstrapper {...props} />;
+}
+
+function EmailSessionBootstrapper({
   account,
   otherAccounts = [],
   onReady,

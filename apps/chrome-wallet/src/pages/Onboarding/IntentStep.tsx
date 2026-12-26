@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
+import GoogleMark from "../../components/GoogleMark";
 import { usePointerGlow } from "../../components/motion/usePointerGlow";
 
-export type CreateMethod = "passkey" | "email" | "wallet" | "seed";
+export type CreateMethod = "passkey" | "email" | "google" | "wallet" | "seed";
 
 const ICON_PROPS = {
   width: 20,
@@ -46,13 +47,15 @@ function ChoiceCard({
 
 interface IntentStepProps {
   onCreate: () => void;
+  /** Creates a wallet or opens the one this Google account has. */
+  onGoogle: () => void;
   onConnect: () => void;
   /** Routes to /recover, which adds this device to an existing wallet. */
   onRestore: () => void;
 }
 
 /** First question: what the user is here to do, before how they sign. */
-export function IntentStep({ onCreate, onConnect, onRestore }: IntentStepProps) {
+export function IntentStep({ onCreate, onGoogle, onConnect, onRestore }: IntentStepProps) {
   return (
     <div className="onboarding-choice onboarding-choice-stagger">
       <ChoiceCard
@@ -66,6 +69,12 @@ export function IntentStep({ onCreate, onConnect, onRestore }: IntentStepProps) 
         title="Create a new wallet"
         sub="A new Bitcoin and Arch wallet that you approve with a passkey or an email code."
         onClick={onCreate}
+      />
+      <ChoiceCard
+        icon={<GoogleMark />}
+        title="Continue with Google"
+        sub="Open your Arch wallet with your Google account, or create one if you don't have one yet."
+        onClick={onGoogle}
       />
       <ChoiceCard
         icon={
@@ -119,6 +128,12 @@ export function CreateMethodStep({ onPick, onBack }: CreateMethodStepProps) {
           badge="Recommended"
           sub="Approve with Face ID, Touch ID, or a password manager. Recover with your email if you lose it."
           onClick={() => onPick("passkey")}
+        />
+        <ChoiceCard
+          icon={<GoogleMark />}
+          title="Google"
+          sub="Approve by signing in with Google. An email code recovers the wallet if you can't."
+          onClick={() => onPick("google")}
         />
         <ChoiceCard
           icon={

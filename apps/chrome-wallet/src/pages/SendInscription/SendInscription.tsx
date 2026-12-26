@@ -37,7 +37,7 @@ import {
   type BuildInscriptionPsbtResult,
 } from "../../utils/inscription-psbt";
 import { finalizeSignedPsbt } from "../../utils/btc-psbt";
-import { isExternalAccount, isLocalAccount } from "../../state/types";
+import { isExternalAccount, isLocalAccount, type WalletAccount } from "../../state/types";
 import { identityAddress } from "../../state/account-addresses";
 import {
   btcAddressReady,
@@ -47,6 +47,8 @@ import {
 } from "../../utils/btc-address";
 import { getExternalWalletAdapter } from "../../wallets/external-wallets";
 import { signerInfo } from "../../wallets/capabilities";
+import { EmailSessionNeededError, requireSignInSession } from "../../session/ensure-signing-session";
+import SessionBootstrapper from "../../session/SessionBootstrapper";
 import { reopenForExternalSigning } from "../../utils/runtime-context";
 import { broadcastOrReconcile } from "../../utils/btc-broadcast";
 import { buildExplorerUrl, notifyTxBroadcast } from "../../utils/notifications";
@@ -98,6 +100,8 @@ export default function SendInscription() {
   const [signing, setSigning] = useState(false);
   const [signStatus, setSignStatus] = useState<string>("");
   const [error, setError] = useState<string>("");
+  // An email or Google wallet whose signing session ended signs in here, then signs.
+  const [gateAccount, setGateAccount] = useState<WalletAccount | null>(null);
   const [sentTxid, setSentTxid] = useState<string>("");
   // Set synchronously on click so a double-click can't start a second
   // prepare or sign before React re-renders the disabled button.
@@ -121,6 +125,7 @@ export default function SendInscription() {
     setPrepared(null);
     setError("");
     setSentTxid("");
+    setGateAccount(null);
   }, [flowKey]);
 
   // ── Load the inscription metadata ──────────────────────────────
@@ -277,6 +282,7 @@ export default function SendInscription() {
         if (!isLocalAccount(activeAccount) && !activeAccount.organizationId) {
           throw new Error("Missing organization ID for this wallet");
         }
+        await requireSignInSession(activeAccount);
         const { signedPsbtHex } = await signerForAccount(activeAccount).signPsbt({
           psbtHex: prepared.psbt.toHex(),
         });
@@ -298,6 +304,10 @@ export default function SendInscription() {
       setStep("sent");
     } catch (err: unknown) {
       if (flowSeqRef.current !== startedSeq) return;
+      if (err instanceof EmailSessionNeededError) {
+        setGateAccount(err.account);
+        return;
+      }
       setError(stage === "broadcast" ? describeBroadcastError(err) : describeSignError(err));
     } finally {
       if (flowSeqRef.current === startedSeq) {
@@ -363,6 +373,21 @@ export default function SendInscription() {
         <div className="page-header">
           <h2 className="page-title">{"Loading\u2026"}</h2>
         </div>
+      </div>
+    );
+  }
+
+  if (gateAccount) {
+    return (
+      <div className="send-form-shell">
+        <SessionBootstrapper
+          account={gateAccount}
+          onReady={() => {
+            setGateAccount(null);
+            void handleSign();
+          }}
+          onCancel={() => setGateAccount(null)}
+        />
       </div>
     );
   }

@@ -13,6 +13,7 @@ import {
   walletHubErrorStatus,
 } from "../../utils/sdk";
 import { emailWalletResourceId } from "../../utils/email-wallet";
+import { log } from "../../utils/log";
 import { writeHubToken } from "../../utils/hub-session-store";
 import { generateRecoveryKeypair } from "../../crypto/turnkey-bundle";
 import {
@@ -34,6 +35,12 @@ import {
   ensureSigningSessionForAccount,
 } from "../../session/ensure-signing-session";
 import { isSpentRecoveryChallenge } from "../../state/recovery-session";
+import {
+  describeGoogleFailure,
+  googleAccount,
+  openGoogleSession,
+  signInWithGoogle,
+} from "../../session/google-sign-in";
 import { createArchPasskey } from "../../session/passkey-hosted";
 import { passkeyUserName } from "../../session/passkey-webauthn";
 import RecoveryDisclosure from "../../components/RecoveryDisclosure";
@@ -80,10 +87,11 @@ type Step = "welcome" | "secure" | "creating" | "email-code";
  * The welcome flow is split into a wizard. Each value here maps
  * to one screen the user sees on their way to creating a wallet.
  *
- *   0 -- "method" : pick passkey vs email auth (two big choice
- *                   cards, no inputs)
+ *   0 -- "method" : pick how to sign in (big choice cards, no
+ *                   inputs)
  *   1 -- "details": ask for wallet name + recovery email. Email
- *                   required iff the chosen method is "email"
+ *                   required iff the chosen method is "email".
+ *                   Google asks for the name only
  *   2 -- "password": choose an unlock password. Skipped entirely
  *                   in addMode (a wallet exists already, so the
  *                   keystore password is already set).
@@ -92,7 +100,7 @@ type Step = "welcome" | "secure" | "creating" | "email-code";
  * the user is never staring at more than two inputs at a time.
  */
 type WizardStep = 0 | 1 | 2;
-type WizardMethod = "passkey" | "email" | "wallet" | "seed" | "external" | null;
+type WizardMethod = "passkey" | "email" | "google" | "wallet" | "seed" | "external" | null;
 
 const SEED_MODE_OPTIONS: { id: "create" | "import"; label: string }[] = [
   { id: "create", label: "Create new phrase" },
@@ -213,8 +221,8 @@ async function sessionTokenForExistingUser(state: AppState): Promise<string> {
     if (token) return token;
   }
   const active = state.accounts.find((a) => a.id === state.activeAccountId);
-  // Seed wallets sign in as their own Hub user, not this install's.
-  const canSignIn = (a: WalletAccount) => !isWatchAccount(a) && !isLocalAccount(a);
+  // Seed and Google wallets sign in as their own Hub user, not this install's.
+  const canSignIn = (a: WalletAccount) => !isWatchAccount(a) && !isLocalAccount(a) && !a.hubUserId;
   const signer =
     (active && canSignIn(active) ? active : state.accounts.find(canSignIn)) ?? null;
   if (!signer) throw new Error("No signing wallet available to sign in to the server with.");
@@ -276,6 +284,8 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   useEffect(() => (onSeedPath ? keepWalletWindowOpen() : undefined), [onSeedPath]);
   // Step 0 asks intent first; "Create" then asks passkey vs email.
   const [createChoice, setCreateChoice] = useState(false);
+  // Google can't open an email's existing wallet; offers the code instead.
+  const [offerEmailCode, setOfferEmailCode] = useState(false);
   // Set when the chosen wallet isn't installed; rendered beside the error.
   const [installLink, setInstallLink] = useState<{ label: string; url: string } | null>(null);
 
@@ -714,6 +724,56 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     sendEmailCode,
   ]);
 
+  /**
+   * Google signs in and signs up in one call, so this is both "create"
+   * and "open the wallet I have". The wallet keeps the Hub user Google
+   * sign-in gave it instead of rebinding the install, so it can sit next
+   * to wallets that belong to the install's own user.
+   */
+  const continueWithGoogle = useCallback(async () => {
+    const err = validatePassword();
+    if (err) {
+      setError(err);
+      return;
+    }
+    const attempt = beginAttempt();
+    setCancellable(true);
+    setStep("creating");
+    setError(null);
+    setOfferEmailCode(false);
+    setStatusMessage("Choose your Google account in the window that opened.");
+    try {
+      const signedIn = await signInWithGoogle({
+        onGoogleAnswer: () => {
+          if (!isCurrentAttempt(attempt)) return false;
+          setCancellable(false);
+          setStatusMessage("Opening your wallet...");
+          return true;
+        },
+      });
+      if (!isCurrentAttempt(attempt)) return;
+      const account = googleAccount(signedIn.wallet, walletName);
+      if (addMode) {
+        await walletStore.addAccount(account);
+      } else {
+        await walletStore.completeOnboarding(password, account);
+      }
+      // Google already registered this device's key, so the first
+      // signature needs no second sign-in. If this fails the wallet is
+      // still here, and signing asks for Google again.
+      await openGoogleSession(account, signedIn).catch((e) =>
+        log.warn("google-session.open-failed", { accountId: account.id, error: e instanceof Error ? e.name : "unknown" }),
+      );
+      finishOnboarding();
+    } catch (e) {
+      if (!isCurrentAttempt(attempt)) return;
+      const failure = describeGoogleFailure(e);
+      setError(failure.message);
+      setOfferEmailCode(failure.useEmailCode);
+      setStep("welcome");
+    }
+  }, [addMode, beginAttempt, finishOnboarding, isCurrentAttempt, password, validatePassword, walletName]);
+
   const connectExternalWallet = useCallback(async () => {
     const err = validatePassword();
     if (err) {
@@ -939,9 +999,10 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   // gives users time to consider. Adding a modal on top would
   // double-prompt for the same decision.
 
-  const chooseMethod = useCallback((method: "passkey" | "email" | "external" | "wallet" | "seed") => {
+  const chooseMethod = useCallback((method: "passkey" | "email" | "google" | "external" | "wallet" | "seed") => {
     setWizardMethod(method);
     setError(null);
+    setOfferEmailCode(false);
     setWizardStep(1);
   }, []);
 
@@ -1182,6 +1243,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   const submitWizard = useCallback(() => {
     if (wizardMethod === "passkey") void createNonCustodialWallet();
     else if (wizardMethod === "email") void sendEmailCode();
+    else if (wizardMethod === "google") void continueWithGoogle();
     else if (wizardMethod === "wallet") void createWalletAuthWallet();
     else if (wizardMethod === "seed") void createLocalSeedWallet();
     else if (wizardMethod === "external") void connectExternalWallet();
@@ -1189,6 +1251,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     wizardMethod,
     createNonCustodialWallet,
     sendEmailCode,
+    continueWithGoogle,
     createWalletAuthWallet,
     createLocalSeedWallet,
     connectExternalWallet,
@@ -1204,7 +1267,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           ? seedMode === "create"
             ? seedBackedUpChecked
             : validateMnemonicPhrase(importMnemonicInput)
-          : email.trim().length > 0;
+          : wizardMethod === "google" || email.trim().length > 0;
   const passwordValid =
     addMode ||
     (password.length >= MIN_PASSWORD_LENGTH && password === confirmPassword);
@@ -1419,6 +1482,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       if (wizardMethod === "external") return "Pick the wallet you already use.";
       if (wizardMethod === "wallet") return "Connect an Ethereum or Solana wallet to approve transactions.";
       if (wizardMethod === "seed") return "Create a new 12-word recovery phrase or import an existing one.";
+      if (wizardMethod === "google") return "Google opens your Arch wallet, or creates one if you don't have one yet.";
       return wizardMethod === "email"
         ? "We'll email codes here to approve signing and to recover this wallet."
         : "Give the wallet a name and recovery email.";
@@ -1464,6 +1528,11 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           Recover with email
         </button>
       )}
+      {error && offerEmailCode && (
+        <button type="button" className="btn btn-secondary btn-full" onClick={() => chooseMethod("email")}>
+          Use an email code
+        </button>
+      )}
 
       {wizardStep === 0 && !createChoice && (
         <IntentStep
@@ -1471,6 +1540,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
             setError(null);
             setCreateChoice(true);
           }}
+          onGoogle={() => chooseMethod("google")}
           onConnect={() => chooseMethod("external")}
           onRestore={() => navigate("/recover")}
         />
@@ -1677,11 +1747,13 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
                   ? "Create with passkey"
                   : wizardMethod === "email"
                     ? "Email me a code"
-                    : wizardMethod === "seed"
-                      ? seedMode === "create"
-                        ? "Create wallet"
-                        : "Import wallet"
-                      : "Connect wallet"
+                    : wizardMethod === "google"
+                      ? "Continue with Google"
+                      : wizardMethod === "seed"
+                        ? seedMode === "create"
+                          ? "Create wallet"
+                          : "Import wallet"
+                        : "Connect wallet"
                 : "Continue"}
             </button>
           </div>
@@ -1690,7 +1762,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
 
       {wizardStep === 0 && (
         <p className="onboarding-fineprint">
-          A new wallet is created with a passkey or email. Arch's servers
+          A new wallet is created with a passkey, Google or email. Arch's servers
           hold no signing keys.
         </p>
       )}
@@ -1811,28 +1883,32 @@ function DetailsStep({
         </p>
       </div>
 
-      <div className="onboarding-divider" />
+      {method !== "google" && (
+        <>
+          <div className="onboarding-divider" />
 
-      <div className="onboarding-field">
-        <label className="onboarding-field-label" htmlFor="onboarding-email">
-          {method === "email" ? "Email" : "Recovery email"}
-        </label>
-        <input
-          id="onboarding-email"
-          className="input"
-          type="email"
-          value={email}
-          onChange={(e) => onEmail(e.target.value)}
-          placeholder="you@example.com"
-          autoComplete="email"
-          aria-describedby="onboarding-email-hint"
-        />
-        <p id="onboarding-email-hint" className="onboarding-field-hint">
-          {method === "email"
-            ? "Required - codes sent here approve signing and recover this wallet."
-            : "Required - this is how you recover the wallet if you lose your passkey."}
-        </p>
-      </div>
+          <div className="onboarding-field">
+            <label className="onboarding-field-label" htmlFor="onboarding-email">
+              {method === "email" ? "Email" : "Recovery email"}
+            </label>
+            <input
+              id="onboarding-email"
+              className="input"
+              type="email"
+              value={email}
+              onChange={(e) => onEmail(e.target.value)}
+              placeholder="you@example.com"
+              autoComplete="email"
+              aria-describedby="onboarding-email-hint"
+            />
+            <p id="onboarding-email-hint" className="onboarding-field-hint">
+              {method === "email"
+                ? "Required - codes sent here approve signing and recover this wallet."
+                : "Required - this is how you recover the wallet if you lose your passkey."}
+            </p>
+          </div>
+        </>
+      )}
     </div>
   );
 }
