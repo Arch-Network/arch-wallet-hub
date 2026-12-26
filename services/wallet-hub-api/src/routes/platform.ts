@@ -3,7 +3,7 @@ import { Type } from "@sinclair/typebox";
 import crypto from "node:crypto";
 import { getDbPool } from "../db/pool.js";
 import { withDbTransaction } from "../db/tx.js";
-import { createApp, insertAppApiKey } from "../db/apps.js";
+import { createApp, getAppById, insertAppApiKey } from "../db/apps.js";
 import { generateApiKey } from "../platform/apiKeys.js";
 
 /**
@@ -60,6 +60,9 @@ const CreateAppResponse = Type.Object({
   apiKey: Type.String()
 });
 
+const CreateApiKeyParams = Type.Object({ appId: Type.String({ format: "uuid" }) });
+const CreateApiKeyBody = Type.Object({ name: Type.String({ minLength: 1 }) });
+
 export const registerPlatformRoutes: FastifyPluginAsync = async (server) => {
   server.post(
     "/platform/apps",
@@ -97,6 +100,46 @@ export const registerPlatformRoutes: FastifyPluginAsync = async (server) => {
         apiKeyId: created.apiKeyRow.id,
         apiKey: created.plaintext
       };
+    }
+  );
+
+  // Every wallet belongs to the app whose key made it. Clients that must
+  // open each other's wallets (the extension, Arch Prime, the mobile app)
+  // share one app and have a key each, so one can be revoked alone.
+  server.post(
+    "/platform/apps/:appId/api-keys",
+    {
+      schema: {
+        summary: "Issue another API key for an existing app (admin only)",
+        tags: ["platform"],
+        params: CreateApiKeyParams,
+        body: CreateApiKeyBody,
+        response: { 200: CreateAppResponse }
+      }
+    },
+    async (request, reply) => {
+      const denied = requireAdmin(server, request, reply);
+      if (denied) return denied;
+
+      const { appId } = request.params as { appId: string };
+      const { name } = request.body as { name: string };
+      const gen = generateApiKey();
+
+      const issued = await withDbTransaction(getDbPool(), async (client) => {
+        const app = await getAppById(client, { id: appId });
+        if (!app || app.disabled_at) return null;
+        const row = await insertAppApiKey(client, {
+          appId: app.id,
+          name,
+          keyHash: gen.keyHash,
+          keyPrefix: gen.keyPrefix
+        });
+        return { app, row };
+      });
+      if (!issued) return reply.notFound("Unknown or disabled app");
+
+      request.log.info({ appId, apiKeyId: issued.row.id, apiKeyPrefix: gen.keyPrefix }, "platform.api_key.issued");
+      return { appId: issued.app.id, name: issued.app.name, apiKeyId: issued.row.id, apiKey: gen.apiKey };
     }
   );
 };
