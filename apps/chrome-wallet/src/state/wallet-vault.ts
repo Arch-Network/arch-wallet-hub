@@ -3,8 +3,9 @@
  *
  * Service worker only. The encryption key and the recovery phrases stay in
  * this realm: wallet pages call these methods through `vault-client.ts`,
- * and what they get back never contains `localSeeds` (`publicState`). The
- * one exception is `getLocalSeed`, which needs the password again.
+ * and what they get back never contains `localSeeds` or `localPassphrases`
+ * (`publicState`). The one exception is `getLocalSeed`, which needs the
+ * password again.
  */
 import {
   type AppState,
@@ -60,7 +61,7 @@ const REQUEST_GONE = "This request is no longer available. It may have been answ
 
 /** The state as wallet pages may see it. */
 function publicState(state: StoredState): AppState {
-  const { localSeeds: _seeds, spendLedger: _ledger, ...rest } = state;
+  const { localSeeds: _seeds, localPassphrases: _passphrases, spendLedger: _ledger, ...rest } = state;
   return rest;
 }
 
@@ -107,11 +108,11 @@ async function savePlaintextState(state: StoredState): Promise<void> {
   await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
 }
 
-async function seedOf(accountId: string): Promise<string> {
+async function seedOf(accountId: string): Promise<{ mnemonic: string; passphrase: string }> {
   const { state } = await readUnlockedState();
   const mnemonic = state.localSeeds?.[accountId];
   if (!mnemonic) throw new Error(`No local recovery phrase found for account ${accountId}.`);
-  return mnemonic;
+  return { mnemonic, passphrase: state.localPassphrases?.[accountId] ?? "" };
 }
 
 /**
@@ -199,7 +200,7 @@ export const walletVault = {
     password: string,
     account: WalletAccount,
     network: NetworkId = DEFAULT_STATE.network,
-    opts?: { localMnemonic?: string },
+    opts?: { localMnemonic?: string; localPassphrase?: string },
   ): Promise<AppState> {
     const initial: StoredState = {
       ...DEFAULT_STATE,
@@ -210,6 +211,9 @@ export const walletVault = {
       activeAccountId: account.id,
       ...(opts?.localMnemonic
         ? { localSeeds: { [account.id]: opts.localMnemonic } }
+        : {}),
+      ...(opts?.localPassphrase
+        ? { localPassphrases: { [account.id]: opts.localPassphrase } }
         : {}),
     };
     await withKeystoreLock(async () => {
@@ -238,7 +242,7 @@ export const walletVault = {
 
   async addAccount(
     account: WalletAccount,
-    opts?: { localMnemonic?: string },
+    opts?: { localMnemonic?: string; localPassphrase?: string },
   ): Promise<void> {
     // Always promote the freshly-added account to active. Sole caller today
     // is the Add Wallet flow (Onboarding addMode), where landing the user
@@ -258,6 +262,12 @@ export const walletVault = {
           [account.id]: opts.localMnemonic,
         };
       }
+      if (opts?.localPassphrase) {
+        state.localPassphrases = {
+          ...(state.localPassphrases ?? {}),
+          [account.id]: opts.localPassphrase,
+        };
+      }
     });
   },
 
@@ -271,19 +281,27 @@ export const walletVault = {
     return state.localSeeds?.[accountId] ?? null;
   },
 
+  /** Optional extra passphrase stored with a seed wallet. Needs the password again. */
+  async getLocalPassphrase(accountId: string, password: string): Promise<string | null> {
+    const state = (await keystore.readWithPassword(password)) as Partial<StoredState>;
+    return state.localPassphrases?.[accountId] ?? null;
+  },
+
   /** The keys a recovery phrase controls on each network, for a wallet being created or imported. */
-  async deriveLocalKeys(mnemonic: string): Promise<Record<NetworkId, LocalAccountKey>> {
-    return deriveLocalTaprootAccounts(mnemonic);
+  async deriveLocalKeys(mnemonic: string, passphrase = ""): Promise<Record<NetworkId, LocalAccountKey>> {
+    return deriveLocalTaprootAccounts(mnemonic, passphrase);
   },
 
   /** Sign with the phrase of `accountId`, using the key behind `signerAddress`. */
   async signLocalArchPayload(accountId: string, signerAddress: string, payloadHex: string): Promise<string> {
-    return signLocalArchPayload(await seedOf(accountId), signerAddress, payloadHex);
+    const seed = await seedOf(accountId);
+    return signLocalArchPayload(seed.mnemonic, signerAddress, payloadHex, seed.passphrase);
   },
 
   /** Each input is signed with the key its prevout is locked to. */
   async signLocalPsbt(accountId: string, psbtHex: string, inputsToSign?: readonly number[]): Promise<string> {
-    return signLocalPsbt(await seedOf(accountId), psbtHex, inputsToSign);
+    const seed = await seedOf(accountId);
+    return signLocalPsbt(seed.mnemonic, psbtHex, inputsToSign, seed.passphrase);
   },
 
   /**
@@ -341,6 +359,9 @@ export const walletVault = {
       }
       if (state.localSeeds && accountId in state.localSeeds) {
         delete state.localSeeds[accountId];
+      }
+      if (state.localPassphrases && accountId in state.localPassphrases) {
+        delete state.localPassphrases[accountId];
       }
       if (state.accounts.length > 0) {
         await savePlaintextState(state);

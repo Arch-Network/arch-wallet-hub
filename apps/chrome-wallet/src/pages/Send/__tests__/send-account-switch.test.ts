@@ -222,7 +222,7 @@ describe("Send: account / network switch", () => {
 
     expect(title()).toBe("Send Bitcoin");
     expect(button("Confirm & Sign")).toBeUndefined();
-    expect(el.textContent).toContain("Account changed — review again.");
+    expect(el.textContent).toContain("Account changed. Review again.");
     // The form is kept; Review builds a fresh PSBT from the new account.
     await click("Review");
     expect(h.builds.at(-1)!.fromAddress).toBe(ACCOUNT_B.btcAddress);
@@ -238,7 +238,7 @@ describe("Send: account / network switch", () => {
     await switchTo(ACCOUNT_A, "mainnet");
 
     expect(title()).toBe("Send Bitcoin");
-    expect(el.textContent).toContain("Network changed — review again.");
+    expect(el.textContent).toContain("Network changed. Review again.");
     expect(button("Confirm & Sign")).toBeUndefined();
   });
 
@@ -267,7 +267,7 @@ describe("Send: account / network switch", () => {
     await switchTo(ACCOUNT_B);
 
     expect(title()).toBe("Send ARCH");
-    expect(el.textContent).toContain("Account changed — review again.");
+    expect(el.textContent).toContain("Account changed. Review again.");
     expect(button("Confirm & Sign")).toBeUndefined();
   });
 

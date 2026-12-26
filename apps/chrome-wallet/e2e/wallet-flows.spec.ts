@@ -238,7 +238,7 @@ test.describe("Chrome wallet functional flows", () => {
     await expect(popup.getByText(/unlock/i).first()).toBeVisible();
     await popup.getByPlaceholder("Your password").fill("wrong-password");
     await popup.getByRole("button", { name: /unlock/i }).click();
-    await expect(popup.getByText(/incorrect password/i)).toBeVisible();
+    await expect(popup.getByText(/that password didn't match/i)).toBeVisible();
 
     await seedWallet(popup, { checkpoint: true });
     await popup.reload();
@@ -252,13 +252,13 @@ test.describe("Chrome wallet functional flows", () => {
     await popup.reload();
     await popup.getByPlaceholder("Your password").fill("wrong-password");
     await popup.getByRole("button", { name: /unlock/i }).click();
-    await expect(popup.getByRole("alert")).toHaveText(/incorrect password/i);
+    await expect(popup.getByRole("alert")).toHaveText(/that password didn't match/i);
 
     await popup.getByRole("button", { name: "Copy error details" }).click();
     await expect(popup.getByRole("button", { name: "Copied" })).toBeVisible();
 
     const report = await popup.evaluate(() => navigator.clipboard.readText());
-    expect(report).toMatch(/^Error: .*incorrect password/im);
+    expect(report).toMatch(/^Error: .*that password didn't match/im);
     expect(report).toMatch(/^Version: \d+\.\d+\.\d+$/m);
     expect(report).toMatch(/^Page: popup\.html/m);
     expect(report).toMatch(/^Wallet: locked$/m);

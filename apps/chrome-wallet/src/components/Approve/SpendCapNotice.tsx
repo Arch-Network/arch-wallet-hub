@@ -1,4 +1,5 @@
 import { type SpendDecision, spendRefusalMessage } from "../../utils/spend-decision";
+import PasswordInput from "../PasswordInput";
 
 interface Props {
   decision: SpendDecision | null;
@@ -23,14 +24,11 @@ export default function SpendCapNotice({ decision, password, onPasswordChange }:
           <label className="input-label" htmlFor="spend-cap-password">
             Wallet password
           </label>
-          <input
+          <PasswordInput
             id="spend-cap-password"
-            className="input"
-            type="password"
             autoComplete="current-password"
             value={password}
             onChange={(e) => onPasswordChange(e.target.value)}
-            style={{ width: "100%", boxSizing: "border-box" }}
           />
         </div>
       )}

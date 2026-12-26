@@ -775,6 +775,14 @@ export default function Dashboard() {
   // Stable between renders so the hero doesn't re-value on every countdown tick.
   const heroTokens = useMemo(() => tokens ?? [], [tokens]);
   const canSign = activeAccount ? signerInfo(activeAccount).canSign : false;
+  const walletEmpty =
+    balancesReady &&
+    btcBalance === 0 &&
+    btcPending === 0 &&
+    (archLamports ?? 0) === 0 &&
+    tokens !== null &&
+    tokens.length === 0 &&
+    !showTokensError;
   const btcAddresses = activeAccount
     ? resolveAccountAddresses(activeAccount, state.network)
     : { records: [], identity: null };
@@ -819,6 +827,16 @@ export default function Dashboard() {
       )}
       {activeAccount && <AddressGapNotice account={activeAccount} network={state.network} />}
       {activeAccount && <LegacyAddressNotice account={activeAccount} network={state.network} />}
+
+      {walletEmpty && (
+        <div className="card dashboard-empty-guide">
+          <div className="empty-state-title">Add Bitcoin to get started</div>
+          <p className="empty-state-sub">Receive Bitcoin to this wallet, then your balance will show up here.</p>
+          <button type="button" className="btn btn-primary btn-full" onClick={() => navigate("/receive")}>
+            Receive
+          </button>
+        </div>
+      )}
 
       {balancesReady ? (
         <>
@@ -1158,7 +1176,7 @@ export default function Dashboard() {
               ))
             ) : (
               <div style={{ padding: 12, textAlign: "center", color: "var(--text-muted)", fontSize: 12 }}>
-                No recent transactions
+                Your activity will show up here.
               </div>
             )
           ) : showTxsError ? (

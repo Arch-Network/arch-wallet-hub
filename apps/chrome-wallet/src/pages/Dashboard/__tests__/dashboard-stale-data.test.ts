@@ -213,14 +213,14 @@ describe("Dashboard stale data and failed sections", () => {
     const el = await renderDashboard();
 
     expect(el.textContent).toContain("Couldn't load tokens");
-    expect(el.textContent).not.toContain("No assets yet");
+    expect(el.textContent).not.toContain("Add Bitcoin to get started");
     expect(el.textContent).toContain("Token balances couldn't be loaded");
 
     h.tokensFail = false;
     findButton(el, "Retry")!.click();
     await settle();
     expect(el.textContent).not.toContain("Couldn't load tokens");
-    expect(el.textContent).toContain("No assets yet");
+    expect(el.textContent).toContain("Add Bitcoin to get started");
   });
 
   it("a failed load offers a retry for recent activity instead of a skeleton", async () => {
@@ -235,7 +235,7 @@ describe("Dashboard stale data and failed sections", () => {
     retries[retries.length - 1]!.click();
     await settle();
     expect(el.textContent).not.toContain("Couldn't load recent activity");
-    expect(el.textContent).toContain("No recent transactions");
+    expect(el.textContent).toContain("Your activity will show up here.");
   });
 
   it("failed activity endpoints offer a retry instead of claiming no recent transactions", async () => {
@@ -244,12 +244,12 @@ describe("Dashboard stale data and failed sections", () => {
     h.btcSats = 50_000;
     const el = await renderDashboard();
     expect(el.textContent).toContain("Couldn't load recent activity");
-    expect(el.textContent).not.toContain("No recent transactions");
+    expect(el.textContent).not.toContain("Your activity will show up here.");
 
     h.txsFail = false;
     findButton(el, "Retry")!.click();
     await settle();
     expect(el.textContent).not.toContain("Couldn't load recent activity");
-    expect(el.textContent).toContain("No recent transactions");
+    expect(el.textContent).toContain("Your activity will show up here.");
   });
 });

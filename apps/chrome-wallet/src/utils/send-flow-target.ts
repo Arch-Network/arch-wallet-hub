@@ -42,6 +42,6 @@ export function sendFlowSwitch(
 
 export function sendFlowSwitchNotice(change: "account" | "network"): string {
   return change === "account"
-    ? "Account changed — review again."
-    : "Network changed — review again.";
+    ? "Account changed. Review again."
+    : "Network changed. Review again.";
 }

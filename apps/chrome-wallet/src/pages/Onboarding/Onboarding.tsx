@@ -21,6 +21,7 @@ import {
   openWalletPopup,
 } from "../../utils/runtime-context";
 import {
+  DEFAULT_STATE,
   isLocalAccount,
   isWatchAccount,
   type AppState,
@@ -61,6 +62,8 @@ import {
   validateMnemonicPhrase,
 } from "../../crypto/local-seed";
 import { legacyLocalKeyFrom } from "../../state/local-account-keys";
+import PasswordInput, { PasswordLengthHint } from "../../components/PasswordInput";
+import SeedImportField from "./SeedImportField";
 
 interface OnboardingProps {
   onComplete: () => void;
@@ -102,6 +105,13 @@ const MIN_PASSWORD_LENGTH = 8;
 const EXISTING_HUB_USER_MESSAGE =
   "This device already has a wallet on the server. Recover it with your email to use it here.";
 const ONBOARDING_HANDOFF_PREFIX = "arch_wallet_onboarding_handoff:";
+
+function userFacingConnectError(e: unknown, fallback: string): string {
+  const raw = e instanceof Error ? e.message : typeof e === "object" && e && "message" in e ? String((e as { message: unknown }).message) : "";
+  const cleaned = raw.replace(/^\[[^\]]+\]\s*/, "").trim();
+  if (!cleaned || /\[[a-z0-9_.-]+\]/i.test(cleaned)) return fallback;
+  return cleaned;
+}
 
 /**
  * SECURITY: we deliberately do NOT carry the unlock password through
@@ -151,16 +161,14 @@ function PasswordFields({ password, confirm, onPassword, onConfirm }: PasswordFi
         <label className="onboarding-field-label" htmlFor="onboarding-password">
           Password
         </label>
-        <input
+        <PasswordInput
           id="onboarding-password"
-          className="input"
-          type="password"
           value={password}
           onChange={(e) => onPassword(e.target.value)}
-          placeholder="At least 8 characters"
           autoComplete="new-password"
-          aria-describedby={password ? "onboarding-password-strength" : undefined}
+          aria-describedby="onboarding-password-length"
         />
+        <PasswordLengthHint password={password} id="onboarding-password-length" />
         {password && (
           <p
             id="onboarding-password-strength"
@@ -175,10 +183,8 @@ function PasswordFields({ password, confirm, onPassword, onConfirm }: PasswordFi
         <label className="onboarding-field-label" htmlFor="onboarding-password-confirm">
           Confirm password
         </label>
-        <input
+        <PasswordInput
           id="onboarding-password-confirm"
-          className="input"
-          type="password"
           value={confirm}
           onChange={(e) => onConfirm(e.target.value)}
           placeholder="Re-enter your password"
@@ -268,12 +274,19 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   const [generatedMnemonic, setGeneratedMnemonic] = useState<string>(() => generateMnemonic12());
   const [seedBackedUpChecked, setSeedBackedUpChecked] = useState(false);
   const [importMnemonicInput, setImportMnemonicInput] = useState("");
+  const [importPassphrase, setImportPassphrase] = useState("");
   const [seedCopied, setSeedCopied] = useState(false);
 
   // The new phrase exists only on this screen until setup finishes, and
   // the user has to leave the window to write it down or fetch one.
   const onSeedPath = wizardMethod === "seed";
   useEffect(() => (onSeedPath ? keepWalletWindowOpen() : undefined), [onSeedPath]);
+  useEffect(() => {
+    return () => {
+      setImportMnemonicInput("");
+      setImportPassphrase("");
+    };
+  }, []);
   // Step 0 asks intent first; "Create" then asks passkey vs email.
   const [createChoice, setCreateChoice] = useState(false);
   // Set when the chosen wallet isn't installed; rendered beside the error.
@@ -788,7 +801,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       // The bridge reports its own typed timeout first; this only catches a dead background.
       // A first setup has no chosen network yet, so it takes the wallet's.
       const connected = await withTimeout(
-        adapter.connect(state?.network ?? "testnet4", !addMode),
+        adapter.connect(state?.network ?? DEFAULT_STATE.network, !addMode),
         BRIDGE_TIMEOUT_MS.connect + 15_000,
         `Connecting ${adapter.label} timed out`,
       );
@@ -895,7 +908,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           ? e.message
           : hubErrorMessage(
               e,
-              `[${phase}] ${e?.message || "Failed to connect external wallet"}`,
+              userFacingConnectError(e, "Couldn't connect that wallet. Check that it is installed and unlocked, then try again."),
               sessionFailure,
             ),
       );
@@ -1032,7 +1045,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       sessionFailure = built.sessionFailure;
       const externalUserId = await getExternalUserId();
       const state = await walletStore.getState();
-      const network = state?.network ?? "testnet4";
+      const network = state?.network ?? DEFAULT_STATE.network;
 
       const label = walletName.trim() || `${walletAuthConnection.providerName} Wallet`;
       const isMainnet = network === "mainnet";
@@ -1108,7 +1121,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
         ? generatedMnemonic
         : normalizeMnemonicPhrase(importMnemonicInput);
     if (!validateMnemonicPhrase(mnemonic)) {
-      setError("Please enter a valid 12 or 24-word BIP-39 recovery phrase.");
+      setError("Please enter a valid 12 or 24 word recovery phrase.");
       return;
     }
     if (!addMode) {
@@ -1132,8 +1145,9 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     setStep("creating");
     try {
       const existingState = await walletStore.getState().catch(() => null);
-      const network = existingState?.network ?? "testnet4";
-      const localKeys = await walletStore.deriveLocalKeys(mnemonic);
+      const network = existingState?.network ?? DEFAULT_STATE.network;
+      const passphrase = seedMode === "import" ? importPassphrase : "";
+      const localKeys = await walletStore.deriveLocalKeys(mnemonic, passphrase);
       if (!isCurrentAttempt(attempt)) return;
 
       const id = `local-${globalThis.crypto?.randomUUID?.() ?? Date.now()}`;
@@ -1154,12 +1168,18 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
         createdAt: Date.now(),
       };
       if (addMode) {
-        await walletStore.addAccount(account, { localMnemonic: mnemonic });
+        await walletStore.addAccount(account, {
+          localMnemonic: mnemonic,
+          ...(passphrase ? { localPassphrase: passphrase } : {}),
+        });
       } else {
         await walletStore.completeOnboarding(password, account, network, {
           localMnemonic: mnemonic,
+          ...(passphrase ? { localPassphrase: passphrase } : {}),
         });
       }
+      setImportMnemonicInput("");
+      setImportPassphrase("");
       finishOnboarding();
     } catch (e: any) {
       if (!isCurrentAttempt(attempt)) return;
@@ -1177,6 +1197,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     isCurrentAttempt,
     walletName,
     finishOnboarding,
+    importPassphrase,
   ]);
 
   const submitWizard = useCallback(() => {
@@ -1243,9 +1264,8 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
         <h1 className="onboarding-title">Check your email</h1>
         <p className="onboarding-sub">
           {emailChallenge?.emailMasked
-            ? `Enter the 6-digit code sent to ${emailChallenge.emailMasked}.`
-            : "Enter the 6-digit code from the email."}{" "}
-          This creates the wallet. You'll get another code the first time you sign.
+            ? `Enter this code to finish creating your wallet. We sent it to ${emailChallenge.emailMasked}.`
+            : "Enter this code to finish creating your wallet."}
         </p>
         {error && <ErrorBanner message={error} />}
         <form
@@ -1420,10 +1440,10 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       if (wizardMethod === "wallet") return "Connect an Ethereum or Solana wallet to approve transactions.";
       if (wizardMethod === "seed") return "Create a new 12-word recovery phrase or import an existing one.";
       return wizardMethod === "email"
-        ? "We'll email codes here to approve signing and to recover this wallet."
-        : "Give the wallet a name and recovery email.";
+        ? "We'll use this email to help you get back in if you lose access."
+        : "Add an email so you can get back in from another device.";
     }
-    return "This unlocks Arch Wallet on this device. Transactions still need your approval.";
+    return "You'll use this password to open Arch Wallet on this device.";
   })();
 
   const onSeedStep = wizardStep > 0 && wizardMethod === "seed";
@@ -1491,25 +1511,10 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
             wizardMethod === "external" ? (
               <ExternalProviderStep
                 selected={externalProvider}
-                walletName={walletName}
-                onWalletName={setWalletName}
                 onSelect={setExternalProvider}
               />
             ) : wizardMethod === "wallet" ? (
               <div className="onboarding-card">
-                <div className="onboarding-field">
-                  <label className="onboarding-field-label" htmlFor="onboarding-wallet-auth-name">
-                    Wallet name
-                  </label>
-                  <input
-                    id="onboarding-wallet-auth-name"
-                    type="text"
-                    className="input"
-                    placeholder="My Wallet"
-                    value={walletName}
-                    onChange={(e) => setWalletName(e.target.value)}
-                  />
-                </div>
                 <div className="onboarding-field">
                   <span className="onboarding-field-label">Connect auth wallet</span>
                   <div style={{ display: "flex", gap: "8px", marginTop: "6px" }}>
@@ -1544,19 +1549,6 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
               </div>
             ) : wizardMethod === "seed" ? (
               <div className="onboarding-card">
-                <div className="onboarding-field">
-                  <label className="onboarding-field-label" htmlFor="onboarding-seed-name">
-                    Wallet name
-                  </label>
-                  <input
-                    id="onboarding-seed-name"
-                    type="text"
-                    className="input"
-                    placeholder="Seed Wallet"
-                    value={walletName}
-                    onChange={(e) => setWalletName(e.target.value)}
-                  />
-                </div>
                 <SegmentedControl
                   label="Create or import"
                   options={SEED_MODE_OPTIONS}
@@ -1564,6 +1556,10 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
                   onSelect={(mode) => {
                     setSeedMode(mode);
                     setError(null);
+                    if (mode !== "import") {
+                      setImportMnemonicInput("");
+                      setImportPassphrase("");
+                    }
                   }}
                 />
                 {seedMode === "create" ? (
@@ -1611,38 +1607,18 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
                     </label>
                   </div>
                 ) : (
-                  <div className="onboarding-field">
-                    <label className="onboarding-field-label" htmlFor="onboarding-seed-import">
-                      Recovery phrase (12 or 24 words)
-                    </label>
-                    <textarea
-                      id="onboarding-seed-import"
-                      className="input"
-                      rows={3}
-                      placeholder="Enter your 12 or 24-word recovery phrase separated by spaces"
-                      value={importMnemonicInput}
-                      onChange={(e) => setImportMnemonicInput(e.target.value)}
-                      style={{ fontFamily: "monospace", resize: "vertical" }}
-                    />
-                    {importMnemonicInput.trim().length > 0 && (
-                      <p
-                        className="onboarding-field-status"
-                        data-tone={validateMnemonicPhrase(importMnemonicInput) ? "success" : "danger"}
-                      >
-                        {validateMnemonicPhrase(importMnemonicInput)
-                          ? "Valid BIP-39 recovery phrase"
-                          : "Enter a valid 12 or 24-word BIP-39 recovery phrase"}
-                      </p>
-                    )}
-                  </div>
+                  <SeedImportField
+                    value={importMnemonicInput}
+                    passphrase={importPassphrase}
+                    onChange={setImportMnemonicInput}
+                    onPassphrase={setImportPassphrase}
+                  />
                 )}
               </div>
             ) : (
               <DetailsStep
                 method={wizardMethod}
-                walletName={walletName}
                 email={email}
-                onWalletName={setWalletName}
                 onEmail={setEmail}
               />
             )
@@ -1690,8 +1666,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
 
       {wizardStep === 0 && (
         <p className="onboarding-fineprint">
-          A new wallet is created with a passkey or email. Arch's servers
-          hold no signing keys.
+          Only you can access your wallet. Arch can't see or move your money.
         </p>
       )}
 
@@ -1708,41 +1683,16 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
 
 interface ExternalProviderStepProps {
   selected: ExternalWalletProvider | null;
-  walletName: string;
-  onWalletName: (v: string) => void;
   onSelect: (provider: ExternalWalletProvider) => void;
 }
 
 function ExternalProviderStep({
   selected,
-  walletName,
-  onWalletName,
   onSelect,
 }: ExternalProviderStepProps) {
   const pointerGlow = usePointerGlow();
   return (
     <div className="onboarding-card">
-      <div className="onboarding-field">
-        <label className="onboarding-field-label" htmlFor="onboarding-account-label">
-          Account label
-        </label>
-        <input
-          id="onboarding-account-label"
-          className="input"
-          type="text"
-          value={walletName}
-          onChange={(e) => onWalletName(e.target.value)}
-          placeholder="e.g. My Xverse Wallet"
-          aria-describedby="onboarding-account-label-hint"
-          autoFocus
-        />
-        <p id="onboarding-account-label-hint" className="onboarding-field-hint">
-          This only labels the linked wallet inside Arch Wallet.
-        </p>
-      </div>
-
-      <div className="onboarding-divider" />
-
       <div className="onboarding-choice">
         {(Object.keys(externalWalletAdapters) as ExternalWalletProvider[]).map((provider) => {
           const adapter = externalWalletAdapters[provider];
@@ -1776,43 +1726,17 @@ function ExternalProviderStep({
 
 interface DetailsStepProps {
   method: WizardMethod;
-  walletName: string;
   email: string;
-  onWalletName: (v: string) => void;
   onEmail: (v: string) => void;
 }
 
 function DetailsStep({
   method,
-  walletName,
   email,
-  onWalletName,
   onEmail,
 }: DetailsStepProps) {
   return (
     <div className="onboarding-card">
-      <div className="onboarding-field">
-        <label className="onboarding-field-label" htmlFor="onboarding-wallet-name">
-          Wallet name
-        </label>
-        <input
-          id="onboarding-wallet-name"
-          className="input"
-          type="text"
-          value={walletName}
-          onChange={(e) => onWalletName(e.target.value)}
-          placeholder="e.g. My Daily Wallet"
-          aria-describedby="onboarding-wallet-name-hint"
-          autoFocus
-        />
-        <p id="onboarding-wallet-name-hint" className="onboarding-field-hint">
-          Just a label so you can tell wallets apart. You can rename
-          it any time.
-        </p>
-      </div>
-
-      <div className="onboarding-divider" />
-
       <div className="onboarding-field">
         <label className="onboarding-field-label" htmlFor="onboarding-email">
           {method === "email" ? "Email" : "Recovery email"}
@@ -1826,11 +1750,12 @@ function DetailsStep({
           placeholder="you@example.com"
           autoComplete="email"
           aria-describedby="onboarding-email-hint"
+          autoFocus
         />
         <p id="onboarding-email-hint" className="onboarding-field-hint">
           {method === "email"
-            ? "Required - codes sent here approve signing and recover this wallet."
-            : "Required - this is how you recover the wallet if you lose your passkey."}
+            ? "We'll use this email to help you get back in if you lose access."
+            : "Add an email so you can get back in from another device."}
         </p>
       </div>
     </div>

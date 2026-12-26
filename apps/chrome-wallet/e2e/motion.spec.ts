@@ -284,7 +284,8 @@ test.describe("Motion", () => {
 
     await popup.locator("#unlock-password").fill("wrong-password-123");
     await popup.getByRole("button", { name: "Unlock", exact: true }).click();
-    await expect(popup.locator("#unlock-error")).toContainText("Incorrect password");
+    await expect(popup.locator("#unlock-error")).toContainText("That password didn't match. Check it and try again.");
+    await expect(popup.locator("#unlock-password")).toHaveValue("wrong-password-123");
     await expect(popup.locator(".unlock-vault-card")).toHaveClass(/has-error/);
     const motion = await takeMotion();
     expect(motion).toContain("unlock-vault-shake");
