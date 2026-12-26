@@ -18,6 +18,7 @@ import {
   EmailSessionNeededError,
   WatchOnlyAccountError,
   ensureSigningSessionForAccount,
+  requireSignInSession,
 } from "../ensure-signing-session";
 import type { WalletAccount } from "../../state/types";
 
@@ -174,5 +175,37 @@ describe("ensureSigningSessionForAccount > forceFresh recovery", () => {
     await ensureSigningSessionForAccount(externalAccount, { forceFresh: true });
     expect(mocks.close).not.toHaveBeenCalled();
     expect(mocks.openPasskeySessionForAccount).not.toHaveBeenCalled();
+  });
+});
+
+/** Bitcoin, rune and inscription sends sign without `ensureSigningSessionForAccount`; this shows them the gate. */
+describe("requireSignInSession", () => {
+  const google: WalletAccount = {
+    id: "acct-g",
+    label: "Google wallet",
+    kind: "turnkey",
+    authMethod: "email",
+    signInProvider: "google",
+    btcAddress: "bc1ptest",
+    publicKeyHex: "0".repeat(64),
+    organizationId: "org-1",
+    turnkeyResourceId: "res-1",
+    createdAt: 0,
+  };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it("asks for a sign-in once the session has ended, naming Google", async () => {
+    mocks.ensureClient.mockResolvedValue(null);
+    const err = await requireSignInSession(google).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(EmailSessionNeededError);
+    expect((err as Error).message).toContain("continue with Google");
+  });
+
+  it("passes with a live session, and for wallets that don't sign in this way", async () => {
+    mocks.ensureClient.mockResolvedValue({});
+    await requireSignInSession(google);
+    mocks.ensureClient.mockResolvedValue(null);
+    await requireSignInSession({ ...google, authMethod: "passkey", signInProvider: undefined });
   });
 });

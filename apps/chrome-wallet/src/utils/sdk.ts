@@ -140,9 +140,11 @@ export async function getExternalUserId(): Promise<string> {
  * share the install's user. A seed wallet gets its own, one per address:
  * the Hub only lets a new key join a user that already owns a wallet with
  * that user's session, so sharing would make a seed wallet's sends depend
- * on another wallet being signed in.
+ * on another wallet being signed in. A Google wallet has its own too: the
+ * Hub picks that user by Google account, not by install.
  */
 export async function hubUserIdForAccount(account: WalletAccount): Promise<string> {
+  if (account.hubUserId) return account.hubUserId;
   const installId = await getExternalUserId();
   return isLocalAccount(account) ? `${installId}:${account.btcAddress}` : installId;
 }

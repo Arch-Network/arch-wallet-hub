@@ -123,8 +123,15 @@ async function readKeystoreMode(): Promise<KeystoreMode> {
 async function hubUserToKeep(mode: KeystoreMode): Promise<string | null> {
   if (mode !== "unlocked") return null;
   const state = await walletStore.getState();
-  if (!state.accounts.some((a) => !isWatchAccount(a))) return null;
+  // A wallet with its own Hub user doesn't depend on the install id.
+  if (!state.accounts.some((a) => !isWatchAccount(a) && !a.hubUserId)) return null;
   return walletStore.getInstallId();
+}
+
+/** Whether `externalUserId` is the own Hub user of a wallet already here, so the install id can stay as it is. */
+async function belongsToAccountHere(mode: KeystoreMode, externalUserId: string | null): Promise<boolean> {
+  if (mode !== "unlocked" || !externalUserId) return false;
+  return (await walletStore.getState()).accounts.some((a) => a.hubUserId === externalUserId);
 }
 
 const DIFFERENT_HUB_USER_MESSAGE =
@@ -760,7 +767,8 @@ export default function Recover({ onRecovered }: RecoverProps) {
       verifyResult.authMethod === "passkey" ? "Preparing your passkey..." : "Saving wallet on this device...",
     );
     try {
-      const keepHubUser = await hubUserToKeep(mode);
+      const ownHubUser = await belongsToAccountHere(mode, verifyResult.externalUserId);
+      const keepHubUser = ownHubUser ? null : await hubUserToKeep(mode);
       if (
         keepHubUser &&
         verifyResult.externalUserId &&
@@ -795,6 +803,7 @@ export default function Recover({ onRecovered }: RecoverProps) {
         organizationId: verifyResult.organizationId,
         authMethod: verifyResult.authMethod,
         recoveryEmail: email.trim() || undefined,
+        ...(ownHubUser && verifyResult.externalUserId ? { hubUserId: verifyResult.externalUserId } : {}),
         createdAt: Date.now(),
       };
 
@@ -872,11 +881,11 @@ export default function Recover({ onRecovered }: RecoverProps) {
       const finalMode = await readKeystoreMode();
       if (finalMode !== mode) setKeystoreMode(finalMode);
       if (finalMode === "unlocked") {
-        const keepNow = await hubUserToKeep(finalMode);
+        const keepNow = ownHubUser ? null : await hubUserToKeep(finalMode);
         if (keepNow && verifyResult.externalUserId && verifyResult.externalUserId !== keepNow) {
           throw new Error(DIFFERENT_HUB_USER_MESSAGE);
         }
-        if (verifyResult.externalUserId && !keepNow) {
+        if (verifyResult.externalUserId && !keepNow && !ownHubUser) {
           await walletStore.setInstallId(verifyResult.externalUserId);
         }
         await walletStore.recoverAccount(baseAccount);

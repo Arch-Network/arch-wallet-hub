@@ -181,6 +181,18 @@ export interface WalletAccount {
   /** Email captured at sign-up for recovery; never sent to dapps. */
   recoveryEmail?: string;
   /**
+   * Set on an `authMethod === "email"` wallet whose signing session is
+   * opened by a Google sign-in instead of an emailed code. The wallet is
+   * otherwise the same kind: same sub-org shape, session and signer, and
+   * an emailed code still recovers it.
+   */
+  signInProvider?: "google";
+  /**
+   * The Hub user that owns this wallet, when it isn't the install's.
+   * Google sign-in makes (or finds) its own user; see `hubUserIdForAccount`.
+   */
+  hubUserId?: string;
+  /**
    * Deprecated legacy flag from an abandoned backup flow.
    * Recovery is now modeled as email OTP re-bootstrap or passkey
    * re-enrollment.
@@ -200,6 +212,11 @@ export function isTurnkeyAccount(account: WalletAccount | null | undefined): acc
   kind: "turnkey";
 } {
   return account?.kind === "turnkey";
+}
+
+/** Whether a Google sign-in, not an emailed code, opens this wallet's signing session. */
+export function isGoogleAccount(account: WalletAccount | null | undefined): boolean {
+  return account?.kind === "turnkey" && account.signInProvider === "google";
 }
 
 export function isLocalAccount(account: WalletAccount | null | undefined): account is WalletAccount & {

@@ -107,7 +107,7 @@ export async function ensureSwapSigningSession(account: WalletAccount): Promise<
     return;
   }
   if (account.authMethod !== "passkey") {
-    throw new Error("Swaps with email wallets are not supported yet.");
+    throw new Error("Swaps with email or Google wallets are not supported yet.");
   }
   if (await walletSessions.hasActiveSession()) return;
   await walletSessions.openPasskeySession();

@@ -48,6 +48,7 @@ function phaseIndex(p: OnboardingPhase | null): number {
 function approvalStep(signer: SignerInfo): string {
   if (signer.kind === "passkey") return "sign with passkey";
   if (signer.kind === "email") return "approve by email code";
+  if (signer.kind === "google") return "approve with Google";
   return `approve in ${signer.label}`;
 }
 
@@ -109,6 +110,7 @@ function approvalHint(r: SwapAccountReadiness | null, signer: SignerInfo): strin
   if (r && count === 0) return "Quick verification — nothing to approve.";
   // One emailed code opens a signing session that covers both steps.
   if (signer.kind === "email") return "You may be asked for a code sent to your email.";
+  if (signer.kind === "google") return "You may be asked to continue with Google.";
   if (!r) return `You may be asked to approve up to two times in ${signer.label}.`;
   if (count === 1) return `You'll be asked to approve once in ${signer.label}.`;
   return `You'll be asked to approve twice in ${signer.label} (account, then token accounts).`;

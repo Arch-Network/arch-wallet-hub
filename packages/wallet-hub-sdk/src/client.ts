@@ -12,6 +12,8 @@ import type {
   StartEmailSignInResponse,
   VerifyEmailSignInRequest,
   VerifyEmailSignInResponse,
+  OAuthSignInRequest,
+  OAuthSignInResponse,
   RegisterExistingPasskeyWalletRequest,
   RegisterExistingPasskeyWalletResponse,
   GetTurnkeyWalletResponse,
@@ -530,6 +532,19 @@ export class WalletHubClient {
       method: "POST",
       body: JSON.stringify(body),
     });
+  }
+
+  /**
+   * Sign in or sign up with a provider's id token bound to `publicKey`.
+   * A 200 means Turnkey already honours that key for the wallet returned.
+   * Throws a 409 `identity_exists` when the email belongs to another
+   * account, and `identity_raced` when a concurrent sign-up won.
+   */
+  async signInWithOAuth(body: OAuthSignInRequest): Promise<OAuthSignInResponse> {
+    return await this.requestJson(`/auth/oauth`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }, { withoutSession: true });
   }
 
   async registerExistingPasskeyWallet(

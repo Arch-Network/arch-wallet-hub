@@ -16,6 +16,8 @@
  *                 maps this to actionable copy ("Open the dashboard
  *                 and verify by email") -- the OTP UI is not wired
  *                 into the Approve popup today.
+ *   - Google    → as email; `SessionBootstrapper` shows Google's
+ *                 button instead of the code form.
  *
  * Idempotent; safe to call on every sign attempt.
  */
@@ -23,6 +25,7 @@ import { sessionManager } from "./SessionManager";
 import { walletSessions } from "./wallet-sessions";
 import {
   isExternalAccount,
+  isGoogleAccount,
   isLocalAccount,
   isWatchAccount,
   type WalletAccount,
@@ -31,7 +34,9 @@ import {
 export class EmailSessionNeededError extends Error {
   constructor(public readonly account: WalletAccount) {
     super(
-      "This wallet uses email sign-in. Open the Arch Wallet dashboard and verify by email, then approve here.",
+      isGoogleAccount(account)
+        ? "This wallet signs in with Google. Open the Arch Wallet dashboard and continue with Google, then approve here."
+        : "This wallet uses email sign-in. Open the Arch Wallet dashboard and verify by email, then approve here.",
     );
     this.name = "EmailSessionNeededError";
   }
@@ -59,6 +64,17 @@ export interface EnsureSigningSessionOptions {
    * gate via EmailSessionNeededError for email wallets).
    */
   forceFresh?: boolean;
+}
+
+/**
+ * For screens that sign without `ensureSigningSessionForAccount`: throws
+ * `EmailSessionNeededError` when an email or Google wallet has no live
+ * session, so the screen can show the sign-in gate. Other wallets pass
+ * through and fail in the signer as before.
+ */
+export async function requireSignInSession(account: WalletAccount): Promise<void> {
+  if (account.authMethod !== "email") return;
+  if (!(await sessionManager.ensureClient(account.id))) throw new EmailSessionNeededError(account);
 }
 
 export async function ensureSigningSessionForAccount(

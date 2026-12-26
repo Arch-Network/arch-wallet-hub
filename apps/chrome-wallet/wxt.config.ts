@@ -60,6 +60,9 @@ export default defineConfig({
     //                    403, and 1Password does not inject into XML.
     //                    Host access is already granted by <all_urls>,
     //                    so this does not add a store permission warning.
+    //   identity      -> chrome.identity.launchWebAuthFlow, for "Continue
+    //                    with Google". Chrome lists no warning for it
+    //                    (`identity.email` has one; don't add that).
     // Note: `tabs` is intentionally NOT requested. The background uses
     // tabs.query + tabs.sendMessage which are gated by host_permissions
     // <all_urls> below (required to talk to the content script).
@@ -71,6 +74,7 @@ export default defineConfig({
       "sidePanel",
       "scripting",
       "notifications",
+      "identity",
       "declarativeNetRequestWithHostAccess",
     ],
     host_permissions: ["<all_urls>"],

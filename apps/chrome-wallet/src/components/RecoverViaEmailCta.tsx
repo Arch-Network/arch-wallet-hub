@@ -38,6 +38,8 @@ interface Props {
    * skip the wallet-picker step.
    */
   pinToActiveAccount?: boolean;
+  /** The pinned wallet's Hub user, when it isn't the install's. */
+  hubUserId?: string;
   /** Optional active wallet resource id used to disambiguate same-email wallets. */
   resourceId?: string;
   /**
@@ -59,6 +61,7 @@ const DEFAULT_TITLE =
 
 export default function RecoverViaEmailCta({
   pinToActiveAccount = false,
+  hubUserId,
   resourceId,
   variant = "button",
   label = DEFAULT_LABEL,
@@ -75,7 +78,7 @@ export default function RecoverViaEmailCta({
         // available even when the wallet keystore is locked. We
         // still wrap in try/finally so a missing storage value
         // doesn't strand the user with a spinning button.
-        const externalUserId = await getExternalUserId();
+        const externalUserId = hubUserId ?? (await getExternalUserId());
         const qs = new URLSearchParams({ externalUserId });
         if (resourceId) qs.set("resourceId", resourceId);
         navigate(`/recover?${qs.toString()}`);
@@ -85,7 +88,7 @@ export default function RecoverViaEmailCta({
     } finally {
       setBusy(false);
     }
-  }, [pinToActiveAccount, resourceId, navigate]);
+  }, [pinToActiveAccount, hubUserId, resourceId, navigate]);
 
   if (variant === "link") {
     return (

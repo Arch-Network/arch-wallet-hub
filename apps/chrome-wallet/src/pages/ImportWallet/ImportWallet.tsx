@@ -18,14 +18,14 @@ import {
 } from "../../session/ensure-signing-session";
 import SessionBootstrapper from "../../session/SessionBootstrapper";
 import BackBar from "../../components/BackBar";
-import { isTurnkeyAccount, type WalletAccount } from "../../state/types";
+import { isGoogleAccount, isTurnkeyAccount, type WalletAccount } from "../../state/types";
 import { importHostAccount, bitcoinTaprootAccount } from "../../crypto/turnkey-material";
 import {
   TURNKEY_IMPORT_IFRAME_URL,
   finishSeedImport,
   prepareSeedImport,
 } from "../../crypto/turnkey-key-ops";
-import { deriveArchAccountAddress, getClient, getExternalUserId } from "../../utils/sdk";
+import { deriveArchAccountAddress, getClient, hubUserIdForAccount } from "../../utils/sdk";
 import { ensureHubSession } from "../../utils/hub-session";
 import { readHubToken } from "../../utils/hub-session-store";
 import { isInSidePanel, openWalletPopup } from "../../utils/runtime-context";
@@ -75,7 +75,7 @@ export default function ImportWallet() {
   }, []);
 
   const spec = bitcoinTaprootAccount(state.network);
-  const authLabel = host?.authMethod === "email" ? "email code" : "passkey";
+  const authLabel = isGoogleAccount(host) ? "Google sign-in" : host?.authMethod === "email" ? "email code" : "passkey";
 
   const save = async (imported: ImportedKey, target: WalletAccount) => {
     if (state.accounts.some((account) => account.btcAddress === imported.address)) {
@@ -86,10 +86,11 @@ export default function ImportWallet() {
     const authMethod = target.authMethod === "email" ? "email" : "passkey";
     await ensureHubSession(target, state.network);
     const client = await getClient();
-    const token = await readHubToken(await getExternalUserId(), target.id);
+    const externalUserId = await hubUserIdForAccount(target);
+    const token = await readHubToken(externalUserId, target.id);
     if (token) client.setSessionToken(token);
     const registered = await client.registerExistingPasskeyWallet({
-      externalUserId: await getExternalUserId(),
+      externalUserId,
       organizationId: target.organizationId,
       defaultAddress: imported.address,
       defaultPublicKeyHex: imported.publicKeyHex,
@@ -110,6 +111,8 @@ export default function ImportWallet() {
       authMethod,
       passkeyCredentialId: target.passkeyCredentialId,
       recoveryEmail: target.recoveryEmail,
+      ...(target.signInProvider ? { signInProvider: target.signInProvider } : {}),
+      ...(target.hubUserId ? { hubUserId: target.hubUserId } : {}),
       createdAt: Date.now(),
     });
     navigate("/dashboard");
@@ -185,7 +188,7 @@ export default function ImportWallet() {
   if (otpAccount) {
     return (
       <>
-        <BackBar onBack={() => setOtpAccount(null)} title="Verify email" />
+        <BackBar onBack={() => setOtpAccount(null)} title={isGoogleAccount(otpAccount) ? "Continue with Google" : "Verify email"} />
         <SessionBootstrapper
           account={otpAccount}
           onReady={() => {

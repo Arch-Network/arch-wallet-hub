@@ -28,7 +28,7 @@ KEY FEATURES
 
 • Activity: follow Bitcoin and Arch transactions in one history, with links to block explorers.
 
-• Your choice of sign-in: create a wallet with a passkey, an email code, an Ethereum or Solana wallet, or a 12-word recovery phrase. You can also import an existing recovery phrase, link Xverse, UniSat or Phantom, or watch an address.
+• Your choice of sign-in: create a wallet with a passkey, Google, an email code, an Ethereum or Solana wallet, or a 12-word recovery phrase. You can also import an existing recovery phrase, link Xverse, UniSat or Phantom, or watch an address.
 
 • Connect to apps: compatible apps can request a connection and ask you to approve transactions and signatures.
 
@@ -36,7 +36,7 @@ KEY FEATURES
 
 KEYS
 
-Keys for passkey and email wallets are held in Turnkey's non-custodial key infrastructure. Recovery phrase wallets are encrypted and stored on your device. Linked wallets keep their keys in the wallet you linked.
+Keys for passkey, Google and email wallets are held in Turnkey's non-custodial key infrastructure. Recovery phrase wallets are encrypted and stored on your device. Linked wallets keep their keys in the wallet you linked.
 
 SUPPORTED NETWORKS
 

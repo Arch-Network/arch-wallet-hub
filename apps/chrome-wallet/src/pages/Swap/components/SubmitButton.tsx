@@ -47,7 +47,7 @@ function labelFor(validation: SwapValidation, isSubmitting: boolean): ReactNode 
     case "quote-failed":
       return "Retry quote";
     case "custodial-unsupported":
-      return "Email wallet swaps coming soon";
+      return "Swaps aren't available for email or Google wallets yet";
     case "watch-only":
       return "Watch-only wallet — read-only";
     case "swap-pending":

@@ -233,6 +233,39 @@ export type VerifyEmailSignInResponse = {
 };
 
 /**
+ * `POST /auth/oauth`. Signs in, or creates the person and their wallet.
+ * The token's `nonce` must be the SHA-256 of `publicKey` (lowercase hex,
+ * hashed as text), so mint the session key before asking the provider.
+ */
+export type OAuthSignInRequest = {
+  provider: "google" | "apple";
+  oidcToken: string;
+  /** Compressed P-256 hex. The Hub has Turnkey register it as a login key. */
+  publicKey: string;
+};
+
+export type OAuthSignInResponse = {
+  /** True when this call created the person and their wallet. */
+  created: boolean;
+  /** The Hub user this wallet belongs to. */
+  externalUserId: string;
+  userId: string;
+  email: string | null;
+  emailVerified: boolean;
+  /** Hub `turnkey_resources.id`. */
+  resourceId: string;
+  organizationId: string;
+  rootUserId: string | null;
+  walletId: string | null;
+  defaultAddress: string | null;
+  defaultPublicKeyHex: string | null;
+  sessionToken: string;
+  sessionExpiresAt: string;
+  idToken: string;
+  idTokenExpiresAt: string;
+};
+
+/**
  * Email-only sub-org wallet request. Closed on the Hub unless
  * `EMAIL_WALLET_CREATE_ENABLED` is set. Email onboarding uses
  * {@link StartEmailSignInRequest} instead, which proves the inbox first.
