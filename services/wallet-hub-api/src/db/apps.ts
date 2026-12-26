@@ -28,6 +28,11 @@ export async function createApp(client: PoolClient, params: { name: string }): P
   return res.rows[0]!;
 }
 
+export async function getAppById(client: PoolClient, params: { id: string }): Promise<AppRow | null> {
+  const res = await client.query<AppRow>(`SELECT id, name, disabled_at, created_at FROM apps WHERE id = $1`, [params.id]);
+  return res.rows[0] ?? null;
+}
+
 export async function insertAppApiKey(client: PoolClient, params: {
   appId: string;
   name: string;
