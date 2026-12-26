@@ -51,6 +51,7 @@ describe("LocalSeedSigner", () => {
     const signer = new LocalSeedSigner(acct);
     vi.spyOn(keystore, "read").mockResolvedValue({
       ...DEFAULT_STATE,
+      network: "testnet4",
       accounts: [acct],
       localSeeds: { [acct.id]: TEST_MNEMONIC },
     });

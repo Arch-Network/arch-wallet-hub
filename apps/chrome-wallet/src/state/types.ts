@@ -453,7 +453,7 @@ export const DEFAULT_STATE: AppState = {
   schemaVersion: CURRENT_SCHEMA_VERSION,
   initialized: false,
   locked: true,
-  network: "testnet4",
+  network: "mainnet",
   activeAccountId: null,
   accounts: [],
   connectedSites: {},

@@ -141,6 +141,14 @@ export function migrateState(stateInput: any): { state: StoredState; migrated: b
   const state = { ...DEFAULT_STATE, ...stateInput };
   let migrated = false;
 
+  // Builds that stored no network ran on testnet4, so a wallet from one
+  // stays there. Only new wallets start on `DEFAULT_STATE.network`.
+  if (!stateInput?.network) {
+    const isExistingWallet = state.initialized || state.accounts.length > 0;
+    state.network = isExistingWallet ? "testnet4" : DEFAULT_STATE.network;
+    migrated = true;
+  }
+
   // v5 -> v5.1: drop Magic Eden linked wallets.
   //
   // Magic Eden discontinued their Bitcoin wallet, so any
