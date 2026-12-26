@@ -15,6 +15,7 @@ contact the Wallet Hub, indexer, or Bitcoin network.
 Covered flows:
 
 - fresh onboarding and locked-keystore password rejection;
+- a new wallet starting on Mainnet, then switching to Testnet and back;
 - an error banner's "Copy error details": the report on the clipboard;
 - an error banner's "Send report": the reference shown for a failed Hub
   request, nothing posted before the confirmation, and the report the mocked

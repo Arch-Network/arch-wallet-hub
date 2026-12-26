@@ -28,6 +28,7 @@ import {
 } from "./types";
 import { pendingRequestsStore } from "../messaging/pending-requests";
 import type { PendingRequest } from "../messaging/types";
+import { detectBtcNetwork } from "../utils/addressNetwork";
 import { applyDiagnosticsRuntime } from "../utils/log";
 import type { SpendDecision } from "../utils/spend-decision";
 import { keystore } from "../crypto/keystore";
@@ -194,11 +195,14 @@ export const walletVault = {
   /**
    * Initial seal during onboarding. Encrypts the provided account into a
    * fresh keystore using the user's password. Returns the unlocked state.
+   *
+   * Recovery and email sign-in can bring back a wallet that was made on
+   * testnet4, so without `network` the account's own address decides.
    */
   async completeOnboarding(
     password: string,
     account: WalletAccount,
-    network: NetworkId = DEFAULT_STATE.network,
+    network: NetworkId = detectBtcNetwork(account.btcAddress) ?? DEFAULT_STATE.network,
     opts?: { localMnemonic?: string },
   ): Promise<AppState> {
     const initial: StoredState = {

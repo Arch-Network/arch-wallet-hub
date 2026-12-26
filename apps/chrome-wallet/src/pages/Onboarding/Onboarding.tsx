@@ -21,6 +21,7 @@ import {
   openWalletPopup,
 } from "../../utils/runtime-context";
 import {
+  DEFAULT_STATE,
   isLocalAccount,
   isWatchAccount,
   type AppState,
@@ -788,7 +789,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       // The bridge reports its own typed timeout first; this only catches a dead background.
       // A first setup has no chosen network yet, so it takes the wallet's.
       const connected = await withTimeout(
-        adapter.connect(state?.network ?? "testnet4", !addMode),
+        adapter.connect(state?.network ?? DEFAULT_STATE.network, !addMode),
         BRIDGE_TIMEOUT_MS.connect + 15_000,
         `Connecting ${adapter.label} timed out`,
       );
@@ -1032,7 +1033,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       sessionFailure = built.sessionFailure;
       const externalUserId = await getExternalUserId();
       const state = await walletStore.getState();
-      const network = state?.network ?? "testnet4";
+      const network = state?.network ?? DEFAULT_STATE.network;
 
       const label = walletName.trim() || `${walletAuthConnection.providerName} Wallet`;
       const isMainnet = network === "mainnet";
@@ -1132,7 +1133,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     setStep("creating");
     try {
       const existingState = await walletStore.getState().catch(() => null);
-      const network = existingState?.network ?? "testnet4";
+      const network = existingState?.network ?? DEFAULT_STATE.network;
       const localKeys = await walletStore.deriveLocalKeys(mnemonic);
       if (!isCurrentAttempt(attempt)) return;
 

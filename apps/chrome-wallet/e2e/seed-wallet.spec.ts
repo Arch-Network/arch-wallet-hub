@@ -4,7 +4,7 @@ import * as bitcoin from "bitcoinjs-lib";
 import { existsSync } from "node:fs";
 
 import { FakeHub, HUB_URL, outputKey, utxoTxid, type Holdings } from "./fake-hub";
-import { EXTENSION_DIR, PASSWORD, extensionId, launchExtension, openDapp, writeKeystore } from "./harness";
+import { EXTENSION_DIR, PASSWORD, callVault, extensionId, launchExtension, openDapp, writeKeystore } from "./harness";
 
 const PHRASE = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 /** `PHRASE` at m/86'/1'/0'/0/0. */
@@ -391,6 +391,37 @@ test.describe("Recovery-phrase wallets", () => {
     await popup.waitForTimeout(1_000);
     await clickAway(popup);
     await expect.poll(() => popup.isClosed()).toBe(true);
+  });
+
+  test("a new wallet starts on mainnet and can switch to testnet and back", async () => {
+    await startHub();
+    // What the indexer says about an Arch account that was never funded.
+    await context.route(`${HUB_URL}/**/arch/accounts/*`, (route) =>
+      route.fulfill({ status: 404, contentType: "application/json", body: '{"message":"Account not found"}' }),
+    );
+    await popup.goto(baseUrl);
+    await startSeedOnboarding(popup);
+    await popup.getByRole("button", { name: "Import existing" }).click();
+    await popup.locator("#onboarding-seed-import").fill(PHRASE);
+    await popup.locator("button.btn-primary").last().click();
+    await popup.locator("#onboarding-password").fill(PASSWORD);
+    await popup.locator("#onboarding-password-confirm").fill(PASSWORD);
+    await popup.locator("button.btn-primary").last().click();
+
+    await expect(popup.locator(".network-pill-button")).toHaveText(/mainnet/i);
+    // Test builds have no Hub key, and nothing loads without one.
+    await callVault(popup, "setHubConfig", HUB_URL, "e2e-key");
+    await popup.reload();
+    await expect(popup.getByRole("button", { name: "All tokens" })).toBeVisible();
+    await expect(popup.getByRole("button", { name: "Get test ARCH" })).toHaveCount(0);
+    await expect(popup.getByText("Unavailable")).toHaveCount(0);
+    await expectReceive(MAINNET.btcAddress, MAINNET.archAddress);
+
+    await popup.locator(".network-pill-button").click();
+    await popup.locator(".network-menu-item", { hasText: /testnet/i }).click();
+    await expect(popup.locator(".network-pill-button")).toHaveText(/testnet/i);
+    await expectReceive(TESTNET.btcAddress, TESTNET.archAddress);
+    await switchToMainnet();
   });
 
   test("adding a phrase to an existing install finishes on the dashboard", async () => {
