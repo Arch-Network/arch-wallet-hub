@@ -94,9 +94,22 @@ function persistMigration(): Promise<StoredState> {
   return updateState(() => {});
 }
 
+type WalletSelection = Pick<AppState, "activeAccountId" | "network">;
+const selectionListeners = new Set<(selection: WalletSelection) => void>();
+
+/** Worker-only. Report each committed selection before a later write can replace it. */
+export function onWalletSelectionSaved(listener: (selection: WalletSelection) => void): void {
+  selectionListeners.add(listener);
+}
+
+function notifySelection({ activeAccountId, network }: WalletSelection): void {
+  selectionListeners.forEach((listener) => listener({ activeAccountId, network }));
+}
+
 /** Call inside `withKeystoreLock`; see `updateState`. */
 async function savePlaintextState(state: StoredState): Promise<void> {
   await keystore.write(state);
+  notifySelection(state);
   // Keep the public recoverable-account hint in sync with every
   // keystore write so the Unlock screen never gets stale gating
   // information. Best-effort: hint write failures don't fail the
@@ -214,6 +227,7 @@ export const walletVault = {
     };
     await withKeystoreLock(async () => {
       await keystore.seal(password, initial);
+      notifySelection(initial);
       void writeAccountHints(initial);
       await clearConnectedOriginsIndex();
     });
@@ -230,6 +244,7 @@ export const walletVault = {
     state.locked = false;
     await withKeystoreLock(async () => {
       await keystore.seal(password, state);
+      notifySelection(state);
       void writeAccountHints(state);
       await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
     });

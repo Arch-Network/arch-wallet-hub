@@ -54,6 +54,9 @@ async function boot() {
       connectedSites: { [SITE]: { origin: SITE, connectedAt: 1, accountId: "a" } },
     }),
   );
+  // Finish the initial migration before listening for writes. A queued write
+  // from the first worker would otherwise survive the simulated restart.
+  await worker.walletStore.getState();
   const flush = await startEvents();
   await flush();
   const popup = await openPage();

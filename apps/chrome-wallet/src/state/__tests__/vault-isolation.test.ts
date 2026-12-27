@@ -134,7 +134,10 @@ describe("a wallet page and the service worker", () => {
       await page.walletStore.setAutoLockMinutes(42);
       await vi.waitFor(() => expect(storage.session.data).toEqual({ arch_wallet_unlocked: true }));
       const changes: string[] = [];
-      chrome.storage.onChanged.addListener((c) => changes.push(...Object.keys(c)));
+      chrome.storage.onChanged.addListener((c, area) => {
+        // Local account hints can still be settling after setAutoLockMinutes.
+        if (area === "session") changes.push(...Object.keys(c));
+      });
 
       const restarted = await startWorker();
 

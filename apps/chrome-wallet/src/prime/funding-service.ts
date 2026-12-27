@@ -269,8 +269,7 @@ export function createFunding(deps: FundingDeps) {
   }
 
   /** Call when the stored wallet changes: a session and a warning are only good for their account. */
-  async function onWalletChange(): Promise<void> {
-    const state = await deps.getState();
+  function onWalletChange(state: Pick<AppState, "activeAccountId" | "network">): void {
     unresolved.keepOnlyFor(state.activeAccountId);
     ausd.keepOnlyFor(state.network === "mainnet" ? state.activeAccountId : null);
   }
