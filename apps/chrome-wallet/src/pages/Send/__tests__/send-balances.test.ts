@@ -22,7 +22,7 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock("../../../hooks/useWallet", () => ({ useWallet: () => h.wallet }));
-vi.mock("../../../hooks/useBtcUsdPrice", () => ({ useBtcUsdPrice: () => ({ price: null }) }));
+vi.mock("../../../hooks/useUsdPrices", () => ({ useUsdPrices: () => ({ btcUsd: null, shares: {}, loading: false, staleSince: null }) }));
 vi.mock("../../../utils/log", () => ({
   log: { debug() {}, info() {}, warn() {}, error() {} },
   applyDiagnosticsRuntime() {},

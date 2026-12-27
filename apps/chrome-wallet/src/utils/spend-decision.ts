@@ -8,7 +8,7 @@ import { ARCH_DECIMALS, formatBaseUnits } from "./amount-display";
 export type SpendAsset = "arch" | "btc";
 
 /** A request whose cost the wallet can't express in ARCH or BTC. */
-export type UnvaluedKind = "token" | "blind" | "psbt";
+export type UnvaluedKind = "token" | "blind" | "psbt" | "arch-tx";
 
 /** Amounts are decimal strings: extension messages can't carry a bigint. */
 export type SpendRefusal =
@@ -31,6 +31,7 @@ const WHERE = "Settings → Connected Sites";
 const UNVALUED: Record<UnvaluedKind, string> = {
   token: "The caps count ARCH and BTC, so they can't measure this token transfer.",
   blind: "The wallet can't read what this signature authorizes, so it can't count it against the cap.",
+  "arch-tx": "The caps count simple transfers, so they can't measure a transaction the site built itself.",
   psbt: "The wallet can't tell exactly how much this transaction spends, so it can't count it against the cap.",
 };
 

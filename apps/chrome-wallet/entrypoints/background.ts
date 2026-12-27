@@ -49,6 +49,7 @@ import {
   refreshPrimeBadge,
 } from "../src/prime/badge";
 import { readPrimeBadgeAlertsEnabled } from "../src/prime/alerts-preference";
+import { archMessageMismatch } from "../src/prime/arch-message";
 import { createFunding } from "../src/prime/funding-service";
 import { PRIME_FUND_MESSAGE } from "../src/prime/funding-types";
 import { evaluatePrimeHealth } from "../src/prime/health";
@@ -1159,6 +1160,9 @@ export default defineBackground(() => {
                 "SIGN_ARCH_MESSAGE_HASH requires payload.messageHashHex = 64 lowercase hex chars (32-byte hash)",
             };
           }
+          const messageHex = (msg as any).payload.messageHex;
+          const mismatch = messageHex === undefined ? null : archMessageMismatch(messageHex, hex);
+          if (mismatch) return { id: msg.id, success: false, error: `SIGN_ARCH_MESSAGE_HASH refused. ${mismatch}` };
         }
         if (msg.type === "SEND_TRANSFER" && parseU64DecimalString((msg as any).payload?.lamports) === null) {
           return {

@@ -142,6 +142,15 @@ describe("archProvider.signArchMessageHash", () => {
     expect(result).toEqual({ signature64Hex: "ab".repeat(64) });
   });
 
+  it("sends the transaction along with its hash when given one", async () => {
+    const provider = await loadProvider();
+    const pending = provider.signArchMessageHash(new Uint8Array(32), Uint8Array.of(1, 0, 255));
+    const outgoing = sentRequests[0].data as { payload: { id: string; payload: unknown } };
+    expect(outgoing.payload.payload).toEqual({ messageHashHex: "00".repeat(32), messageHex: "0100ff" });
+    dispatchResponse(outgoing.payload.id, { success: true, data: { signature64Hex: "ab".repeat(64) } });
+    await pending;
+  });
+
   it("propagates wallet-side errors verbatim", async () => {
     const provider = await loadProvider();
     const hash = new Uint8Array(32);

@@ -72,19 +72,22 @@ export const archProvider = {
    * are not covered by Wallet Hub's canonical `arch.*` action types.
    * Always gated by the same approval popup as the other signing
    * methods.
+   *
+   * Pass the transaction too, as `SanitizedMessageUtil.serialize(message)`.
+   * The wallet checks it against the hash and shows the user what it does;
+   * without it the user is warned that they are signing blind. Wallet
+   * versions that don't know the second argument ignore it.
    */
-  async signArchMessageHash(messageHash: Uint8Array) {
+  async signArchMessageHash(messageHash: Uint8Array, message?: Uint8Array) {
     if (messageHash.length !== 32) {
       throw new Error(
         `signArchMessageHash expects a 32-byte hash; got ${messageHash.length} bytes`,
       );
     }
-    const messageHashHex = Array.from(messageHash)
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
+    const toHex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
     return channel.request<{ signature64Hex: string }>(
       "SIGN_ARCH_MESSAGE_HASH",
-      { messageHashHex },
+      { messageHashHex: toHex(messageHash), ...(message && { messageHex: toHex(message) }) },
     );
   },
 

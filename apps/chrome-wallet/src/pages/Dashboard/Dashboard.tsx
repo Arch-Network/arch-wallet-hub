@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWallet } from "../../hooks/useWallet";
-import { useBtcUsdPrice } from "../../hooks/useBtcUsdPrice";
+import { useUsdPrices } from "../../hooks/useUsdPrices";
 import { useWideMode } from "../../hooks/useWideMode";
 import { useRetryCountdown } from "../../hooks/useRetryCountdown";
 import {
@@ -299,7 +299,8 @@ async function recentBtcTxsFor(
 export default function Dashboard() {
   const { activeAccount, state, loading: walletLoading } = useWallet();
   const navigate = useNavigate();
-  const { price: btcUsd } = useBtcUsdPrice();
+  const prices = useUsdPrices();
+  const { btcUsd } = prices;
   // Matches the 880px breakpoint that flips the dashboard into a
   // two-column grid (`html[data-layout="fluid"] .dashboard-grid`).
   // Above that width the assets sit beside Recent activity, so there is
@@ -816,7 +817,7 @@ export default function Dashboard() {
           const usd = tokenUsdValue(
             tk.balance,
             tk.decimals,
-            usdPerUnitForMint(tk.mint, state.network, btcUsd),
+            usdPerUnitForMint(tk.mint, state.network, prices),
           );
           const isMorphActive = getActiveTokenMorphMint() === tk.mint;
           return (
@@ -907,6 +908,7 @@ export default function Dashboard() {
     <>
       {balancesReady ? (
         <PortfolioHero
+          prices={prices}
           snapshot={{
             network: state.network,
             btcSats: btcTotal,

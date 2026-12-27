@@ -8,6 +8,7 @@ import * as bitcoin from "bitcoinjs-lib";
 import { deriveLocalTaprootAccounts } from "../../crypto/local-seed";
 import { stubExtensionStorage, stubWebLocks, walletAccount, walletState } from "../../state/__tests__/extension-realms";
 import type { SiteSpendingCaps, WalletAccount } from "../../state/types";
+import { archBytesHashHex } from "../../prime/arch-message";
 import { encodeForMessage } from "../vault-rpc";
 import { bootBackground, PASSWORD } from "./background-realm";
 
@@ -19,6 +20,10 @@ const HASH = "cd".repeat(32);
 const DAY = 24 * 60 * 60 * 1000;
 const TOKEN = { type: "SEND_TOKEN_TRANSFER", payload: { mint: "m", to: "t", amount: "5" } };
 const HASH_REQUEST = { type: "SIGN_ARCH_MESSAGE_HASH", payload: { messageHashHex: HASH } };
+const PREVIEWED_REQUEST = {
+  type: "SIGN_ARCH_MESSAGE_HASH",
+  payload: { messageHashHex: archBytesHashHex(Uint8Array.of(1, 2)), messageHex: "0102" },
+};
 const hex = (text: string) => Buffer.from(text).toString("hex");
 
 const seed: WalletAccount = {
@@ -293,6 +298,7 @@ describe("what the caps can't measure", () => {
   const unreadable: Array<[string, string, { type: string; payload: unknown }]> = [
     ["a token transfer", "token", TOKEN],
     ["an Arch transaction hash", "blind", HASH_REQUEST],
+    ["a previewed Arch transaction", "arch-tx", PREVIEWED_REQUEST],
     ["a hash passed off as a message", "blind", { type: "SIGN_MESSAGE", payload: { message: hex(HASH) } }],
     ["a message of raw bytes", "blind", { type: "SIGN_MESSAGE", payload: { message: "00ff00ff" } }],
     [
@@ -519,4 +525,20 @@ it("a locked wallet authorizes nothing", async () => {
   await r.claim();
   expect(await r.authorize()).toMatchObject({ ok: false, error: { name: "KeystoreLockedError" } });
   await worker.keystore.unlock(PASSWORD);
+});
+
+describe("an Arch transaction sent with its hash", () => {
+  it("never reaches the user when it isn't the one behind the hash", async () => {
+    const { tab } = await connect();
+    const { payload } = PREVIEWED_REQUEST;
+    for (const messageHex of ["0103", "zz", 5, null]) {
+      const answer = await worker.send(
+        { type: "SIGN_ARCH_MESSAGE_HASH", payload: { ...payload, messageHex }, id: "m" },
+        { id: "ext", tab },
+      );
+      expect(answer).toMatchObject({ success: false });
+      expect(answer.error).toContain("SIGN_ARCH_MESSAGE_HASH refused");
+      expect(answer.requestId).toBeUndefined();
+    }
+  });
 });

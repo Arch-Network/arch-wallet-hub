@@ -53,7 +53,7 @@ import {
 } from "../../utils/btc-fee-tiers";
 import BtcFeeTierPicker from "../../components/BtcFeeTierPicker";
 import { formatAmountText, formatBtc, formatArch, formatTokenAmount, formatArchId, formatBtcUsd, formatUsd, truncateAddress } from "../../utils/format";
-import { useBtcUsdPrice } from "../../hooks/useBtcUsdPrice";
+import { useUsdPrices } from "../../hooks/useUsdPrices";
 import { walletStore } from "../../state/wallet-store";
 import {
   clearSendForm,
@@ -94,7 +94,7 @@ import {
   tryParseTokenDisplayAmountToRaw,
   usdInputToBtc,
 } from "../../utils/send-amounts";
-import { displayAmountUsd, tokenUsdValue, usdPerUnitForMint } from "../../utils/token-usd";
+import { displayAmountUsd, tokenUsdValue, usdPerUnitForMint, type UsdPrices } from "../../utils/token-usd";
 import { isArchName, isAnsEnabledForNetwork, resolveName, type NameResolution } from "../../utils/name-service";
 import ErrorBanner from "../../components/ErrorBanner";
 import LoadErrorBanner from "../../components/LoadErrorBanner";
@@ -202,29 +202,29 @@ function btcUsdSubtitle(sats: number, btcUsd: number | null): string | null {
 function tokenBalanceUsdLabel(
   token: TokenHolding,
   network: NetworkId,
-  btcUsd: number | null,
+  prices: UsdPrices,
 ): string | null {
   const usd = tokenUsdValue(
     token.rawAmount,
     token.decimals,
-    usdPerUnitForMint(token.mint, network, btcUsd),
+    usdPerUnitForMint(token.mint, network, prices),
   );
   return usd != null ? formatUsd(usd) : null;
 }
 
 /**
- * Fiat value of the amount the user is typing. aBTC tracks BTC/USD;
- * dollar-pegged mints sit at $1. Unpriced mints return null.
+ * Fiat value of the amount the user is typing. Unpriced mints return
+ * null.
  */
 function tokenSendUsdLabel(
   token: TokenHolding,
   displayAmount: string,
   network: NetworkId,
-  btcUsd: number | null,
+  prices: UsdPrices,
 ): string | null {
   const usd = displayAmountUsd(
     displayAmount,
-    usdPerUnitForMint(token.mint, network, btcUsd),
+    usdPerUnitForMint(token.mint, network, prices),
   );
   return usd != null ? formatUsd(usd) : null;
 }
@@ -233,7 +233,8 @@ export default function Send({ networkStatus }: SendProps) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { activeAccount, state, addRecentRecipient, removeRecentRecipient } = useWallet();
-  const { price: btcUsd } = useBtcUsdPrice();
+  const prices = useUsdPrices();
+  const { btcUsd } = prices;
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [asset, setAsset] = useState<AssetType | null>(null);
   const [selectedToken, setSelectedToken] = useState<TokenHolding | null>(null);
@@ -1106,7 +1107,7 @@ export default function Send({ networkStatus }: SendProps) {
             onClick={() => { setAsset("arch"); setStep(2); }}
           />
           {tokensHeld.map((tk) => {
-            const balanceUsd = tokenBalanceUsdLabel(tk, state.network, btcUsd);
+            const balanceUsd = tokenBalanceUsdLabel(tk, state.network, prices);
             return (
               <PickerRow
                 key={tk.mint}
@@ -1286,7 +1287,7 @@ export default function Send({ networkStatus }: SendProps) {
             : null;
     const tokenAmountUsd =
       asset === "apl" && selectedToken
-        ? tokenSendUsdLabel(selectedToken, amount, state.network, btcUsd)
+        ? tokenSendUsdLabel(selectedToken, amount, state.network, prices)
         : null;
     const amountHint = asset === "btc"
       ? btcAmountHint
@@ -1562,7 +1563,7 @@ export default function Send({ networkStatus }: SendProps) {
           : amount;
     const tokenAmountUsd =
       asset === "apl" && selectedToken
-        ? tokenSendUsdLabel(selectedToken, amount, state.network, btcUsd)
+        ? tokenSendUsdLabel(selectedToken, amount, state.network, prices)
         : null;
     const amountSubline = asset === "arch" && archLamports !== null
       ? `${archLamports.toLocaleString()} lamports`

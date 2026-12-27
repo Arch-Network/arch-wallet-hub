@@ -9,7 +9,7 @@
  *   PSBT with an exact spend              counted      counted, refused over the Bitcoin cap
  *   PSBT with an ambiguous spend          allowed      needs the wallet password
  *   Token transfer                        allowed      needs the wallet password
- *   Arch transaction hash (blind)         allowed      needs the wallet password
+ *   Arch transaction, previewed or blind  allowed      needs the wallet password
  *   Message the wallet can't read (blind) allowed      needs the wallet password
  *   Readable message                      allowed      allowed, it spends nothing
  *
@@ -74,6 +74,8 @@ function costOf(request: PendingRequest, account: WalletAccount, state: StoredSt
     case "SEND_TOKEN_TRANSFER":
       return { kind: "unvalued", what: "token" };
     case "SIGN_ARCH_MESSAGE_HASH":
+      // The page may show what it does, but the caps don't count it.
+      return { kind: "unvalued", what: payload?.messageHex ? "arch-tx" : "blind" };
     case "SIGN_MESSAGE":
       return isBlindSignRequest(request) ? { kind: "unvalued", what: "blind" } : { kind: "nothing" };
     default:

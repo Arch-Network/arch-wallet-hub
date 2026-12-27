@@ -8,7 +8,8 @@ import type { ReactNode } from "react";
 
 export type SwapValidation =
   | { kind: "no-account" }
-  | { kind: "needs-onboarding" }
+  /** The button runs the setup, opens Arch Prime when only it can, or checks again when the check failed. */
+  | { kind: "needs-onboarding"; via: "wallet" | "prime" | "check"; running: boolean; failed: boolean }
   | { kind: "empty" }
   | { kind: "balance-loading" }
   | { kind: "balance-unavailable" }
@@ -33,7 +34,10 @@ function labelFor(validation: SwapValidation, isSubmitting: boolean): ReactNode 
     case "no-account":
       return "Set up a wallet to swap";
     case "needs-onboarding":
-      return "Initialize account above to enable swap";
+      if (validation.running) return "Setting up…";
+      if (validation.via === "prime") return "Open Arch Prime";
+      if (validation.via === "check") return "Check again";
+      return validation.failed ? "Try setup again" : "Set up swaps";
     case "empty":
       return "Enter an amount";
     case "balance-loading":
@@ -58,7 +62,11 @@ function labelFor(validation: SwapValidation, isSubmitting: boolean): ReactNode 
 }
 
 export function SubmitButton({ validation, isSubmitting, onSubmit }: Props) {
-  const disabled = isSubmitting || validation.kind !== "valid";
+  const ready =
+    validation.kind === "valid" ||
+    validation.kind === "quote-failed" ||
+    (validation.kind === "needs-onboarding" && !validation.running);
+  const disabled = isSubmitting || !ready;
   return (
     <button
       type="button"

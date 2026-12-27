@@ -43,7 +43,10 @@ function timeOf(ms: number): string {
 
 export function describePortfolio(
   snapshot: HoldingsSnapshot,
+  /** Null while prices load. */
   valuation: PortfolioValuation | null,
+  /** Age of the prices when they are old and couldn't be refreshed. */
+  staleSince: number | null = null,
 ): PortfolioHeadline {
   const { btcSats, archLamports } = snapshot;
   if (btcSats === null && archLamports === null) {
@@ -77,30 +80,28 @@ export function describePortfolio(
     };
   }
 
-  if (!valuation || ((btcSats ?? 0) > 0 && !valuation.btcPriced)) {
-    return {
-      tone: "value",
-      primary,
-      secondary: "USD price unavailable",
-      notes,
-    };
+  if (!valuation) return { tone: "value", primary, secondary: "Getting prices…", notes };
+
+  const { totalUsd, unpricedTokens } = valuation;
+  if (((btcSats ?? 0) > 0 && !valuation.btcPriced) || (totalUsd === 0 && unpricedTokens > 0)) {
+    return { tone: "value", primary, secondary: "USD price unavailable", notes };
   }
 
-  const archUnpriced = (archLamports ?? 0) > 0 && !valuation.archPriced;
-  const unpricedTokens = Object.values(valuation.tokenBreakdown).filter((t) => t.unpriced).length;
-  if (valuation.totalUsd === 0 && (archUnpriced || unpricedTokens > 0)) {
-    return { tone: "value", primary, secondary: "USD price unavailable", notes };
+  // The headline is the ARCH balance. It has no price, so the dollars are
+  // everything else the account holds.
+  const holdsArch = (archLamports ?? 0) > 0;
+  if (holdsArch && totalUsd === 0 && notes.length === 0 && snapshot.tokenCount === 0) {
+    return { tone: "value", primary, secondary: "No other assets", notes };
   }
   // Anything that couldn't be read or priced makes the figure a part, not the whole.
   const partial = notes.length > 0 || unpricedTokens > 0;
   if (unpricedTokens > 0) notes.push(`Excludes ${plural(unpricedTokens, "token")} with no price`);
-  if (valuation.stale && valuation.pricedAt !== null) notes.push(`Prices from ${timeOf(valuation.pricedAt)}`);
-  const usd = formatUsd(valuation.totalUsd);
+  if (staleSince !== null) notes.push(`Prices from ${timeOf(staleSince)}`);
+  const usd = formatUsd(totalUsd);
   return {
     tone: "value",
     primary,
-    // The headline is the ARCH; without a price for it, the dollars are the rest.
-    secondary: archUnpriced ? `+ ${usd} in other assets` : partial ? `Partial value · ${usd}` : `Portfolio value · ${usd}`,
+    secondary: holdsArch ? `+ ${usd} in other assets` : partial ? `Partial value · ${usd}` : `Portfolio value · ${usd}`,
     notes,
   };
 }

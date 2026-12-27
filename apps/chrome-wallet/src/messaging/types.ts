@@ -72,7 +72,15 @@ export interface SignArchMessageHashMessage extends BaseMessage {
    * Validated server-side; non-hex / wrong-length rejects before the
    * popup opens.
    */
-  payload: { messageHashHex: string };
+  payload: {
+    messageHashHex: string;
+    /**
+     * Lowercase hex of `SanitizedMessageUtil.serialize(message)`, so the
+     * wallet can show what the transaction does. Refused unless it hashes
+     * to `messageHashHex`; without it the user is asked to sign blind.
+     */
+    messageHex?: string;
+  };
 }
 
 export interface SignPsbtMessage extends BaseMessage {

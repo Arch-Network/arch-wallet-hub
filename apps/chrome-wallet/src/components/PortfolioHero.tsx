@@ -1,44 +1,32 @@
 /** Lead with native ARCH. The secondary line distinguishes the priced
  * portfolio from the native balance and never values testnet assets. */
-import { useEffect, useState } from "react";
-import { valuatePortfolio, type PortfolioValuation } from "../utils/prices";
+import { valuatePortfolio } from "../utils/prices";
+import type { UsdPricesState } from "../hooks/useUsdPrices";
 import { describePortfolio, type HoldingsSnapshot } from "../utils/portfolio-summary";
 import RollingNumber from "./motion/RollingNumber";
 
 interface PortfolioHeroProps {
   snapshot: HoldingsSnapshot;
   tokens: { mint: string; balance: number; decimals: number }[];
+  prices: UsdPricesState;
   hidden: boolean;
   onToggle: () => void;
   refreshing: boolean;
   onRefresh: () => void;
 }
 
-export default function PortfolioHero({ snapshot, tokens, hidden, onToggle, refreshing, onRefresh }: PortfolioHeroProps) {
-  const [valuation, setValuation] = useState<PortfolioValuation | null>(null);
-  const { network, btcSats, archLamports } = snapshot;
-
-  useEffect(() => {
-    if (network !== "mainnet") {
-      setValuation(null);
-      return;
-    }
-    let cancelled = false;
-    valuatePortfolio({
-      btcSats: btcSats ?? 0,
-      archLamports: archLamports ?? 0,
-      tokens: tokens.map((t) => ({ mint: t.mint, rawAmount: t.balance, decimals: t.decimals })),
-      network,
-    }).then(
-      (v) => !cancelled && setValuation(v),
-      () => !cancelled && setValuation(null),
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [btcSats, archLamports, tokens, network]);
-
-  const headline = describePortfolio(snapshot, valuation);
+export default function PortfolioHero({ snapshot, tokens, prices, hidden, onToggle, refreshing, onRefresh }: PortfolioHeroProps) {
+  const valuation = prices.loading
+    ? null
+    : valuatePortfolio(
+        {
+          btcSats: snapshot.btcSats ?? 0,
+          tokens: tokens.map((t) => ({ mint: t.mint, rawAmount: t.balance, decimals: t.decimals })),
+          network: snapshot.network,
+        },
+        prices,
+      );
+  const headline = describePortfolio(snapshot, valuation, prices.staleSince);
   const hasAmount = headline.primary.endsWith(" ARCH");
   const amount = hasAmount ? headline.primary.slice(0, -5) : headline.primary;
 

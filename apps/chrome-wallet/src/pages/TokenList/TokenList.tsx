@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWallet } from "../../hooks/useWallet";
-import { useBtcUsdPrice } from "../../hooks/useBtcUsdPrice";
+import { useUsdPrices } from "../../hooks/useUsdPrices";
 import { getIndexer, type AccountTokensResponse } from "../../utils/indexer";
 import { aplTokenOwnerAddress } from "../../utils/account-arch-address";
 import { isEmptyResultError, loadFailureMessage } from "../../utils/load-failure";
@@ -40,7 +40,7 @@ function SearchIcon() {
 export default function TokenList() {
   const navigate = useNavigate();
   const { activeAccount, state } = useWallet();
-  const { price: btcUsd } = useBtcUsdPrice();
+  const prices = useUsdPrices();
   const [tokens, setTokens] = useState<TokenHolding[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -172,7 +172,7 @@ export default function TokenList() {
             const usd = tokenUsdValue(
               tk.balance,
               tk.decimals,
-              usdPerUnitForMint(tk.mint, state.network, btcUsd),
+              usdPerUnitForMint(tk.mint, state.network, prices),
             );
             const isMorphActive = getActiveTokenMorphMint() === tk.mint;
             const openToken = (rowEl: HTMLElement | null) => {

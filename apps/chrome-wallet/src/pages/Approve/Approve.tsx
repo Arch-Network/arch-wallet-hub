@@ -28,7 +28,7 @@ import {
 } from "../../utils/arch-rpc";
 import { getIndexer } from "../../utils/indexer";
 import { deriveAssociatedTokenAddress } from "../../utils/associated-token";
-import BlindSignWarning from "../../components/Approve/BlindSignWarning";
+import BlindSignWarning, { type SigningRisk } from "../../components/Approve/BlindSignWarning";
 import DappHeader from "../../components/Approve/DappHeader";
 import SpendCapNotice from "../../components/Approve/SpendCapNotice";
 import AccountAvatar from "../../components/AccountAvatar";
@@ -69,6 +69,10 @@ import { isExternalAccount, isWatchAccount, type NetworkId, type WalletAccount }
 import { getExternalWalletAdapter } from "../../wallets/external-wallets";
 import { signerInfo, supports } from "../../wallets/capabilities";
 import { signArchMessageHashWithExternalWallet } from "../../utils/external-arch-message-hash";
+import { archMessageMismatch } from "../../prime/arch-message";
+import { networkHasBlock } from "../../utils/arch-tx-network";
+import { previewArchMessage, type ArchTxPreview } from "../../utils/arch-tx-preview";
+import ArchTxPreviewCard from "../../components/Approve/ArchTxPreviewCard";
 import { extractSchnorrHexFromWalletSignature } from "../../utils/bip322-witness";
 import { buildSessionSigner } from "../../utils/hub-session";
 import { hubSignerForAccount } from "../../utils/hub-signer";
@@ -358,31 +362,41 @@ function MessageSummary({ payload, origin }: { payload: any; origin: string }) {
   );
 }
 
-/**
- * Render the approval card for SIGN_ARCH_MESSAGE_HASH.
- *
- * This is always a blind-sign from the wallet's perspective: we hold
- * a 32-byte transaction-message hash with no decoded instructions to
- * preview. The dapp is responsible for showing a human-readable
- * preview in its own UI; the user's job here is to confirm (a) the
- * dapp origin in the header above and (b) that the hash shown here
- * matches what the dapp claims to be signing.
- *
- * Linked external accounts sign via their source wallet's BIP-322
- * `signMessage`, so Approve opens a second confirmation there.
- */
+/** The hash being signed, under the preview when there is one. */
 function ArchMessageHashSummary({
   payload,
   account,
+  previewed,
 }: {
   payload: any;
   account: WalletAccount | null | undefined;
+  previewed: boolean;
 }) {
-  const messageHashHex: string = payload?.messageHashHex ?? "";
   const externalLabel =
     account && isExternalAccount(account)
       ? getExternalWalletAdapter(account.externalProvider).label
       : null;
+  const hash = (
+    <div className="mono" style={{ wordBreak: "break-all", fontSize: 11, lineHeight: 1.4 }}>
+      {payload?.messageHashHex ?? ""}
+    </div>
+  );
+  const externalNote = externalLabel ? (
+    <div className="approve-risk approve-risk-warn" style={{ marginBottom: 8 }}>
+      Approving will open {externalLabel} to confirm this signature.
+    </div>
+  ) : null;
+  if (previewed) {
+    return (
+      <>
+        {externalNote}
+        <details className="tx-hash">
+          <summary>Transaction hash</summary>
+          {hash}
+        </details>
+      </>
+    );
+  }
   return (
     <div className="card">
       <div style={{ marginBottom: 8 }}>
@@ -391,24 +405,14 @@ function ArchMessageHashSummary({
       </div>
 
       <div className="approve-risk approve-risk-warn" style={{ marginBottom: 8 }}>
-        Verify the hash matches the preview shown by the dapp before approving.
+        This site sent only the transaction&apos;s hash, so the wallet can&apos;t show what it does. Check that the
+        hash matches the one the site shows.
       </div>
 
-      {externalLabel ? (
-        <div className="approve-risk approve-risk-warn" style={{ marginBottom: 8 }}>
-          Approving will open {externalLabel} to confirm this signature.
-        </div>
-      ) : null}
+      {externalNote}
 
-      <div>
-        <div className="input-label">Transaction message hash</div>
-        <div
-          className="mono"
-          style={{ wordBreak: "break-all", fontSize: 11, lineHeight: 1.4 }}
-        >
-          {messageHashHex}
-        </div>
-      </div>
+      <div className="input-label">Transaction message hash</div>
+      {hash}
     </div>
   );
 }
@@ -1024,13 +1028,60 @@ export default function Approve() {
 
   // Arch Prime's exact origin skips the blind-signing warning. Spend
   // policy still treats its requests as unreadable.
-  const blindSign = useMemo(
+  const signsUnread = useMemo(
     () => request !== null && request.origin !== ARCH_PRIME_APP_URL && isBlindSignRequest(request),
     [request],
   );
+
+  // A site can send the transaction along with its hash. It is only shown
+  // once it is proven to be the transaction behind the hash being signed.
+  const archTx = useMemo<{ preview: ArchTxPreview | null; refusal: string | null }>(() => {
+    const p = request?.type === "SIGN_ARCH_MESSAGE_HASH" ? (request.payload as any) : null;
+    const archAddress = selectedAccount?.archAddress;
+    if (p?.messageHex === undefined || p?.messageHex === null) return { preview: null, refusal: null };
+    const refusal = archMessageMismatch(p.messageHex, p.messageHashHex);
+    if (refusal || !archAddress) return { preview: null, refusal };
+    try {
+      return { preview: previewArchMessage(p.messageHex, archAddress, state.network), refusal: null };
+    } catch {
+      return { preview: null, refusal: "This isn't a transaction Arch can run." };
+    }
+  }, [request, selectedAccount?.archAddress, state.network]);
+
+  const recentBlockhashHex = archTx.preview?.recentBlockhashHex;
+  const [archTxNetwork, setArchTxNetwork] = useState<{ key: string; has: boolean | null } | null>(null);
+  const archTxNetworkKey = `${state.network}:${recentBlockhashHex}`;
+  const onNetwork = archTxNetwork?.key === archTxNetworkKey ? archTxNetwork.has : undefined;
+  useEffect(() => {
+    if (!recentBlockhashHex) return;
+    let cancelled = false;
+    void networkHasBlock(state.network, recentBlockhashHex).then((has) => {
+      if (!cancelled) setArchTxNetwork({ key: `${state.network}:${recentBlockhashHex}`, has });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [recentBlockhashHex, state.network]);
+
+  /** Mainnet is already treated as real funds; Testnet waits to learn that this isn't. */
+  const networkCheckPending = signsUnread && !!archTx.preview && state.network !== "mainnet" && onNetwork === undefined;
+  const signingRisk: SigningRisk | null = !signsUnread
+    ? null
+    : !archTx.preview
+      ? "blind"
+      : !archTx.preview.complete
+        ? "partial"
+        : archTx.preview.dangerous
+          ? "control"
+          : state.network !== "mainnet" && onNetwork !== undefined && !onNetwork
+            ? "network"
+            : null;
+  const blindSign = signingRisk !== null;
+  /** Changes what the warning says, so it has to be accepted again. Mainnet's never does. */
+  const mayBeMainnet = state.network !== "mainnet" && onNetwork !== true;
   useEffect(() => {
     setBlindSignAck(false);
-  }, [requestId, selectedAccount?.id, state.network]);
+  }, [requestId, selectedAccount?.id, state.network, signingRisk, mayBeMainnet]);
 
   // Pre-flight Arch balance check for SEND_TRANSFER. Re-fetches
   // whenever the active account changes; cancellation guard avoids
@@ -1334,8 +1385,12 @@ export default function Approve() {
       setError("Watch-only wallet — cannot sign or send transactions.");
       return;
     }
+    if (archTx.refusal || networkCheckPending) {
+      setError(archTx.refusal ?? "Still checking which network this transaction is for.");
+      return;
+    }
     if (blindSign && !blindSignAck) {
-      setError("Tick the box to accept the risk of signing something the wallet can't read.");
+      setError("Tick the box to accept the risk first.");
       return;
     }
     if (request.type === "SEND_TOKEN_TRANSFER" && tokenTransferGate?.state === "blocked") {
@@ -1662,7 +1717,7 @@ export default function Approve() {
       approvingRef.current = false;
       setLoading(false);
     }
-  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, blindSign, blindSignAck, tokenTransferGate, archTransferGate, archBalance, archFee, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state, spendCapPassword, setSpendDecision]);
+  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, blindSign, blindSignAck, archTx.refusal, networkCheckPending, tokenTransferGate, archTransferGate, archBalance, archFee, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state, spendCapPassword, setSpendDecision]);
 
   const handleOtpReady = useCallback(() => {
     // Session is now open. Drop the bootstrapper and re-attempt the
@@ -1968,8 +2023,20 @@ export default function Approve() {
           </>
         )}
 
-        {blindSign && (
-          <BlindSignWarning network={state.network} acknowledged={blindSignAck} onAcknowledge={setBlindSignAck} />
+        {archTx.refusal && (
+          <div className="approve-risk approve-risk-danger" style={{ marginBottom: 10 }}>
+            {archTx.refusal} Refusing to sign.
+          </div>
+        )}
+
+        {signingRisk && !archTx.refusal && (
+          <BlindSignWarning
+            risk={signingRisk}
+            network={state.network}
+            networkConfirmed={!mayBeMainnet}
+            acknowledged={blindSignAck}
+            onAcknowledge={setBlindSignAck}
+          />
         )}
 
         {request.type === "SIGN_MESSAGE" && request.payload && (
@@ -1977,7 +2044,23 @@ export default function Approve() {
         )}
 
         {request.type === "SIGN_ARCH_MESSAGE_HASH" && request.payload && (
-          <ArchMessageHashSummary payload={request.payload} account={selectedAccount} />
+          <>
+            {archTx.preview && (
+              <ArchTxPreviewCard
+                preview={archTx.preview}
+                networkName={state.network === "mainnet" ? "Mainnet" : "Testnet"}
+                onNetwork={onNetwork}
+                fee={archFeeRow(archTx.preview.fee, selectedAccount?.archAddress)}
+              />
+            )}
+            {!archTx.refusal && (
+              <ArchMessageHashSummary
+                payload={request.payload}
+                account={selectedAccount}
+                previewed={archTx.preview !== null}
+              />
+            )}
+          </>
         )}
 
         {request.type === "SIGN_PSBT" && request.payload && (
@@ -2066,6 +2149,8 @@ export default function Approve() {
             isWatchAccount(selectedAccount) ||
             !!signerRefusal ||
             (blindSign && !blindSignAck) ||
+            !!archTx.refusal ||
+            networkCheckPending ||
             // Phishing: a `danger` verdict (blocklist hit or close
             // lookalike of a trusted host) hard-blocks Approve. The
             // risk banner above explains why; the user must navigate to

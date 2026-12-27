@@ -46,6 +46,9 @@ export interface KnownTokenMeta {
    *  engine symbol is "BTC"), so it — not `symbol` — is what pricing
    *  and pool routing key off. Null for tokens the engine doesn't trade. */
   engineSymbol: TokenSymbol | null;
+  /** The asset a vault share is priced in: its price is that asset's times the
+   *  share's value (`prime-share-value`). Null for anything but a vault share. */
+  shareOf: TokenSymbol | null;
   /** Decimals — authoritative; overrides any indexer-supplied value. */
   decimals: number;
   /** Asset path relative to the extension's public dir, e.g. "/tokens/btc.svg".
@@ -111,17 +114,17 @@ const DISPLAY_OVERRIDES: Record<string, TokenDisplay> = {
 /**
  * Arch Prime tokens the swap engine doesn't trade. Mints and decimals are
  * Arch Prime's own registry (`packages/sdk/src/registry` in arch-prime).
- * They carry no engine symbol, so they stay unpriced: a vault share is
- * worth its vault's NAV, not one bitcoin or one dollar.
+ * They carry no engine symbol. A vault share (`shareOf`) is worth its
+ * vault's NAV, not one bitcoin or one dollar.
  */
-const PRIME_TOKENS: Record<NetworkId, Array<TokenDisplay & { decimals: number; mint: string }>> = {
+const PRIME_TOKENS: Record<NetworkId, Array<TokenDisplay & { decimals: number; mint: string; shareOf?: TokenSymbol }>> = {
   mainnet: [
     {
-      symbol: "primeBTC", name: "Prime Bitcoin", icon: TOKEN_MARKS.primeBtc, decimals: 8,
+      symbol: "primeBTC", name: "Prime Bitcoin", icon: TOKEN_MARKS.primeBtc, decimals: 8, shareOf: "BTC",
       mint: "9e928ffe139436e2baabb05317c69ed5eb2676646f8bd2d65e2faae6a8e3867c",
     },
     {
-      symbol: "primeUSD", name: "Prime USD", icon: TOKEN_MARKS.primeUsd, decimals: 6,
+      symbol: "primeUSD", name: "Prime USD", icon: TOKEN_MARKS.primeUsd, decimals: 6, shareOf: "USDT",
       mint: "a5a8683f428935ac46055c8708e95f3c9c139639419015a9702441b19ed81b04",
     },
   ],
@@ -129,11 +132,11 @@ const PRIME_TOKENS: Record<NetworkId, Array<TokenDisplay & { decimals: number; m
     { ...ABTC, decimals: 8, mint: "8eaa71af851ce2e33e062f648a72f072ea3ff7e4734c898d35213f7f75b2f495" },
     { ...AUSD, decimals: 6, mint: "b777dde3980c8269fbab860d921deb2a155f9e423bc4686b5cf7c731d899073c" },
     {
-      symbol: "primeBTC", name: "Prime Bitcoin", icon: TOKEN_MARKS.primeBtc, decimals: 8,
+      symbol: "primeBTC", name: "Prime Bitcoin", icon: TOKEN_MARKS.primeBtc, decimals: 8, shareOf: "BTC",
       mint: "0e0c872533ab069fc099e068faa9f46894e467901f446d7d6ec5a92e5f8c2f6f",
     },
     {
-      symbol: "primeUSD", name: "Prime USD", icon: TOKEN_MARKS.primeUsd, decimals: 6,
+      symbol: "primeUSD", name: "Prime USD", icon: TOKEN_MARKS.primeUsd, decimals: 6, shareOf: "USDT",
       mint: "7168649ad19ed0dc1918870b2a98eaca0bf1398d4847ff8eaab06a202da91884",
     },
   ],
@@ -159,11 +162,11 @@ function buildRegistry(
     byHex.set(mintHex, entry);
     byBase58.set(mintBase58, entry);
   };
-  for (const { mint, ...display } of primeTokens) add(mint, { ...display, engineSymbol: null });
+  for (const { mint, shareOf = null, ...display } of primeTokens) add(mint, { ...display, shareOf, engineSymbol: null });
   for (const token of Object.values(config.tokens) as TokenInfo[]) {
     if (!token?.mint) continue;
     const { symbol, name, icon } = applyDisplayOverridesByMintHex(token, token.mint);
-    add(token.mint, { symbol, name, icon, engineSymbol: token.symbol, decimals: token.decimals });
+    add(token.mint, { symbol, name, icon, engineSymbol: token.symbol, shareOf: null, decimals: token.decimals });
   }
   return { byHex, byBase58 };
 }

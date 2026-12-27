@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useWallet } from "../../hooks/useWallet";
+import { useUsdPrices } from "../../hooks/useUsdPrices";
 import { getIndexer, isIndexerRateLimitError, type AccountTokensResponse } from "../../utils/indexer";
 import { aplTokenOwnerAddress } from "../../utils/account-arch-address";
 import { isEmptyResultError, loadFailureMessage } from "../../utils/load-failure";
@@ -12,7 +13,8 @@ import { normalizeArchStatus } from "../../utils/tx-status";
 import CopyButton from "../../components/CopyButton";
 import ArchIcon from "../../components/ArchIcon";
 import BackBar from "../../components/BackBar";
-import { formatAmountText } from "../../utils/format";
+import { formatAmountText, formatUsd } from "../../utils/format";
+import { tokenUsdValue, usdPerUnitForMint } from "../../utils/token-usd";
 import { TokenIcon } from "../../components/TokenIcon";
 import { ActivityRow, type ActivityRowTx } from "../../components/ActivityRow";
 import { NftImagePreview } from "../../components/NftImagePreview";
@@ -330,6 +332,7 @@ export default function TokenDetail() {
   const goBack = useBackOr("/tokens");
   const { mint } = useParams<{ mint: string }>();
   const { activeAccount, state } = useWallet();
+  const prices = useUsdPrices();
 
   const routePreview = (location.state as { tokenPreview?: TokenDetailData } | null)?.tokenPreview;
   const initialPreview = routePreview && routePreview.mint === mint ? routePreview : null;
@@ -632,6 +635,7 @@ export default function TokenDetail() {
   }
 
   const isNft = isNftToken(token);
+  const usd = tokenUsdValue(token.balance, token.decimals, usdPerUnitForMint(token.mint, state.network, prices));
 
   return (
     <>
@@ -659,6 +663,7 @@ export default function TokenDetail() {
           {formatAmountText(token.uiAmount)}
           {token.symbol && <span className="token-detail-balance-symbol"> {token.symbol}</span>}
         </div>
+        {usd !== null && <div className="token-detail-usd">{formatUsd(usd)}</div>}
       </div>
 
       <div className="token-detail-actions">

@@ -817,6 +817,14 @@
 /* A field in a card or page is as wide as its container. */
 .app-body .card > .input { display: block; width: 100%; margin-top: 4px; }
 
+/* What the first swap still needs, right above the button that does it. */
+.swap-setup { margin-top: 12px; padding: 0 2px; }
+.swap-setup-title { font-size: 13px; font-weight: 600; }
+.swap-setup-copy { margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--text-secondary); }
+.swap-setup .error-banner { margin-top: 8px; }
+.swap-setup-bar { height: 3px; margin-top: 10px; overflow: hidden; border-radius: 2px; background: var(--border-primary); }
+.swap-setup-bar span { display: block; height: 100%; background: var(--accent); }
+
 /* ───────────── Approve ───────────── */
 
 /* The request brings its own padding, and its bars reach both edges. */
@@ -827,6 +835,21 @@
 .approve-signer-copy { display: grid; flex: 1; min-width: 0; line-height: 1.35; }
 .approve-signer-name { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .approve-signer-address { flex-shrink: 0; color: var(--text-secondary); }
+
+/* What an Arch transaction does, one step per line. */
+.tx-steps { margin: 0; padding: 0; list-style: none; }
+.tx-step + .tx-step { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hairline); }
+.tx-step-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.tx-step-title { font-size: 15px; font-weight: 600; }
+.tx-step-amount { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tx-step[data-tone="in"] .tx-step-amount { color: var(--color-positive-text); }
+.tx-step[data-tone="danger"] .tx-step-title { color: var(--color-negative-text); }
+.tx-step[data-tone="unread"] .tx-step-title { color: var(--color-warning-text); }
+.tx-leaving { display: grid; gap: 2px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--hairline); }
+.tx-leaving .tx-step-amount { font-size: 20px; }
+.tx-step-row { display: grid; gap: 2px; margin-top: 8px; }
+.tx-hash { padding: 0 2px; font-size: 12px; color: var(--text-secondary); }
+.tx-hash summary { padding: 8px 0; cursor: pointer; }
 
 /* ───────────── Narrow panels ───────────── */
 

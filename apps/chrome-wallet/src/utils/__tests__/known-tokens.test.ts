@@ -89,10 +89,13 @@ describe("known-tokens registry", () => {
     }
   });
 
-  it("leaves Prime vault shares unpriced instead of calling them $1 or 1 BTC", () => {
-    const primeUsd = listKnownTokens("mainnet").find((t) => t.symbol === "primeUSD")!;
-    expect(primeUsd.decimals).toBe(6);
-    expect(usdPerUnitForMint(primeUsd.mintBase58, "mainnet", 60_000)).toBeNull();
-    expect(usdPerUnitForMint(MAINNET_CONFIG.tokens.USDT!.mint, "mainnet", 60_000)).toBe(1);
+  it("prices a Prime vault share at its vault's value, never at $1 or 1 BTC", () => {
+    const [primeBtc, primeUsd] = ["primeBTC", "primeUSD"].map((s) => listKnownTokens("mainnet").find((t) => t.symbol === s)!);
+    const shares = { [primeBtc!.mintHex]: 1.02, [primeUsd!.mintHex]: 1.01064 };
+    expect(usdPerUnitForMint(primeUsd!.mintBase58, "mainnet", { btcUsd: 60_000, shares })).toBeCloseTo(1.01064, 6);
+    expect(usdPerUnitForMint(primeBtc!.mintBase58, "mainnet", { btcUsd: 60_000, shares })).toBeCloseTo(61_200, 6);
+    expect(usdPerUnitForMint(primeUsd!.mintBase58, "mainnet", { btcUsd: 60_000, shares: {} })).toBeNull();
+    expect(usdPerUnitForMint(primeUsd!.mintBase58, "mainnet", { btcUsd: null, shares })).toBeNull();
+    expect(usdPerUnitForMint(MAINNET_CONFIG.tokens.USDT!.mint, "mainnet", { btcUsd: 60_000, shares: {} })).toBe(1);
   });
 });

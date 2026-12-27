@@ -45,6 +45,7 @@ import { isDollarPegged, usdPerUnitForSymbol } from "../../utils/token-usd";
 import { isInSidePanel, openWalletPopup, survivesFocusLoss } from "../../utils/runtime-context";
 import { deriveArchAccountAddress } from "../../utils/sdk";
 import { useBtcUsdPrice } from "../../hooks/useBtcUsdPrice";
+import { ARCH_PRIME_APP_URL } from "../../prime/types";
 import {
   configureSwapEngineFromAppState,
   getEngineNetworkConfig,
@@ -62,7 +63,7 @@ import {
 
 import { DirectionToggle } from "./components/DirectionToggle";
 import { FaucetPanel } from "./components/FaucetPanel";
-import { OnboardingPanel } from "./components/OnboardingPanel";
+import { needsArchPrime, OnboardingPanel } from "./components/OnboardingPanel";
 import { QuoteDetails } from "./components/QuoteDetails";
 import { ReceiveAmountCard } from "./components/ReceiveAmountCard";
 import { SellAmountCard } from "./components/SellAmountCard";
@@ -430,11 +431,19 @@ export default function Swap() {
     if (!activeAccount) return { kind: "no-account" };
     if (isWatchAccount(activeAccount)) return { kind: "watch-only" };
     if (activePendingSwap) return { kind: "swap-pending" };
-    // Block swap submission until the on-chain account + ATAs exist.
-    // The OnboardingPanel above gives the user the path to fix this; the
-    // submit button label points them at it so the page is self-documenting.
-    if (onboarding.status === "needs-onboarding" || onboarding.status === "error") {
-      return { kind: "needs-onboarding" };
+    // No swap can work until the on-chain account and its token accounts
+    // exist, so the main button offers to create them first.
+    if (onboarding.isInitializing || onboarding.status === "needs-onboarding" || onboarding.status === "error") {
+      return {
+        kind: "needs-onboarding",
+        via: needsArchPrime(onboarding.readiness, state.network)
+          ? "prime"
+          : onboarding.status === "error" && !onboarding.readiness
+            ? "check"
+            : "wallet",
+        running: onboarding.isInitializing,
+        failed: onboarding.status === "error",
+      };
     }
     if (sellAmount <= 0) return { kind: "empty" };
     if (sellBalance === null) return { kind: balancesError ? "balance-unavailable" : "balance-loading" };
@@ -453,6 +462,9 @@ export default function Swap() {
     activeAccount,
     activePendingSwap,
     onboarding.status,
+    onboarding.isInitializing,
+    onboarding.readiness,
+    state.network,
     sellAmount,
     sellBalance,
     balancesError,
@@ -541,6 +553,12 @@ export default function Swap() {
   }, [sidePanelMode, onboarding.initialize, pair.sell, pair.buy, rawInput, activeAccount]);
 
   const handleSubmit = useCallback(async () => {
+    if (validation.kind === "needs-onboarding") {
+      if (validation.via === "prime") window.open(ARCH_PRIME_APP_URL, "_blank", "noopener,noreferrer");
+      else if (validation.via === "check") await onboarding.refresh();
+      else await handleInitialize();
+      return;
+    }
     if (validation.kind === "quote-failed") {
       refreshQuote();
       return;
@@ -616,6 +634,8 @@ export default function Swap() {
       setIsSubmitting(false);
     }
   }, [
+    handleInitialize,
+    onboarding.refresh,
     validation,
     activeAccount,
     activePendingSwap,
@@ -718,7 +738,10 @@ export default function Swap() {
           <button
             type="button"
             className="swap-refresh-btn"
-            onClick={refreshBalances}
+            onClick={() => {
+              refreshBalances();
+              if (validation.kind === "needs-onboarding" && !validation.running) void onboarding.refresh();
+            }}
             disabled={balancesLoading}
             aria-label="Refresh balances"
             title="Refresh balances"
@@ -742,20 +765,6 @@ export default function Swap() {
       </div>
 
       <div className="swap-shell">
-        {/* Without an account there is nothing to probe, so nothing to set up. */}
-        {activeAccount && (
-          <OnboardingPanel
-            status={onboarding.status}
-            readiness={onboarding.readiness}
-            phase={onboarding.phase}
-            error={onboarding.error}
-            isInitializing={onboarding.isInitializing}
-            network={state.network}
-            signer={signerInfo(activeAccount)}
-            onInitialize={handleInitialize}
-          />
-        )}
-
         {resumedFromSidePanel && (
           <div className="swap-resume-notice" role="status">
             {activeAccount && isExternalAccount(activeAccount)
@@ -883,6 +892,18 @@ export default function Swap() {
             status={onboarding.faucet}
             onRequest={onboarding.requestFunds}
             hint="Your account is ready, but you have no testnet tokens to swap yet."
+          />
+        )}
+
+        {activeAccount && !isWatchAccount(activeAccount) && (
+          <OnboardingPanel
+            status={onboarding.status}
+            readiness={onboarding.readiness}
+            phase={onboarding.phase}
+            error={onboarding.error}
+            isInitializing={onboarding.isInitializing}
+            network={state.network}
+            signer={signerInfo(activeAccount)}
           />
         )}
 
