@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync, preHandlerHookHandler } from "fastify";
 import { Type } from "@sinclair/typebox";
+import { ErrorResponse } from "../errors/response.js";
 import { withDbTransaction } from "../db/tx.js";
 import { getDbPool } from "../db/pool.js";
 import { getTurnkeyClient } from "../turnkey/store.js";
@@ -314,7 +315,7 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
         summary: "Create a non-custodial embedded wallet (sub-org + passkey root user + wallet)",
         tags: ["turnkey"],
         body: CreatePasskeyWalletBody,
-        response: { 200: CreateWalletResponse }
+        response: { 200: CreateWalletResponse, 409: ErrorResponse }
       }
     },
     async (request, reply) => {
@@ -550,7 +551,7 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
           "Create a non-custodial email-only embedded wallet (sub-org + email root user + wallet)",
         tags: ["turnkey"],
         body: CreateEmailWalletBody,
-        response: { 200: CreateWalletResponse },
+        response: { 200: CreateWalletResponse, 409: ErrorResponse },
       },
     },
     async (request, reply) => {
@@ -783,7 +784,7 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
           "Create a non-custodial wallet-authenticated embedded wallet (sub-org + ETH/SOL API key root user + wallet)",
         tags: ["turnkey"],
         body: CreateWalletAuthWalletBody,
-        response: { 200: CreateWalletResponse },
+        response: { 200: CreateWalletResponse, 409: ErrorResponse },
       },
     },
     async (request, reply) => {

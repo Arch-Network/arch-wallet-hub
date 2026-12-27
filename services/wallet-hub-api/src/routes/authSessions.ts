@@ -22,6 +22,7 @@
 
 import type { FastifyInstance, FastifyPluginAsync, FastifyRequest } from "fastify";
 import { Type } from "@sinclair/typebox";
+import { ErrorResponse } from "../errors/response.js";
 import { Address as Bip322Address } from "@saturnbtcio/bip322-js";
 import { withDbTransaction } from "../db/tx.js";
 import { getDbPool } from "../db/pool.js";
@@ -149,7 +150,7 @@ export const registerAuthSessionRoutes: FastifyPluginAsync = async (server) => {
         summary: "Mint a per-user proof-of-control challenge",
         tags: ["auth-sessions"],
         body: ChallengeBody,
-        response: { 200: ChallengeResponse },
+        response: { 200: ChallengeResponse, 400: ErrorResponse },
       },
     },
     async (request, reply) => {
@@ -210,7 +211,7 @@ export const registerAuthSessionRoutes: FastifyPluginAsync = async (server) => {
         summary: "Mint a session token by signing a previously-issued challenge",
         tags: ["auth-sessions"],
         body: MintBody,
-        response: { 200: MintResponse },
+        response: { 200: MintResponse, 400: ErrorResponse, 401: ErrorResponse },
       },
     },
     async (request, reply) => {
@@ -282,7 +283,7 @@ export const registerAuthSessionRoutes: FastifyPluginAsync = async (server) => {
           "Mint a per-user proof-of-control challenge for an external (BIP-322) wallet",
         tags: ["auth-sessions"],
         body: ExternalChallengeBody,
-        response: { 200: ExternalChallengeResponse },
+        response: { 200: ExternalChallengeResponse, 400: ErrorResponse },
       },
     },
     async (request, reply) => {
@@ -341,7 +342,7 @@ export const registerAuthSessionRoutes: FastifyPluginAsync = async (server) => {
           "Mint a session token by BIP-322-signing an external-wallet challenge",
         tags: ["auth-sessions"],
         body: ExternalMintBody,
-        response: { 200: MintResponse },
+        response: { 200: MintResponse, 400: ErrorResponse, 401: ErrorResponse },
       },
     },
     async (request, reply) => {
