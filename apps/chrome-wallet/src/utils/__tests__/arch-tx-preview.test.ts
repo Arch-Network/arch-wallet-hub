@@ -238,3 +238,29 @@ describe("what the wallet can't read", () => {
     expect(preview([ComputeBudget.setComputeUnitLimit(1)])).toMatchObject({ complete: false, steps: [] });
   });
 });
+
+describe("steps that would cost this account its ARCH", () => {
+  const u32 = (n: number) => [n, 0, 0, 0];
+  const system = (data: number[], ...accounts: Uint8Array[]): Instruction => ({
+    program_id: key(0),
+    accounts: accounts.map((pubkey) => ({ pubkey, is_signer: pubkey !== STRANGER, is_writable: true })),
+    data: Uint8Array.from(data),
+  });
+
+  it.each([68n, 0n, 1n])("warns about giving this account %s bytes of data", (space) => {
+    // With 68, anyone can then open it as a nonce account of theirs and withdraw from it.
+    expect(preview([system([...u32(4), ...u64(space)], ME)])).toMatchObject({ dangerous: true, steps: [{ tone: "danger", title: "Lock your account" }] });
+    expect(preview([system([...u32(0), ...u64(1n), ...u64(space), ...key(0)], FRIEND, ME)]).dangerous).toBe(true);
+    expect(preview([system([...u32(0), ...u64(1n), ...u64(space), ...PROGRAM], FRIEND, ME)]).dangerous).toBe(true);
+  });
+
+  it("warns about closing a token account to someone else, whatever it holds", () => {
+    const close = (to: Uint8Array, account = tokenAccount(ABTC, ME)) => preview([token([9], [account], [to], [ME, true])]);
+    expect(close(STRANGER)).toMatchObject({ dangerous: true, steps: [{ rows: [{}, { label: "Its ARCH goes to", address: b58(STRANGER) }] }] });
+    // The wallet doesn't know this one, which could be wrapped ARCH.
+    expect(close(STRANGER, key(12)).dangerous).toBe(true);
+    expect(close(ME)).toMatchObject({ complete: true, dangerous: false });
+    // Someone else can hold the right to close this account's.
+    expect(preview([token([9], [tokenAccount(ABTC, ME)], [STRANGER], [FRIEND, true]), SystemInstruction.transfer(ME, FRIEND, 1n)]).dangerous).toBe(true);
+  });
+});

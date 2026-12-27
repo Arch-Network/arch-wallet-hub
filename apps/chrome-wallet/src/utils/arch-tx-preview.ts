@@ -168,7 +168,30 @@ function openNonce(lamports: bigint): PreviewStep {
   };
 }
 
-function readSystemStep({ accounts, data }: Instruction, { me }: Context): ReadResult {
+/** `InitializeNonceAccount` of this account's own nonce account, with this account in charge of it. */
+function isNonceOpening({ accounts, data }: Pick<Instruction, "accounts" | "data">, me: string): boolean {
+  return (
+    data.length === 36 &&
+    [11, 0, 0, 0].every((byte, i) => data[i] === byte) &&
+    bs58.encode(data.subarray(4)) === me &&
+    accounts.length === 1 &&
+    accounts[0] === ownNonceAccount(me)
+  );
+}
+
+/**
+ * An account that carries data can't send ARCH or pay a fee. With 68 bytes it
+ * is also an unopened nonce account, which anyone may open in their own name
+ * and then empty (arch-network `programs/system/src/lib.rs`).
+ */
+const takesSpace = (): PreviewStep => ({
+  title: "Lock your account",
+  tone: "danger",
+  rows: [],
+  note: "It could no longer send ARCH, and someone else could take what it holds.",
+});
+
+function readSystemStep({ accounts, data }: Instruction, { me, opensNonce }: Context): ReadResult {
   const r = new Reader(data);
   const kind = Number(r.uint(4));
   const [first, second] = accounts;
@@ -178,8 +201,8 @@ function readSystemStep({ accounts, data }: Instruction, { me }: Context): ReadR
       r.uint(8);
       const owner = r.key();
       if (!r.done() || accounts.length !== 2) return null;
-      if (second === me && owner !== SYSTEM_PROGRAM) {
-        return { title: "Hand your account to a program", tone: "danger", rows: [{ label: "Program", address: owner }] };
+      if (second === me) {
+        return owner === SYSTEM_PROGRAM ? takesSpace() : { title: "Hand your account to a program", tone: "danger", rows: [{ label: "Program", address: owner }] };
       }
       return {
         title: "Create an account",
@@ -224,6 +247,7 @@ function readSystemStep({ accounts, data }: Instruction, { me }: Context): ReadR
     case 4: {
       r.uint(8);
       if (!r.done() || accounts.length !== 1) return null;
+      if (first === me) return takesSpace();
       return { title: "Reserve space for an account", tone: "neutral", rows: [{ label: "Account", address: first! }] };
     }
     // Opening this account's own nonce account, at the one address only it can open.
@@ -237,16 +261,16 @@ function readSystemStep({ accounts, data }: Instruction, { me }: Context): ReadR
       const owner = r.key();
       const [payer, account] = create ? [first, second] : [second, first];
       if (!r.done() || accounts.length !== 2 || payer !== me || base !== me || account !== ownNonceAccount(me)) return null;
+      // Left unopened, it would be anyone's to open in their own name.
+      if (!opensNonce) return null;
       if (seed !== NONCE_SEED || space !== NONCE_SPACE || owner !== SYSTEM_PROGRAM || lamports > NONCE_RENT_LAMPORTS) return null;
       return create ? openNonce(lamports) : HOUSEKEEPING;
     }
     // Moving a nonce on keeps a transaction from running twice. Only its authority can.
     case ADVANCE_NONCE:
       return r.done() && accounts.length === 2 && second === me ? HOUSEKEEPING : null;
-    case 11: {
-      const authority = r.key();
-      return r.done() && accounts.length === 1 && first === ownNonceAccount(me) && authority === me ? HOUSEKEEPING : null;
-    }
+    case 11:
+      return isNonceOpening({ accounts, data }, me) ? HOUSEKEEPING : null;
     default:
       return null;
   }
@@ -345,13 +369,16 @@ function readTokenStep({ accounts, data }: Instruction, ctx: Context): PreviewSt
       if (!r.done() || accounts.length !== 3) return null;
       const [account, destination, authority] = accounts as [string, string, string];
       const mine = authority === me || tokenAccounts.get(account)?.owner === me;
+      // The program wants it empty of tokens, except of wrapped ARCH, and sends on all the ARCH it holds.
+      const givesAway = mine && destination !== me;
       return {
-        title: "Close an empty token account",
-        tone: "neutral",
+        title: givesAway ? "Close your token account and give away its ARCH" : "Close a token account",
+        tone: givesAway ? "danger" : "neutral",
         rows: [
           { label: "Token account", address: account },
-          ...(mine && destination === me ? [] : [{ label: "Its ARCH deposit goes to", address: destination }]),
+          ...(destination === me ? [] : [{ label: "Its ARCH goes to", address: destination }]),
         ],
+        note: givesAway ? "The transaction doesn't say how much ARCH it holds. Wrapped ARCH counts." : destination === me ? "All the ARCH it holds comes to you." : undefined,
       };
     }
     default:
@@ -428,7 +455,15 @@ export function previewArchMessage(messageHex: string, archAddress: string, netw
     if (created) tokenAccounts.set(created.address, { mint: created.mint, owner: created.owner });
   }
 
-  const ctx: Context = { me: archAddress, network, tokenAccounts, openedLending: new Set(), registeredNames: new Map(), openedTokens: new Set() };
+  const ctx: Context = {
+    me: archAddress,
+    network,
+    tokenAccounts,
+    openedLending: new Set(),
+    registeredNames: new Map(),
+    openedTokens: new Set(),
+    opensNonce: instructions.some((instruction) => instruction.program === SYSTEM_PROGRAM && isNonceOpening(instruction, archAddress)),
+  };
   const isMine = (account: string) =>
     account === archAddress || account === ownNonceAccount(archAddress) || tokenAccounts.get(account)?.owner === archAddress;
   const steps = instructions.flatMap((instruction): PreviewStep[] => {

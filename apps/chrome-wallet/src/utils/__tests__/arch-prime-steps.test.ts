@@ -86,6 +86,20 @@ describe("transactions Arch Prime makes", () => {
   });
 });
 
+describe("what depends on settings on chain", () => {
+  it("doesn't call the amount borrowed the whole debt", () => {
+    // clend `borrow.rs` adds the market's origination fee to it.
+    for (const name of ["lend: borrow", "boost open", "leverage open"] as const) {
+      expect(read(name).owing).toMatchObject([{ bound: "min" }]);
+    }
+  });
+
+  it("says a queued withdrawal can end with the shares back", () => {
+    expect(read("vault redeem queued").steps[0]!.note).toContain("you get your primeBTC back");
+    expect(read("vault redeem now").steps[0]!.note).toBeUndefined();
+  });
+});
+
 describe("what the wallet won't be fooled by", () => {
   it.each(good.filter((name) => read(name).arriving.length > 0))("promises nothing that would go elsewhere: %s", (name) => {
     for (const { asset, symbol } of read(name).arriving) {
@@ -145,6 +159,47 @@ describe("what the wallet won't be fooled by", () => {
     expect(swapKey("lend: borrow", "ec1c698edee39cad5dfcb5d71671609adb269fada81985a5506e858db620d9a1").complete).toBe(false);
     expect(swapKey("perps withdraw mainnet", "990e99f14585dd86e77370d39821a3eb66aaa9a296d8be75cfe873210c231be9").complete).toBe(false);
     expect(swapKey("limit order buy mainnet", "28b75202a29e677e20f2f32ade170a82eea56ae324dd5915809029e352ca554b").complete).toBe(false);
+  });
+
+  it("doesn't read a name registration that names its own settings, price list or a longer term than is sold", () => {
+    const name = "name: register and show";
+    const change = (edit: (register: Message["instructions"][number], message: Message) => void) =>
+      read(name, changed(name, (message) => {
+        const register = message.instructions.find((ix) => ix.data[0] === 1 && ix.accounts.length === 9)!;
+        edit(register, message);
+      }));
+    for (const at of [1, 4]) {
+      expect(change(({ accounts }, { account_keys: keys }) => { keys[accounts[at]!] = NOWHERE; }).complete).toBe(false);
+    }
+    expect(change(({ data }) => { data.splice(-8, 8, 10, 0, 0, 0, 0, 0, 0, 0); }).complete).toBe(true);
+    expect(change(({ data }) => { data.splice(-8, 8, 11, 0, 0, 0, 0, 0, 0, 0); }).complete).toBe(false);
+  });
+
+  it("doesn't leave the account's counter for someone else to open", () => {
+    for (const name of ["first send ARCH", "first send ARCH, part-funded counter"] as const) {
+      const without = changed(name, (message) => {
+        message.instructions = message.instructions.filter((ix) => ix.data[0] !== 11);
+      });
+      expect(without).not.toBe(transactions[name].hex);
+      expect(read(name, without).complete).toBe(false);
+    }
+  });
+
+  it("shows where a bridged Bitcoin withdrawal goes", () => {
+    const name = "withdraw aUSD to Base";
+    const to = (destination: number[]) =>
+      read(name, changed(name, ({ instructions }) => {
+        const { data } = instructions.find((ix) => ix.data[0] === 19)!;
+        data.splice(9, 4, 22, 0, 0, 0);
+        data.splice(13, 65, 35, ...destination, ...Array(64 - destination.length).fill(0));
+      }));
+    const script = [0, 20, ...hexToBytes("751e76e8199196d454941c45d1b3a323f1433bd6")];
+    expect(to([22, ...script]).steps[0]).toMatchObject({
+      title: "Withdraw aUSD to Bitcoin",
+      rows: [{ label: "To Bitcoin address", address: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4" }],
+    });
+    expect(to([23, ...script]).complete).toBe(false);
+    expect(to([22, ...script, 1]).complete).toBe(false);
   });
 
   it("doesn't take a Mainnet program for its own on Testnet, or the other way round", () => {

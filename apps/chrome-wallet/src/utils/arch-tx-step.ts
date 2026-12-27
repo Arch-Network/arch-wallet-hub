@@ -126,6 +126,8 @@ export interface Context {
   registeredNames: Map<string, string>;
   /** Tokens this account opens its own accounts for. */
   openedTokens: Set<string>;
+  /** Some step opens this account's own nonce account in its own name. */
+  opensNonce: boolean;
 }
 
 export function amountOf(units: bigint, decimals: number, rest: Pick<PreviewAmount, "symbol" | "raw" | "asset"> = {}): PreviewAmount {

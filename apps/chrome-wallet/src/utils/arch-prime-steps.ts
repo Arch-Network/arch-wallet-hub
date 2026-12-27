@@ -156,6 +156,13 @@ function paidToSomeoneElse(title: string, amount: PreviewAmount, destination: st
   };
 }
 
+/**
+ * Rent for the records these steps open: 2 lamports a byte, with 128 bytes added
+ * to each. The largest, a lending account of 2,312 bytes, takes 0.00000488 ARCH.
+ */
+const DEPOSIT = "an ARCH deposit of less than 0.00001 ARCH.";
+const ALSO_DEPOSIT = `It also takes ${DEPOSIT}`;
+
 /* ───────────── Swaps ───────────── */
 
 /** Length of each route step after its tag: vault mint, vault redeem, pool, market maker, treasury mint. */
@@ -201,7 +208,8 @@ function readPoolStep({ accounts, data }: Instruction, ctx: Context): ReadResult
   const spendsExactly = r.bool();
   const aToB = r.bool();
   if (r.u8() !== 0 || !r.done() || accounts.length < 15 || accounts[2] !== ctx.me) return null;
-  // With a price limit the pool may stop short of the amount asked for.
+  // With a price limit the pool may stop short of the amount asked for. Without one,
+  // it still may when it runs out of liquidity, unless the amount is the one to receive.
   if (!spendsExactly && priceLimit !== 0n) return null;
   const a = { mint: accounts[4]!, account: accounts[6]! };
   const b = { mint: accounts[5]!, account: accounts[8]! };
@@ -212,7 +220,7 @@ function readPoolStep({ accounts, data }: Instruction, ctx: Context): ReadResult
   return exchange(
     {
       title: `Swap ${from.symbol} for ${to.symbol}`,
-      pay: { ...amountIn(pay, sell.mint, ctx), ...(spendsExactly && priceLimit === 0n ? {} : { bound: "max" as const }) },
+      pay: { ...amountIn(pay, sell.mint, ctx), bound: "max" },
       get: { ...amountIn(get, buy.mint, ctx), ...(spendsExactly ? { bound: "min" as const } : {}) },
       getMint: buy.mint,
       destination: buy.account,
@@ -275,7 +283,7 @@ function readLimitOrderStep({ accounts, data }: Instruction, config: string, ctx
       return {
         ...step,
         flows: [{ way: "out", amount: pay }, ...(allowance > 0n ? [{ way: "out" as const, amount: fee }] : []), { way: "in", amount: get }],
-        note: `Your ${from.symbol} is held until the order fills or you cancel it.${allowance > 0n ? ` So is ${fee.text} ARCH, which pays for filling it.` : ""}`,
+        note: `Your ${from.symbol} is held until the order fills or you cancel it.${allowance > 0n ? ` So is ${fee.text} ARCH, which pays for filling it.` : ""} ${ALSO_DEPOSIT}`,
       };
     }
     case 8: {
@@ -288,6 +296,7 @@ function readLimitOrderStep({ accounts, data }: Instruction, config: string, ctx
         tone: "in",
         amount: openAmount(`The ${token.symbol} left in it`, token),
         rows: [],
+        note: "The ARCH set aside for filling it goes back to whoever paid it.",
       };
     }
     default:
@@ -336,7 +345,7 @@ function readVaultStep({ program, accounts, data }: Instruction, vaultAssets: Re
           get,
           getMint: asset!,
           destination: destination!,
-          note: nowOrNever ? undefined : "If the vault is short of cash, it pays you later.",
+          note: nowOrNever ? undefined : `If the vault is short of cash, it pays you later. If the price is lower than this by then, you get your ${pay.symbol} back instead. ${ALSO_DEPOSIT}`,
         },
         ctx,
       );
@@ -403,7 +412,7 @@ function readLendingStep({ program, accounts, data }: Instruction, group: string
       r.uint(4);
       if (!r.done() || accounts.length !== 5 || accounts[0] !== group || accounts[2] !== me) return null;
       ctx.openedLending.add(accounts[1]!);
-      return { title: "Open a lending account", tone: "neutral", rows: [] };
+      return { title: "Open a lending account", tone: "neutral", rows: [], note: `It takes ${DEPOSIT}` };
     }
     // A flash loan's start and end only put off the check that the loan is covered until all the steps are done.
     case "0e8321dc51bab46b":
@@ -451,12 +460,14 @@ function readLendingStep({ program, accounts, data }: Instruction, group: string
       if (!token) return null;
       const amount = all ? openAmount(`All the ${token.symbol} you supplied`, token) : amountIn(units, token.mintBase58, ctx);
       const title = borrow ? `Borrow ${token.symbol}` : `Withdraw ${token.symbol} from lending`;
-      const debt: Flow[] = borrow ? [{ way: "debt", amount }] : [];
+      // The market can add a fee to the debt. Its rate is a setting on chain.
+      const debt: Flow[] = borrow ? [{ way: "debt", amount: { ...amount, bound: "min" } }] : [];
+      const note = borrow ? "You will owe this, any fee the market adds, and interest." : undefined;
       if (!isMyTokenAccount(accounts[4]!, token.mintBase58, ctx)) {
         const step = paidToSomeoneElse(title, amount, accounts[4]!);
-        return { ...step, flows: [...step.flows!, ...debt] };
+        return { ...step, flows: [...step.flows!, ...debt], note };
       }
-      return { title, tone: "in", amount, flows: [{ way: "in", amount }, ...debt], rows: [] };
+      return { title, tone: "in", amount, flows: [{ way: "in", amount }, ...debt], rows: [], note };
     }
     default:
       return null;
@@ -486,7 +497,7 @@ function readPerpsStep({ program, accounts, data }: Instruction, { exchange: exc
     case 2: {
       const owner = r.key();
       if (!r.done() || accounts.length !== 4 || accounts[1] !== exchangeKey || owner !== me || accounts[2] !== ownAccount) return null;
-      return { title: "Open a perps account", tone: "neutral", rows: [] };
+      return { title: "Open a perps account", tone: "neutral", rows: [], note: `It takes ${DEPOSIT}` };
     }
     case 3: {
       const agent = r.key();
@@ -516,7 +527,7 @@ function readPerpsStep({ program, accounts, data }: Instruction, { exchange: exc
           rows: [{ label: "Perps account", address: accounts[2]! }],
         };
       }
-      return { title: `Add ${token.symbol} to your perps account`, tone: "out", amount, rows: [] };
+      return { title: `Add ${token.symbol} to your perps account`, tone: "out", amount, rows: [], note: kind === 11 ? `The first time you add a coin, it also takes ${DEPOSIT}` : undefined };
     }
     case 5:
     case 12: {
@@ -541,16 +552,27 @@ function untilDay(seconds: bigint): string {
 
 /* ───────────── Names ───────────── */
 
+/** The registry's own number for each network, a seed of its settings (arch-prime `packages/sdk/src/names/pda.ts`). */
+const NAME_REGISTRY: Record<NetworkId, number> = { mainnet: 1, testnet4: 2 };
+const MAX_NAME_YEARS = 10n;
+
+/** Who is paid, and how much, is in the registry's fee table, so a step may only name the real one. */
+function nameSetting(program: string, setting: "config" | "pricing", network: NetworkId): string {
+  const namespace = sha256(ascii("arch-name-service:namespace:v1\0.arch"));
+  return pda(program, ascii(`ans:${setting}:v1`), u32(NAME_REGISTRY[network]), namespace);
+}
+
 /** arch-name-service `crates/ans-protocol/src/instruction.rs`. */
-function readNameStep({ accounts, data }: Instruction, ctx: Context): ReadResult {
+function readNameStep({ program, accounts, data }: Instruction, ctx: Context): ReadResult {
   const r = new Reader(data);
   const kind = r.u8();
-  if (accounts[0] !== ctx.me) return null;
+  if (accounts[0] !== ctx.me || accounts[1] !== nameSetting(program, "config", ctx.network)) return null;
   if (kind === 1) {
     const label = new TextDecoder().decode(r.take(r.count()));
     const years = r.uint(8) || 1n;
     // Five accounts when the name is free of charge, nine when it is paid for.
     if (!r.done() || !/^[a-z0-9-]+$/.test(label) || (accounts.length !== 5 && accounts.length !== 9)) return null;
+    if (years > MAX_NAME_YEARS || accounts[4] !== nameSetting(program, "pricing", ctx.network)) return null;
     const name = `${label}.arch`;
     ctx.registeredNames.set(bytesToHex(sha256(ascii(`arch-name-service:name-hash:v1\0${name}`))), name);
     const title = `Register ${name} for ${years} ${years === 1n ? "year" : "years"}`;
@@ -602,7 +624,7 @@ function readBitcoinBridgeStep({ accounts, data }: Instruction, mintHex: string,
     tone: "out",
     amount,
     rows: [{ label: "To Bitcoin address", address: bitcoin.address.fromOutputScript(script, chain) }],
-    note: "The bridge takes its fee out of this before paying the address.",
+    note: `The bridge takes its fee out of this before paying the address. ${ALSO_DEPOSIT}`,
   };
 }
 
@@ -610,7 +632,15 @@ function readBitcoinBridgeStep({ accounts, data }: Instruction, mintHex: string,
 const BRIDGE_ROUTES: Record<number, string> = {
   1: "Ethereum", 2: "Base", 3: "HyperEVM", 4: "Ethereum", 5: "Base", 6: "Ethereum", 7: "Ethereum", 8: "Ethereum", 9: "Ethereum", 10: "Ethereum",
   11: "Ethereum", 13: "Ethereum", 14: "BNB Smart Chain", 15: "Solana", 16: "Solana", 17: "Solana", 18: "Solana", 19: "Solana", 20: "Arbitrum One", 21: "Ethereum",
+  22: "Bitcoin", 23: "HyperEVM",
 };
+
+/** ausd-bridge `crates/bitcoin-route`: the script's length, the script, then zeros up to 35 bytes. */
+function bitcoinDestination(field: Uint8Array): string {
+  const script = field.subarray(1, 1 + field[0]!);
+  if (field.length !== 35 || field[0]! > 34 || field.subarray(1 + field[0]!).some((byte) => byte !== 0)) throw new Error("Not a Bitcoin address.");
+  return bitcoin.address.fromOutputScript(script, bitcoin.networks.bitcoin);
+}
 
 /** EIP-55, so it can be compared with the address in another wallet letter by letter. */
 function evmAddress(bytes: Uint8Array): string {
@@ -652,10 +682,10 @@ function readBridgeStep({ accounts, data }: Instruction, ctx: Context): ReadResu
     rows: [
       {
         label: chain ? `To ${chain} address` : "To address",
-        address: length === 20 ? evmAddress(destination) : length === 32 ? bs58.encode(destination) : bytesToHex(destination),
+        address: chain === "Bitcoin" ? bitcoinDestination(destination) : length === 20 ? evmAddress(destination) : length === 32 ? bs58.encode(destination) : bytesToHex(destination),
       },
     ],
-    note: `The bridge takes its fee out of this before paying the address.${chain ? "" : ` The wallet doesn't know which chain route ${route} pays out on.`}`,
+    note: `The bridge takes its fee out of this before paying the address.${chain ? "" : ` The wallet doesn't know which chain route ${route} pays out on.`} ${ALSO_DEPOSIT}`,
   };
 }
 

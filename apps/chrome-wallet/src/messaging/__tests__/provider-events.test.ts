@@ -161,8 +161,10 @@ describe("dapp events", () => {
   });
 
   it("leave the active account alone when the connected one is no longer in the wallet", async () => {
-    const { worker } = await boot();
+    const { worker, flush } = await boot();
     await worker.connectSite(SITE, { origin: SITE, connectedAt: 2, accountId: "gone" });
+    // Left unsent, these events would reach the next test.
+    await flush();
 
     expect((await worker.getState()).activeAccountId).toBe("a");
   });
