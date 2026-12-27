@@ -3,7 +3,7 @@
 // module init when used from the service worker context.
 import "../src/utils/buffer-polyfill";
 import { walletStore } from "../src/state/wallet-store";
-import { refundRequestSpend } from "../src/state/wallet-vault";
+import { onWalletSelectionSaved, refundRequestSpend } from "../src/state/wallet-vault";
 import { staysUnlockedWhenScreenLocks } from "../src/state/auto-lock";
 import { OPEN_AS_KEY, readOpenAsPreference } from "../src/state/open-as-preference";
 import { pendingRequestsStore } from "../src/messaging/pending-requests";
@@ -624,6 +624,7 @@ async function sweepPendingRequestsOnBoot(): Promise<void> {
 }
 
 export default defineBackground(() => {
+  onWalletSelectionSaved(primeFunding.onWalletChange);
   startVaultHost({
     // The settings these read are encrypted, so a new worker gets them here.
     onUnlock: () => {
@@ -687,7 +688,6 @@ export default defineBackground(() => {
     if (changes.arch_wallet_keystore) {
       // An account or network switch is one of these writes. The cache is keyed by both.
       invalidatePrimeBadge();
-      void primeFunding.onWalletChange().catch(() => primeFunding.wipe());
     }
     if (changes.arch_wallet_keystore || changes[PRIME_BADGE_ALERTS_KEY]) {
       void refreshPrimeBadgeNow();
