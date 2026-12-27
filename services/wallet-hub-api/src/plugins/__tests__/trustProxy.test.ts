@@ -1,6 +1,6 @@
 import Fastify from "fastify";
 import { describe, expect, it } from "vitest";
-import { TRUST_PROXY_HOPS } from "../../server.js";
+import { trustProxy } from "../../server.js";
 import { keyForRequest } from "../rateLimit.js";
 import { registerRequireHttps } from "../requireHttps.js";
 
@@ -13,7 +13,7 @@ const ALB = "172.31.40.10";
 const CLIENT = "203.0.113.9";
 
 async function buildApp() {
-  const app = Fastify({ trustProxy: TRUST_PROXY_HOPS });
+  const app = Fastify({ trustProxy });
   app.decorate("config", { REQUIRE_HTTPS: true } as never);
   await app.register(registerRequireHttps);
   app.addHook("onRequest", async (request) => {
@@ -25,6 +25,18 @@ async function buildApp() {
 }
 
 describe("trustProxy hop count", () => {
+  it("ignores forwarded headers from a direct public peer", async () => {
+    const app = await buildApp();
+    const res = await app.inject({
+      method: "GET",
+      url: "/v1/whoami",
+      remoteAddress: CLIENT,
+      headers: { "x-forwarded-for": ALB, "x-forwarded-proto": "https" },
+    });
+    expect(res.statusCode).toBe(426);
+    await app.close();
+  });
+
   it("ignores client-supplied X-Forwarded-For entries beyond the trusted hop", async () => {
     const app = await buildApp();
     const keys = new Set<string>();

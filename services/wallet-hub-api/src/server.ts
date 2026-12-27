@@ -1,4 +1,5 @@
 import Fastify from "fastify";
+import proxyAddr from "@fastify/proxy-addr";
 import sensible from "@fastify/sensible";
 import { getEnv } from "./config/env.js";
 import { registerDb } from "./plugins/db.js";
@@ -44,7 +45,10 @@ declare module "fastify" {
  * Trusting more than the nearest hop lets a client pick `request.ip`
  * via X-Forwarded-For. Adding a CDN in front means bumping this.
  */
-export const TRUST_PROXY_HOPS = 1;
+const isInternalProxy = proxyAddr.compile(["uniquelocal", "loopback"]);
+export function trustProxy(address: string, hop: number): boolean {
+  return hop === 0 && isInternalProxy(address, hop);
+}
 
 /** What the logger strips from every line. Exported so a test can log through it. */
 export const LOG_REDACT = {
@@ -72,7 +76,7 @@ export async function createServer() {
     genReqId: genRequestId,
     // `request.ip` must reflect the real client for per-IP rate
     // limiting and audit-log correctness.
-    trustProxy: TRUST_PROXY_HOPS,
+    trustProxy,
     // Hard cap on request body size. Largest legitimate payload is a
     // signed PSBT or Arch transaction (well under 256 KiB); the
     // default 1 MiB leaves room for JSON parse DoS.

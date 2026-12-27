@@ -2,7 +2,7 @@ import sensible from "@fastify/sensible";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { TRUST_PROXY_HOPS } from "../../server.js";
+import { trustProxy } from "../../server.js";
 import { RATE_LIMITS, registerRateLimit } from "../rateLimit.js";
 import { registerSessionAuth } from "../sessionAuth.js";
 import { registerAuthSessionRoutes } from "../../routes/authSessions.js";
@@ -28,7 +28,7 @@ const INSTALL_B = "22222222-2222-4222-8222-222222222222";
 
 async function buildServer(mode: "enforce" | "log", logs: any[] = [], enforceGroups: string[] = []) {
   const app = Fastify({
-    trustProxy: TRUST_PROXY_HOPS,
+    trustProxy,
     logger: { level: "warn", stream: { write: (line: string) => logs.push(JSON.parse(line)) } },
   });
   app.decorate("config", {

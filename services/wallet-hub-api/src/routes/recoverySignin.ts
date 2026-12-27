@@ -42,6 +42,7 @@
 import type { FastifyInstance } from "fastify";
 import type { PoolClient } from "pg";
 import { Type } from "@sinclair/typebox";
+import { ErrorResponse } from "../errors/response.js";
 import { withDbTransaction } from "../db/tx.js";
 import { getDbPool } from "../db/pool.js";
 import { claimEmailIdentity, createPerson, getPerson, setVerifiedPrimaryEmail, type PersonRow } from "../db/identities.js";
@@ -309,7 +310,7 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
         summary: "Email sign-in: email a code; no wallet is looked up or created",
         tags: ["recovery"],
         body: SigninBody,
-        response: { 200: SigninResponse }
+        response: { 200: SigninResponse, 400: ErrorResponse, 422: ErrorResponse, 429: ErrorResponse }
       }
     },
     async (request, reply) => {
