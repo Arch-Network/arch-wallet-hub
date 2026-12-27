@@ -73,6 +73,9 @@ vi.mock("../../db/tx.js", () => ({
 }));
 vi.mock("../../audit/audit.js", () => ({ auditEvent: async () => undefined }));
 vi.mock("../../turnkey/store.js", () => ({ getTurnkeyClient: () => mocks.turnkey }));
+vi.mock("../../db/recoveryEmail.js", () => ({
+  markActiveRecoveryEmailVerified: async () => undefined,
+}));
 vi.mock("../../db/recovery.js", async (orig) => ({
   ...(await orig<typeof import("../../db/recovery.js")>()),
   getRecoveryChallenge: mocks.getRecoveryChallenge,

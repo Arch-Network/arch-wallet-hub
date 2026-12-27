@@ -37,6 +37,7 @@ import { isSpentRecoveryChallenge } from "../../state/recovery-session";
 import { createArchPasskey } from "../../session/passkey-hosted";
 import { passkeyUserName } from "../../session/passkey-webauthn";
 import RecoveryDisclosure from "../../components/RecoveryDisclosure";
+import ConfirmRecoveryEmail from "../../components/ConfirmRecoveryEmail";
 import RecoveryPhraseGrid from "../../components/RecoveryPhraseGrid";
 import { keepWalletWindowOpen } from "../../utils/wallet-autoclose";
 import ArchLogoAnimated from "../../components/ArchLogoAnimated";
@@ -74,7 +75,7 @@ interface OnboardingProps {
   secureLegacyState?: unknown;
 }
 
-type Step = "welcome" | "secure" | "creating" | "email-code";
+type Step = "welcome" | "secure" | "creating" | "email-code" | "confirm-email";
 
 /**
  * The welcome flow is split into a wizard. Each value here maps
@@ -254,6 +255,9 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     otpEncryptionTargetBundle: string;
     emailMasked: string;
   } | null>(null);
+  const [confirmClient, setConfirmClient] = useState<Awaited<ReturnType<typeof createStandaloneHubClient>>["client"] | null>(null);
+  const [confirmEmail, setConfirmEmail] = useState("");
+  const [changingConfirmEmail, setChangingConfirmEmail] = useState(false);
 
   // Wizard substate. `wizardStep` is the current screen index;
   // `wizardMethod` is the auth-method selected on step 0. Both
@@ -409,13 +413,62 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     }
   }, [password, secureLegacyState, validatePassword, finishOnboarding, beginAttempt]);
 
-  const createNonCustodialWallet = useCallback(async () => {
+  const beginPasskeyEmailConfirm = useCallback(async () => {
     const err = validatePassword();
     if (err) {
       setError(err);
       return;
     }
     const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setError("Recovery email is required for passkey wallets");
+      return;
+    }
+    if (isInSidePanel()) {
+      try {
+        const handoffId =
+          self.crypto?.randomUUID?.() ??
+          `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        await chrome.storage.session.set({
+          [`${ONBOARDING_HANDOFF_PREFIX}${handoffId}`]: {
+            method: "passkey",
+            walletName,
+            email: trimmedEmail,
+            wizardStep: lastWizardStep,
+          } satisfies OnboardingHandoff,
+        });
+        await openWalletPopup({
+          path: addMode ? "/add-wallet" : "/",
+          query: {
+            resumeOnboarding: handoffId,
+          },
+        });
+        setError(
+          "Continue in the popup window to create a passkey. The side panel can't show passkey prompts.",
+        );
+      } catch (e: any) {
+        setError(e?.message || "Could not open the wallet popup");
+      }
+      return;
+    }
+    try {
+      const built = await buildClient();
+      setConfirmClient(built.client);
+      setConfirmEmail(trimmedEmail);
+      setChangingConfirmEmail(false);
+      setStep("confirm-email");
+    } catch (e: any) {
+      setError(e?.message || "Could not start email confirmation");
+    }
+  }, [validatePassword, email, walletName, lastWizardStep, addMode, buildClient]);
+
+  const createNonCustodialWallet = useCallback(async (confirmationId?: string) => {
+    const err = validatePassword();
+    if (err) {
+      setError(err);
+      return;
+    }
+    const trimmedEmail = (confirmEmail || email).trim();
     if (!trimmedEmail) {
       setError("Recovery email is required for passkey wallets");
       return;
@@ -498,6 +551,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           body: {
             externalUserId,
             userEmail: trimmedEmail,
+            ...(confirmationId ? { confirmationId } : {}),
             passkey: {
               challenge: passkey.encodedChallenge,
               attestation: passkey.attestation,
@@ -540,7 +594,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       setError(hubErrorMessage(e, e?.message || "Failed to create passkey wallet", sessionFailure));
       setStep("welcome");
     }
-  }, [finishOnboarding, buildClient, addMode, walletName, email, password, validatePassword, beginAttempt, isCurrentAttempt, hubErrorMessage]);
+  }, [finishOnboarding, buildClient, addMode, walletName, email, confirmEmail, password, validatePassword, beginAttempt, isCurrentAttempt, hubErrorMessage]);
 
   /**
    * Email wallets are created by proving the inbox. `POST /turnkey/email-wallets`
@@ -1180,14 +1234,14 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   ]);
 
   const submitWizard = useCallback(() => {
-    if (wizardMethod === "passkey") void createNonCustodialWallet();
+    if (wizardMethod === "passkey") void beginPasskeyEmailConfirm();
     else if (wizardMethod === "email") void sendEmailCode();
     else if (wizardMethod === "wallet") void createWalletAuthWallet();
     else if (wizardMethod === "seed") void createLocalSeedWallet();
     else if (wizardMethod === "external") void connectExternalWallet();
   }, [
     wizardMethod,
-    createNonCustodialWallet,
+    beginPasskeyEmailConfirm,
     sendEmailCode,
     createWalletAuthWallet,
     createLocalSeedWallet,
@@ -1232,6 +1286,55 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     },
     [nextDisabled, handlePrimary],
   );
+
+  if (step === "confirm-email" && confirmClient) {
+    return (
+      <div className="onboarding">
+        <SignalFieldCanvas />
+        <div className="onboarding-logo">
+          <ArchLogoAnimated />
+        </div>
+        {changingConfirmEmail ? (
+          <form
+            className="onboarding-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!confirmEmail.trim()) return;
+              setChangingConfirmEmail(false);
+            }}
+          >
+            <h1 className="onboarding-title">Use a different email</h1>
+            <p className="onboarding-sub">Enter the address that should receive recovery codes.</p>
+            <input
+              className="input"
+              type="email"
+              value={confirmEmail}
+              onChange={(e) => setConfirmEmail(e.target.value)}
+              autoComplete="email"
+            />
+            <button className="btn btn-primary btn-full" type="submit" disabled={!confirmEmail.trim()}>
+              Continue
+            </button>
+          </form>
+        ) : (
+          <ConfirmRecoveryEmail
+            key={confirmEmail}
+            client={confirmClient}
+            email={confirmEmail.trim()}
+            forCreate
+            allowLater
+            onConfirmed={(result) => {
+              void createNonCustodialWallet(result.proofId);
+            }}
+            onLater={() => {
+              void createNonCustodialWallet();
+            }}
+            onChangeEmail={() => setChangingConfirmEmail(true)}
+          />
+        )}
+      </div>
+    );
+  }
 
   if (step === "email-code") {
     return (
@@ -1830,7 +1933,7 @@ function DetailsStep({
         <p id="onboarding-email-hint" className="onboarding-field-hint">
           {method === "email"
             ? "Required - codes sent here approve signing and recover this wallet."
-            : "Required - this is how you recover the wallet if you lose your passkey."}
+            : "Required. We'll send a code to confirm this address before it can recover the wallet."}
         </p>
       </div>
     </div>

@@ -32,6 +32,7 @@ import { timingSafeEqual } from "node:crypto";
 import { withDbTransaction } from "../db/tx.js";
 import { getDbPool } from "../db/pool.js";
 import { getUserByExternalId } from "../db/apps.js";
+import { markActiveRecoveryEmailVerified } from "../db/recoveryEmail.js";
 import {
   getRecoveryChallenge,
   getRecoveryChallengeForUpdate,
@@ -589,6 +590,12 @@ export function registerRecoveryEmailV2Routes(server: FastifyInstance, options: 
             id: loaded.id,
             status: "consumed",
             expiresAt: new Date(verification.expiresAtMs)
+          });
+          await markActiveRecoveryEmailVerified(client, {
+            appId,
+            userId: candidate.userId,
+            emailHash: loaded.email_hash,
+            hashEmail: hashEmailForRateLimit
           });
           await auditEvent({
             client,

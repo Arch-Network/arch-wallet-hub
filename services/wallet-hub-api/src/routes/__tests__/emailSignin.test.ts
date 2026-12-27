@@ -183,6 +183,9 @@ vi.mock("../../db/queries.js", async (orig) => ({
   listTurnkeyResourcesForUserForApp: mocks.listTurnkeyResourcesForUserForApp,
   lockEmailWallets: mocks.lockEmailWallets,
 }));
+vi.mock("../../db/recoveryEmail.js", () => ({
+  recordProvedRecoveryEmail: async () => undefined,
+}));
 vi.mock("../../db/recovery.js", async (orig) => ({
   ...(await orig<typeof import("../../db/recovery.js")>()),
   ...mocks.recovery,
@@ -890,8 +893,23 @@ describe("email sign-in SQL", () => {
     expect(flat).toMatch(/r\.app_id = \$1/);
     expect(flat).toMatch(/u\.app_id = \$1/);
     expect(flat).toContain("r.verified_email IS NULL");
+    expect(flat).toContain("lower(u.recovery_email) = $2");
+    expect(flat).not.toContain("recovery_email_pending");
     expect(flat).toContain("NOT EXISTS ( SELECT 1 FROM turnkey_resources o WHERE o.user_id = r.user_id AND o.id <> r.id )");
     expect(flat).toContain("NOT EXISTS (SELECT 1 FROM linked_wallets l WHERE l.user_id = r.user_id)");
+  });
+
+  it("looks up recovery users by the active recovery email only", async () => {
+    const { findUsersByRecoveryEmail } = await vi.importActual<typeof import("../../db/apps.js")>("../../db/apps.js");
+    const query = vi.fn(async () => ({ rows: [] }));
+
+    await findUsersByRecoveryEmail({ query } as never, { appId: "app-a", email: " Victim@Example.com " });
+
+    const [sql, params] = query.mock.calls[0] as unknown as [string, unknown[]];
+    const flat = sql.replace(/\s+/g, " ");
+    expect(params).toEqual(["app-a", "victim@example.com"]);
+    expect(flat).toContain("lower(recovery_email) = $2");
+    expect(flat).not.toContain("recovery_email_pending");
   });
 
   it("looks the pinned wallet up by app and lowercased email", async () => {

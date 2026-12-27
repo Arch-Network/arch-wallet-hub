@@ -45,6 +45,7 @@ import { Type } from "@sinclair/typebox";
 import { withDbTransaction } from "../db/tx.js";
 import { getDbPool } from "../db/pool.js";
 import { claimEmailIdentity, createPerson, getPerson, setVerifiedPrimaryEmail, type PersonRow } from "../db/identities.js";
+import { recordProvedRecoveryEmail } from "../db/recoveryEmail.js";
 import { mintSessionForUser } from "../auth/sessionToken.js";
 import { mintIdentityToken } from "../auth/idToken.js";
 import {
@@ -579,6 +580,7 @@ export function registerEmailSigninRoutes(server: FastifyInstance, options: Sign
             );
           }
           const primaryWritten = await setVerifiedPrimaryEmail(client, { appId, userId: row.user_id!, email });
+          await recordProvedRecoveryEmail(client, { appId, userId: row.user_id!, email });
           if (!alreadyPinned && (!identityOk || !primaryWritten)) {
             throw new Error("Verified email identity belongs to another person");
           }

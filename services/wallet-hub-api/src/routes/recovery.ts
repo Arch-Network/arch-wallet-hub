@@ -80,9 +80,11 @@ import { timingSafeEqual } from "node:crypto";
 import { withDbTransaction } from "../db/tx.js";
 import { getDbPool } from "../db/pool.js";
 import { findUsersByRecoveryEmail, getUserByExternalId } from "../db/apps.js";
+import { markActiveRecoveryEmailVerified } from "../db/recoveryEmail.js";
 import { setDefaultRateLimitGroup } from "../plugins/rateLimit.js";
 import { registerEmailSigninRoutes } from "./recoverySignin.js";
 import { registerRecoveryEmailV2Routes } from "./recoveryEmailV2.js";
+import { buildOtpEmailCustomization } from "../recovery/otpEmailCustomization.js";
 import { listTurnkeyResourcesForUserForApp, type TurnkeyResourceRow } from "../db/queries.js";
 import { resolveExistingSignInWallet } from "../recovery/signInWallet.js";
 import {
@@ -191,39 +193,6 @@ const RESEND_COOLDOWN_MS = 30 * 1000; // 30 seconds
 const CHALLENGE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const RECOVERY_API_KEY_TTL_SECONDS = "86400"; // 24 hours
 
-function buildOtpEmailCustomization(
-  config: Record<string, unknown>
-): Record<string, unknown> | undefined {
-  const customization: Record<string, unknown> = {};
-  const rawJson = config.TURNKEY_OTP_EMAIL_CUSTOMIZATION_JSON;
-  if (typeof rawJson === "string" && rawJson.trim()) {
-    const parsed = JSON.parse(rawJson);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("TURNKEY_OTP_EMAIL_CUSTOMIZATION_JSON must be a JSON object");
-    }
-    Object.assign(customization, parsed);
-  }
-
-  // Legacy INIT_OTP_AUTH reads appName from inside emailCustomization.
-  // INIT_OTP_V3 does not: initOtpEmailParams lifts it to the top level.
-  const envMappings: Array<[string, string]> = [
-    ["TURNKEY_OTP_EMAIL_APP_NAME", "appName"],
-    ["TURNKEY_OTP_EMAIL_LOGO_URL", "logoUrl"],
-    ["TURNKEY_OTP_EMAIL_MAGIC_LINK_TEMPLATE", "magicLinkTemplate"],
-    ["TURNKEY_OTP_EMAIL_TEMPLATE_ID", "templateId"],
-    ["TURNKEY_OTP_EMAIL_SENDER_NAME", "sendFromEmailName"],
-    ["TURNKEY_OTP_EMAIL_SENDER_ADDRESS", "sendFromEmailAddress"],
-    ["TURNKEY_OTP_EMAIL_REPLY_TO_ADDRESS", "replyToEmailAddress"]
-  ];
-  for (const [envKey, turnkeyKey] of envMappings) {
-    const value = config[envKey];
-    if (typeof value === "string" && value.trim()) {
-      customization[turnkeyKey] = value.trim();
-    }
-  }
-
-  return Object.keys(customization).length ? customization : undefined;
-}
 
 const InitBody = Type.Object({
   email: Type.String({ format: "email" })
@@ -1536,6 +1505,12 @@ export const registerRecoveryRoutes: FastifyPluginAsync = async (server) => {
           await markRecoveryChallengeStatus(client, {
             id: challenge.id,
             status: "consumed"
+          });
+          await markActiveRecoveryEmailVerified(client, {
+            appId,
+            userId: candidate.userId,
+            emailHash: challenge.email_hash,
+            hashEmail: hashEmailForRateLimit
           });
           await auditEvent({
             client,

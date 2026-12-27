@@ -28,6 +28,12 @@ import type {
   BroadcastBtcRequest,
   BroadcastBtcResponse,
   TurnkeyConfigResponse,
+  RecoveryEmailStatusResponse,
+  StartRecoveryEmailConfirmRequest,
+  StartRecoveryEmailConfirmResponse,
+  VerifyRecoveryEmailConfirmRequest,
+  VerifyRecoveryEmailConfirmResponse,
+  CompleteRecoveryEmailConfirmRequest,
   InitRecoveryEmailRequest,
   InitRecoveryEmailResponse,
   StartRecoveryEmailOtpRequest,
@@ -660,6 +666,44 @@ export class WalletHubClient {
   }
 
   // ── Recovery (Email OTP -> add new authenticator) ────────────────────────
+
+  async getRecoveryEmailStatus(): Promise<RecoveryEmailStatusResponse> {
+    return await this.requestJson(`/recovery/email/status`, { method: "GET" });
+  }
+
+  async startRecoveryEmailConfirm(
+    body: StartRecoveryEmailConfirmRequest
+  ): Promise<StartRecoveryEmailConfirmResponse> {
+    return await this.requestJson(`/recovery/email/confirm/start`, {
+      method: "POST",
+      body: JSON.stringify(body)
+    });
+  }
+
+  async verifyRecoveryEmailConfirm(
+    body: VerifyRecoveryEmailConfirmRequest
+  ): Promise<VerifyRecoveryEmailConfirmResponse> {
+    return await this.requestJson(`/recovery/email/confirm/verify`, {
+      method: "POST",
+      body: JSON.stringify(body)
+    });
+  }
+
+  async completeRecoveryEmailConfirm(
+    body: CompleteRecoveryEmailConfirmRequest
+  ): Promise<VerifyRecoveryEmailConfirmResponse> {
+    return await this.requestJson(`/recovery/email/confirm/complete`, {
+      method: "POST",
+      body: JSON.stringify(body)
+    });
+  }
+
+  async cancelRecoveryEmailConfirm(): Promise<RecoveryEmailStatusResponse> {
+    return await this.requestJson(`/recovery/email/confirm/cancel`, {
+      method: "POST",
+      body: JSON.stringify({})
+    });
+  }
 
   async initRecoveryEmail(body: InitRecoveryEmailRequest): Promise<InitRecoveryEmailResponse> {
     return await this.requestJson(`/recovery/email/init`, {
