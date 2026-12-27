@@ -185,6 +185,27 @@ describe("connecting a site", () => {
     expect(sentTypes()).not.toContain("APPROVE_REQUEST");
   });
 
+  it("says the wallet will switch, only while another account is chosen", async () => {
+    await open("CONNECT");
+    const other = { ...ACCOUNT, id: "other", label: "Savings" };
+    h.wallet = { ...h.wallet, state: { ...h.wallet.state, accounts: [ACCOUNT, other] } };
+    render();
+    await settle();
+    const choose = async (id: string) => {
+      const select = el.querySelector("select")!;
+      select.value = id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await settle();
+    };
+    expect(el.textContent).not.toContain("will switch");
+
+    await choose("other");
+    expect(el.textContent).toContain("Your wallet will switch to Savings.");
+
+    await choose(ACCOUNT.id);
+    expect(el.textContent).not.toContain("will switch");
+  });
+
   it.each([
     ["is refused", { ok: false, error: "Wallet is locked" }, "Wallet is locked"],
     ["gets no answer", undefined, "The wallet didn't confirm the connection"],

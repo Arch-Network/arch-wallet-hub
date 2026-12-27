@@ -5,7 +5,7 @@
  * calling context: ending its Turnkey signing session and applying its
  * diagnostics settings.
  */
-import type { AppState, WalletAccount } from "./types";
+import type { AppState, ConnectedSite, WalletAccount } from "./types";
 import { closeSigningSession } from "../session/close-session";
 import { clearAllHubTokens } from "../utils/hub-session-store";
 import { applyDiagnosticsRuntime } from "../utils/log";
@@ -41,6 +41,13 @@ export const walletStore = {
       await closeSigningSession().catch(() => {});
     }
     return state;
+  },
+
+  async connectSite(origin: string, site: ConnectedSite): Promise<boolean> {
+    const switched = await vault.connectSite(origin, site);
+    // Same rule as setActiveAccount: never stamp for the wrong wallet.
+    if (switched) await closeSigningSession().catch(() => {});
+    return switched;
   },
 
   async setActiveAccount(accountId: string): Promise<void> {

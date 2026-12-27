@@ -734,15 +734,18 @@ function PsbtSummaryCard({
 function AccountPicker({
   accounts,
   selectedId,
+  activeId,
   network,
   onSelect,
 }: {
   accounts: WalletAccount[];
   selectedId: string;
+  activeId: string | null;
   network: NetworkId;
   onSelect: (id: string) => void;
 }) {
   if (accounts.length <= 1) return null;
+  const switchesTo = selectedId === activeId ? undefined : accounts.find((a) => a.id === selectedId);
   return (
     <div style={{ marginBottom: 10 }}>
       <div className="input-label">Connect with</div>
@@ -758,6 +761,11 @@ function AccountPicker({
           </option>
         ))}
       </select>
+      {switchesTo && (
+        <p role="status" style={{ marginTop: 6, fontSize: 12, color: "var(--text-muted)" }}>
+          Your wallet will switch to {switchesTo.label}.
+        </p>
+      )}
     </div>
   );
 }
@@ -1923,6 +1931,7 @@ export default function Approve() {
             <AccountPicker
               accounts={state.accounts}
               selectedId={selectedAccountId || activeAccount?.id || ""}
+              activeId={activeAccount?.id ?? null}
               network={state.network}
               onSelect={setSelectedAccountId}
             />
