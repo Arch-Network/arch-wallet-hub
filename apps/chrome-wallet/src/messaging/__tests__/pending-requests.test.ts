@@ -54,8 +54,8 @@ describe("pendingRequestsStore", () => {
 
   it("keeps both requests when a set races an update of another request", async () => {
     await pendingRequestsStore.set(req("a"));
-    await Promise.all([pendingRequestsStore.update("a", { windowId: 7 }), pendingRequestsStore.set(req("b"))]);
-    expect((await pendingRequestsStore.get("a"))?.windowId).toBe(7);
+    await Promise.all([pendingRequestsStore.update("a", { approvalTabId: 7 }), pendingRequestsStore.set(req("b"))]);
+    expect((await pendingRequestsStore.get("a"))?.approvalTabId).toBe(7);
     expect(await pendingRequestsStore.get("b")).not.toBeNull();
   });
 
@@ -63,7 +63,7 @@ describe("pendingRequestsStore", () => {
     await pendingRequestsStore.set(req("a"));
     const [, updated] = await Promise.all([
       pendingRequestsStore.remove("a"),
-      pendingRequestsStore.update("a", { windowId: 3 }),
+      pendingRequestsStore.update("a", { approvalTabId: 3 }),
     ]);
     expect(updated).toBeNull();
     expect(await pendingRequestsStore.get("a")).toBeNull();
@@ -71,7 +71,7 @@ describe("pendingRequestsStore", () => {
   });
 
   it("update on an unknown id writes nothing", async () => {
-    expect(await pendingRequestsStore.update("missing", { windowId: 1 })).toBeNull();
+    expect(await pendingRequestsStore.update("missing", { approvalTabId: 1 })).toBeNull();
     expect(storage.session.set).not.toHaveBeenCalled();
   });
 

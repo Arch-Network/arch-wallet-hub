@@ -1,3 +1,4 @@
+import { planBtcFunding } from "@arch-network/wallet-hub-sdk";
 import * as bitcoin from "bitcoinjs-lib";
 import * as ecc from "@bitcoinerlab/secp256k1";
 import type { BtcUtxo, IndexerClient } from "./indexer";
@@ -34,6 +35,7 @@ export interface BuildPsbtResult {
   feeRate: number;
   changeSats: number;
   inputCount: number;
+  vsize: number;
 }
 
 const MIN_FALLBACK_FEE_RATE = 5;
@@ -61,41 +63,7 @@ export function selectUtxos(
   targetSats: number,
   feeSats: number
 ): { selected: BtcUtxo[]; totalInput: number } {
-  const { spendable, spendableSats, protectedSats } =
-    partitionByProtection(utxos);
-
-  const needed = targetSats + feeSats;
-  const sorted = [...spendable].sort((a, b) => b.value - a.value);
-  const selected: BtcUtxo[] = [];
-  let total = 0;
-
-  for (const utxo of sorted) {
-    selected.push(utxo);
-    total += utxo.value;
-    if (total >= needed) break;
-  }
-
-  if (total < needed) {
-    // Caller can distinguish the two failure modes by the error code:
-    // if some protected UTXOs would have unblocked the send, point
-    // the user at their inscriptions / runes specifically.
-    if (protectedSats > 0 && spendableSats + protectedSats >= needed) {
-      const err = new Error(
-        `Insufficient spendable BTC: have ${spendableSats} sats spendable + ${protectedSats} sats locked in inscriptions/runes, need ${needed} sats (${targetSats} + ${feeSats} fee). Move or sell the protected assets first.`
-      );
-      (err as any).code = "INSUFFICIENT_SPENDABLE_BTC";
-      (err as any).spendableSats = spendableSats;
-      (err as any).protectedSats = protectedSats;
-      throw err;
-    }
-    const err = new Error(
-      `Insufficient BTC balance: have ${total} sats, need ${needed} sats (${targetSats} + ${feeSats} fee)`
-    );
-    (err as any).code = "INSUFFICIENT_BALANCE";
-    throw err;
-  }
-
-  return { selected, totalInput: total };
+  return planBtcFunding(partitionByProtection(utxos), targetSats, { fixedFee: feeSats });
 }
 
 /** Approximate vsize for a P2TR-only tx with `inputCount` inputs and `outputCount` outputs. */
@@ -104,7 +72,7 @@ export function estimateTxSize(inputCount: number, outputCount: number): number 
 }
 
 export function networkFromAddress(addr: string): bitcoin.Network {
-  const isTestnet = addr.startsWith("tb1") || addr.startsWith("bcrt1");
+  const isTestnet = /^(tb1|bcrt1|[mn2])/i.test(addr);
   return isTestnet ? bitcoin.networks.testnet : bitcoin.networks.bitcoin;
 }
 
@@ -116,7 +84,7 @@ export function networkFromAddress(addr: string): bitcoin.Network {
 export async function buildUnsignedPsbt(params: BuildPsbtParams): Promise<BuildPsbtResult> {
   ensureEccLib();
 
-  const { indexer, fromAddress, amountSats } = params;
+  const { indexer, fromAddress } = params;
   const network = networkFromAddress(fromAddress);
   const toAddress = requireRecipientAddress(params.toAddress, network);
 
@@ -137,13 +105,16 @@ export async function buildUnsignedPsbt(params: BuildPsbtParams): Promise<BuildP
     }
   }
 
-  const estimatedFee = Math.ceil(estimateTxSize(1, 2) * feeRate);
-  const { selected, totalInput } = selectUtxos(utxos, amountSats, estimatedFee);
-
-  const actualSize = estimateTxSize(selected.length, 2);
-  const actualFee = Math.ceil(actualSize * feeRate);
-  const changeSats = totalInput - amountSats - actualFee;
-
+  const { selected, amountSats, feeSats, changeSats, vsize } = planBtcFunding(
+    partitionByProtection(utxos.filter((u) => u.status?.confirmed !== false)), params.amountSats, {
+      feeRate,
+      recipientScriptBytes: bitcoin.address.toOutputScript(toAddress, network).length,
+      changeDust: dustThresholdForAddress(fromAddress),
+    },
+  );
+  if (amountSats < dustThresholdForAddress(toAddress)) {
+    throw new Error("Not enough Bitcoin after the network fee to send to this address.");
+  }
   const psbt = new bitcoin.Psbt({ network });
 
   for (const utxo of selected) {
@@ -162,8 +133,7 @@ export async function buildUnsignedPsbt(params: BuildPsbtParams): Promise<BuildP
   // sender's address script type (we own that). Anything below
   // this is non-standard and would prevent the tx from relaying,
   // so we drop the change output and fold it into the fee.
-  const changeDust = dustThresholdForAddress(fromAddress);
-  if (changeSats > changeDust) {
+  if (changeSats > 0) {
     psbt.addOutput({ address: fromAddress, value: BigInt(changeSats) });
   }
 
@@ -173,9 +143,10 @@ export async function buildUnsignedPsbt(params: BuildPsbtParams): Promise<BuildP
     fromAddress,
     toAddress,
     amountSats,
-    feeSats: actualFee,
-    feeRate,
-    changeSats: changeSats > changeDust ? changeSats : 0,
+    feeSats,
+    feeRate: feeSats / vsize,
+    vsize,
+    changeSats,
     inputCount: selected.length
   };
 }

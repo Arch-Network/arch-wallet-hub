@@ -65,7 +65,7 @@ export function receiveDestinations(
       accepts: "Ordinals and Runes",
     });
   }
-  destinations.push({
+  destinations.unshift({
     id: "arch",
     tabLabel: "Arch",
     title: "Arch address",

@@ -259,7 +259,7 @@ test.describe("Motion", () => {
     await openWallet("/dashboard");
     const heroRolling = popup.locator(".balance-amount .rolling-number");
     await expect(heroRolling).toBeVisible();
-    await expect(heroRolling.locator(".sr-only")).toContainText("BTC");
+    await expect(heroRolling.locator(".sr-only")).toContainText("ARCH");
     await expect(heroRolling.locator(".rolling-number-reels")).toHaveAttribute("aria-hidden", "true");
     expect(await heroRolling.locator(".rolling-digit-track").count()).toBeGreaterThan(0);
 

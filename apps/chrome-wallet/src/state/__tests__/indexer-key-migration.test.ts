@@ -20,6 +20,12 @@ function makeState(overrides: Record<string, unknown> = {}): any {
 }
 
 describe("migrateApiConfig — indexer key", () => {
+  it("does not write the same empty build defaults on every wallet read", () => {
+    const state = makeState({ hubApiKey: "", indexerApiKey: "" });
+    migrateApiConfig(state);
+    expect(migrateApiConfig(state)).toBe(false);
+  });
+
   it("fills in a missing indexer key with the build-time default", () => {
     const state = makeState({ indexerApiKey: undefined });
     const migrated = migrateApiConfig(state);

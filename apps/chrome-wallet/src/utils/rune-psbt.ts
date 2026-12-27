@@ -9,7 +9,7 @@
  *   0: OP_RETURN runestone (value 0)
  *      - Edict points target rune amount at output 1 (recipient)
  *      - Pointer points at output 2 (change) for leftover-rune
- *        balance if any. WITHOUT a pointer, leftover runes BURN.
+ *        balances, including unrelated runes on the selected inputs.
  *   1: Recipient (P2TR / P2WPKH / etc) with dust value (546 sats)
  *   2: Sender change with whatever BTC remains after fees
  *
@@ -18,14 +18,7 @@
  * order keeps the approval-screen preview consistent and makes
  * test golden values stable.
  *
- * Fee + size estimation:
- *   - We run coin-select with an initial 1-input fee estimate
- *   - Re-estimate with actual input count
- *   - Re-select once with the bumped fee (a single refinement
- *     iteration is sufficient -- the size delta from an extra
- *     input is ~57.5 vbytes, which at typical fee rates of 5-30
- *     sat/vB is ~300-1700 sats; if the first selection had ANY
- *     headroom this won't need another iteration)
+ * Fee estimates are updated until all selected inputs are covered.
  */
 import * as bitcoin from "bitcoinjs-lib";
 import * as ecc from "@bitcoinerlab/secp256k1";
@@ -127,35 +120,18 @@ export async function buildUnsignedRunePsbt(
     }
   }
 
-  // First pass: assume 1 input for the fee estimate, then refine.
-  let estimatedFee = Math.ceil(estimateRuneTxSize(1) * feeRate);
-  let selection = selectUtxosForRuneSend({
-    utxos,
-    targetRuneId: runeId,
-    targetAmount: amount,
-    recipientDustSats: RUNE_OUTPUT_DUST_SATS,
-    changeDustSats: CHANGE_DUST_SATS,
-    feeSats: estimatedFee
+  const select = (feeSats: number) => selectUtxosForRuneSend({
+    utxos, targetRuneId: runeId, targetAmount: amount,
+    recipientDustSats: RUNE_OUTPUT_DUST_SATS, changeDustSats: CHANGE_DUST_SATS, feeSats,
   });
-
-  // Second pass with the actual input count. If this needs another
-  // input than the first pass picked, the larger fee (and possibly
-  // the new input's value) is reflected in the resulting selection.
-  const firstInputCount =
-    selection.runedInputs.length + selection.btcInputs.length;
-  estimatedFee = Math.ceil(estimateRuneTxSize(firstInputCount) * feeRate);
-  selection = selectUtxosForRuneSend({
-    utxos,
-    targetRuneId: runeId,
-    targetAmount: amount,
-    recipientDustSats: RUNE_OUTPUT_DUST_SATS,
-    changeDustSats: CHANGE_DUST_SATS,
-    feeSats: estimatedFee
-  });
-
-  const inputCount =
-    selection.runedInputs.length + selection.btcInputs.length;
-  const finalFee = Math.ceil(estimateRuneTxSize(inputCount) * feeRate);
+  const estimate = (count: number) => Math.ceil(estimateRuneTxSize(count) * feeRate);
+  let selection = select(estimate(1));
+  let inputCount = selection.runedInputs.length + selection.btcInputs.length;
+  while (selection.totalInputSats < RUNE_OUTPUT_DUST_SATS + CHANGE_DUST_SATS + estimate(inputCount)) {
+    selection = select(estimate(inputCount));
+    inputCount = selection.runedInputs.length + selection.btcInputs.length;
+  }
+  const finalFee = estimate(inputCount);
   const changeSats = selection.totalInputSats - RUNE_OUTPUT_DUST_SATS - finalFee;
 
   // Defense in depth: after selection + final fee, change should
@@ -171,12 +147,13 @@ export async function buildUnsignedRunePsbt(
     throw err;
   }
 
-  // Build the runestone OP_RETURN script. Pointer is set when there's
-  // leftover rune to preserve; omitted when the user sent the full
-  // input balance (no leftover, nothing to pointer).
+  // Even an exact send can leave other rune types on the same input.
+  const hasOtherRunes = selection.runedInputs.some((input) =>
+    input.runes?.some((rune) => rune.rune_id !== runeId),
+  );
   const runestoneScript = buildRunestoneOpReturn(
     [{ runeId, amount, output: 1 }],
-    selection.leftoverRune > 0n ? { pointer: 2 } : {}
+    selection.leftoverRune > 0n || hasOtherRunes ? { pointer: 2 } : {}
   );
 
   const psbt = new bitcoin.Psbt({ network });

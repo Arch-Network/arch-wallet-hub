@@ -40,6 +40,7 @@ function ChoiceCard({
         </p>
         <p className="onboarding-choice-card-sub">{sub}</p>
       </div>
+      <svg {...ICON_PROPS} aria-hidden><path d="m9 6 6 6-6 6" /></svg>
     </button>
   );
 }
@@ -64,21 +65,8 @@ export function IntentStep({ onCreate, onConnect, onRestore }: IntentStepProps) 
           </svg>
         }
         title="Create a new wallet"
-        sub="A new Bitcoin and Arch wallet that you approve with a passkey or an email code."
+        sub="Use a passkey, email, recovery phrase or another wallet."
         onClick={onCreate}
-      />
-      <ChoiceCard
-        icon={
-          <svg {...ICON_PROPS}>
-            <rect x="3" y="5" width="18" height="14" rx="2" />
-            <path d="M7 9h10" />
-            <path d="M7 13h6" />
-            <path d="M17 16l2 2 3-4" />
-          </svg>
-        }
-        title="Connect an existing wallet"
-        sub="Use Xverse, UniSat, or Phantom. You approve in that wallet; no seed phrase is needed."
-        onClick={onConnect}
       />
       <ChoiceCard
         icon={
@@ -92,6 +80,10 @@ export function IntentStep({ onCreate, onConnect, onRestore }: IntentStepProps) 
         sub="Already use Arch on another device? Verify your recovery email to add this one."
         onClick={onRestore}
       />
+      <button type="button" className="link-btn onboarding-connect" onClick={onConnect}>
+        Connect an existing wallet
+        <svg {...ICON_PROPS} aria-hidden><path d="m9 6 6 6-6 6" /></svg>
+      </button>
     </div>
   );
 }

@@ -26,9 +26,9 @@ const valuation = (overrides: Partial<PortfolioValuation>): PortfolioValuation =
 
 describe("describePortfolio", () => {
   it("never values test assets in dollars", () => {
-    const h = describePortfolio(snapshot({ network: "testnet4" }), valuation({}));
+    const h = describePortfolio(snapshot({ network: "testnet4", archLamports: 42_000_000_001 }), valuation({}));
     expect(h.tone).toBe("test");
-    expect(h.primary).toBe("0.00150000 BTC");
+    expect(h.primary).toBe("42.000000001 ARCH");
     expect(h.secondary).toBe("Test assets · no monetary value");
     expect(h.primary).not.toContain("$");
   });
@@ -46,7 +46,7 @@ describe("describePortfolio", () => {
 
   it("flags partially read Bitcoin addresses", () => {
     const h = describePortfolio(snapshot({ btcPartial: true }), valuation({}));
-    expect(h.secondary).toBe("Partial value");
+    expect(h.secondary).toContain("Partial value");
     expect(h.notes).toContain("Some Bitcoin addresses couldn't be loaded");
   });
 
@@ -65,13 +65,13 @@ describe("describePortfolio", () => {
         },
       }),
     );
-    expect(h.secondary).toBe("Partial value");
+    expect(h.secondary).toContain("Partial value");
     expect(h.notes).toContain("Excludes ARCH and 1 token with no price");
   });
 
-  it("falls back to the BTC amount when BTC has no price", () => {
+  it("keeps ARCH primary when BTC has no price", () => {
     const h = describePortfolio(snapshot({}), valuation({ btcPriced: false, totalUsd: 0 }));
-    expect(h).toMatchObject({ primary: "0.00150000 BTC", secondary: "USD price unavailable" });
+    expect(h).toMatchObject({ primary: "0 ARCH", secondary: "USD price unavailable" });
   });
 
   it("marks stale prices", () => {
@@ -81,7 +81,7 @@ describe("describePortfolio", () => {
 
   it("presents a fully priced portfolio as its value, with no performance figure", () => {
     const h = describePortfolio(snapshot({}), valuation({}));
-    expect(h).toEqual({ tone: "value", primary: "$90.00", secondary: "Portfolio value", notes: [] });
+    expect(h).toEqual({ tone: "value", primary: "0 ARCH", secondary: "Portfolio value · $90.00", notes: [] });
   });
 
   it("doesn't call a wallet empty while its tokens are unknown", () => {
@@ -99,7 +99,7 @@ describe("describePortfolio", () => {
 
   it("marks a total that leaves out unreadable tokens as partial", () => {
     const h = describePortfolio(snapshot({ tokenCount: null, tokensUnavailable: true }), valuation({}));
-    expect(h.secondary).toBe("Partial value");
+    expect(h.secondary).toBe("Partial value · $90.00");
     expect(h.notes).toContain("Token balances couldn't be loaded");
   });
 });

@@ -30,6 +30,13 @@ describe("planSendAll", () => {
     expect(plan.amountSats + plan.feeSats).toBe(plan.totalInputSats);
   });
 
+  it("skips unconfirmed and uneconomic inputs", () => {
+    const plan = planSendAll([plain(20_000, "a"), plain(1, "b"),
+      { ...plain(40_000, "c"), status: { confirmed: false } }], 10, ADDR);
+    expect(plan.inputs.map((input) => input.value)).toEqual([20_000]);
+    expect(plan.amountSats).toBe(18_890);
+  });
+
   it("recomputes the amount for a different fee rate", () => {
     const utxos = [plain(100_000, "a")];
     const slow = planSendAll(utxos, 2, ADDR);
@@ -78,7 +85,7 @@ describe("buildSendAllPsbt", () => {
     expect(Number(inputs)).toBe(100_000);
     expect(Number(outputs)).toBe(built.amountSats);
     expect(Number(inputs - outputs)).toBe(built.feeSats);
-    expect(built.feeSats).toBe(Math.ceil(estimateTxSize(2, 1) * 12));
+    expect(built.feeSats).toBe(Math.ceil(estimateTxSize(2, 1)) * 12);
   });
 
   it("fails when the address has no UTXOs", async () => {

@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { HashRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useWallet } from "../../src/hooks/useWallet";
 import { walletStore } from "../../src/state/wallet-store";
@@ -37,11 +37,9 @@ import {
   TokenList,
 } from "./pages";
 import { hasActiveRecoveryCheckpoint } from "../../src/state/recovery-session";
-import { isInSidePanel } from "../../src/utils/runtime-context";
 import { watchUserActivity, type ActivityThrottle } from "../../src/utils/user-activity";
 
 const ROUTE_STORAGE_KEY = "arch_wallet_last_route";
-const SIDE_PANEL_NOTICE_DISMISSED_KEY = "arch_wallet_sidepanel_default_notice_dismissed";
 const VALID_ROUTES = [
   "/dashboard",
   "/prime",
@@ -58,46 +56,28 @@ const VALID_ROUTES = [
 function RouteRestorer() {
   const location = useLocation();
   const navigate = useNavigate();
-  const restored = useRef(false);
+  const initial = useRef(location);
 
   useEffect(() => {
-    if (restored.current) return;
-    restored.current = true;
-    if (location.pathname.startsWith("/approve/")) return;
-    if (location.pathname.startsWith("/recover")) return;
-    if (location.pathname === "/export" || location.pathname === "/import") return;
-    // The side-panel → popup swap handoff opens this window with the
-    // intent encoded as `?...&resume=1`. If we blindly restore the
-    // last-visited route here we'd nuke those params and the popup
-    // would land on /dashboard with nothing to sign. Respect explicit
-    // navigation whenever the URL is carrying state.
-    if (
-      location.search.includes("resume=1") ||
-      location.search.includes("resumeOnboarding=")
-    ) {
-      return;
+    // A delayed storage read must never override an explicit route or a click.
+    if (initial.current.key !== location.key || location.search) return;
+    if (location.pathname !== "/" && location.pathname !== "/dashboard") return;
+    let cancelled = false;
+    async function restore() {
+      if (await hasActiveRecoveryCheckpoint()) return "/recover";
+      if (location.pathname === "/dashboard") return;
+      const saved = (await chrome.storage.local.get(ROUTE_STORAGE_KEY))[ROUTE_STORAGE_KEY];
+      return VALID_ROUTES.includes(saved) ? saved : "/dashboard";
     }
-
-    // Recovery checkpoint takes priority over the saved last-route.
-    // A closed window in the middle of the code, the wallet picker,
-    // or the password step (after the code was accepted) should land
-    // back on /recover. The checkpoint expires after 10 minutes.
-    hasActiveRecoveryCheckpoint().then((hasCheckpoint) => {
-      if (hasCheckpoint) {
-        // Preserve any pinnedExternalUserId we encoded in the
-        // checkpoint by reading it inline -- the Recover screen
-        // re-reads the checkpoint on mount and reconstructs state.
-        navigate("/recover", { replace: true });
-        return;
+    void restore().catch(() => "/dashboard").then((path) => {
+      // The browser can update the hash before React processes the route.
+      const current = window.location.hash.slice(1) || "/";
+      if (path && !cancelled && current === location.pathname) {
+        navigate(path, { replace: true });
       }
-      chrome.storage.local.get(ROUTE_STORAGE_KEY).then((result) => {
-        const saved = result[ROUTE_STORAGE_KEY];
-        if (saved && VALID_ROUTES.includes(saved) && saved !== location.pathname) {
-          navigate(saved, { replace: true });
-        }
-      });
     });
-  }, []);
+    return () => { cancelled = true; };
+  }, [location, navigate]);
 
   useEffect(() => {
     if (VALID_ROUTES.includes(location.pathname)) {
@@ -131,63 +111,6 @@ function ActivityPinger() {
     throttleRef.current?.flush();
   }, [location.pathname]);
   return null;
-}
-
-function SidePanelDefaultNotice({
-  openAs,
-  onChanged,
-}: {
-  openAs: "popup" | "sidepanel";
-  onChanged: () => Promise<void>;
-}) {
-  const [dismissed, setDismissed] = useState(true);
-  const [switching, setSwitching] = useState(false);
-
-  useEffect(() => {
-    if (!isInSidePanel() || openAs !== "sidepanel") return;
-    setDismissed(localStorage.getItem(SIDE_PANEL_NOTICE_DISMISSED_KEY) === "1");
-  }, [openAs]);
-
-  if (!isInSidePanel() || openAs !== "sidepanel" || dismissed) return null;
-
-  const dismiss = () => {
-    localStorage.setItem(SIDE_PANEL_NOTICE_DISMISSED_KEY, "1");
-    setDismissed(true);
-  };
-
-  const switchToPopup = async () => {
-    setSwitching(true);
-    try {
-      await walletStore.setOpenAs("popup");
-      dismiss();
-      await onChanged();
-    } finally {
-      setSwitching(false);
-    }
-  };
-
-  return (
-    <div className="sidepanel-default-toast" role="status">
-      <div className="sidepanel-default-toast-icon" aria-hidden="true">
-        i
-      </div>
-      <div className="sidepanel-default-toast-copy">
-        Arch Wallet now opens in the side panel by default.{" "}
-        <button type="button" onClick={switchToPopup} disabled={switching}>
-          Switch back to popup
-        </button>{" "}
-        any time from the menu.
-      </div>
-      <button
-        type="button"
-        className="sidepanel-default-toast-close"
-        aria-label="Dismiss"
-        onClick={dismiss}
-      >
-        ×
-      </button>
-    </div>
-  );
 }
 
 /** Per-route layout class -- caps form/settings widths in wide side panel. */
@@ -315,7 +238,6 @@ function AppRoutes() {
     <div className="app-container" data-network={state.network}>
       <SideNav network={state.network} />
       <div className="app-main">
-        <SidePanelDefaultNotice openAs={state.openAs} onChanged={refresh} />
         <Header
           account={activeAccount}
           accounts={state.accounts}
@@ -335,6 +257,7 @@ function AppRoutes() {
           <Suspense fallback={spinner}>
             <RouteSettle target={bodyRef} />
             <Routes>
+              <Route path="/" element={null} />
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/prime" element={<Prime />} />
               <Route path="/prime/fund" element={<PrimeFund />} />

@@ -95,7 +95,7 @@ export class SessionManager {
    * Per-session "openness gate" -- set while an open() is in-flight
    * so concurrent callers don't race to register two API keys.
    */
-  private pendingOpen: Promise<TurnkeyClient> | null = null;
+  private pendingOpen: { accountId: string; client: Promise<TurnkeyClient> } | null = null;
   /**
    * Per-context "rehydration gate" -- set while a cross-context
    * `ensureClient()` is in flight, so concurrent signers in this
@@ -166,7 +166,12 @@ export class SessionManager {
     const { account, ttlSeconds, bootstrap } = args;
     const ttl = clampTtl(ttlSeconds);
 
-    if (this.pendingOpen) return this.pendingOpen;
+    if (this.pendingOpen) {
+      if (this.pendingOpen.accountId !== account.id) {
+        throw new Error("Another wallet is signing in. Wait for it to finish and try again.");
+      }
+      return this.pendingOpen.client;
+    }
 
     if (
       this.stamper &&
@@ -176,13 +181,9 @@ export class SessionManager {
       return this.buildClient(this.stamper);
     }
 
-    if (this.currentAccountId && this.currentAccountId !== account.id) {
-      await this.close();
-    }
-
-    this.pendingOpen = this.doOpen(account, ttl, bootstrap);
+    this.pendingOpen = { accountId: account.id, client: this.doOpen(account, ttl, bootstrap) };
     try {
-      return await this.pendingOpen;
+      return await this.pendingOpen.client;
     } finally {
       this.pendingOpen = null;
     }
@@ -193,6 +194,9 @@ export class SessionManager {
     ttlSeconds: number,
     bootstrap: SessionBootstrap,
   ): Promise<TurnkeyClient> {
+    if (this.currentAccountId && this.currentAccountId !== account.id) {
+      await this.close();
+    }
     const stamper = new IndexedDbStamper();
     await stamper.init();
     // Always rotate -- a key persisted from a prior session might
@@ -274,7 +278,12 @@ export class SessionManager {
     const inMemory = this.getClient(accountId);
     if (inMemory) return inMemory;
 
-    if (this.pendingEnsure) return this.pendingEnsure;
+    if (this.pendingEnsure) {
+      // Concurrent requests can be for different accounts. Re-check the
+      // caller's account before handing out the rehydrated client.
+      await this.pendingEnsure;
+      return this.getClient(accountId);
+    }
 
     this.pendingEnsure = this.doEnsureClient(accountId);
     try {

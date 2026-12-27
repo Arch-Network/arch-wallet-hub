@@ -81,6 +81,19 @@ test.describe("Visual QA", () => {
     });
   }
 
+  test("ARCH leads the portfolio and the privacy toggle survives reopening", async () => {
+    await start();
+    await open("/dashboard");
+    await expect(popup.locator(".balance-amount")).toContainText("5.25 ARCH");
+    await expect(popup.locator(".dashboard-shell .asset-name").first()).toHaveText("Arch");
+    await popup.getByRole("button", { name: "Hide balances" }).click();
+    await popup.reload();
+    await expect(popup.locator(".balance-amount")).toHaveText("••••••");
+    await expect(popup.locator(".dashboard-shell .asset-balance").first()).toBeHidden();
+    await popup.getByRole("button", { name: "Show balances" }).click();
+    await expect(popup.locator(".dashboard-shell .asset-balance").first()).toBeVisible();
+  });
+
   test("copying the Dashboard balance yields only the formatted value", async () => {
     await start();
     await open("/dashboard");
@@ -94,7 +107,7 @@ test.describe("Visual QA", () => {
     await popup.mouse.move(box.x + box.width + 6, box.y + box.height / 2, { steps: 8 });
     await popup.mouse.up();
     const selected = await popup.evaluate(() => window.getSelection()!.toString());
-    expect(selected.trim()).toBe(value);
+    expect(selected.trim()).toBe(`${value} ARCH`);
   });
 
   test("the Testnet4 ribbon stays clear of the lock button", async () => {
@@ -145,7 +158,7 @@ test.describe("Visual QA", () => {
       const ratios: Record<string, number> = {};
 
       await open("/dashboard", state);
-      ratios["signer badge"] = await contrast(popup.locator(".account-switcher-btn .signer-badge"));
+      ratios["signer badge"] = await contrast(popup.locator(".account-switcher-btn .wallet-signer"));
       ratios["BTC icon"] = await contrast(popup.locator(".asset-icon.btc").first());
 
       await popup.goto(`${baseUrl}#/settings`);

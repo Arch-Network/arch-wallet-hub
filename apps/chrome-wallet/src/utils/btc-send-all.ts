@@ -1,3 +1,4 @@
+import { planBtcFunding } from "@arch-network/wallet-hub-sdk";
 import * as bitcoin from "bitcoinjs-lib";
 import type { BtcUtxo, IndexerClient } from "./indexer";
 import { partitionByProtection } from "./btc-protection";
@@ -5,7 +6,6 @@ import { dustThresholdForAddress } from "./btc-dust";
 import { requireRecipientAddress } from "./btc-address";
 import {
   ensureEccLib,
-  estimateTxSize,
   networkFromAddress,
   type BuildPsbtResult,
 } from "./btc-psbt";
@@ -13,12 +13,8 @@ import {
 /**
  * "Send everything" (the MAX button on a BTC send).
  *
- * A regular send picks coins for a fixed amount and adds change, so a
- * MAX that typed the whole balance into the amount field could never
- * leave room for the fee. Here the amount is derived instead: every
- * spendable UTXO goes in, a single recipient output comes out, and the
- * recipient gets `total - fee(N inputs, 1 output)` at the chosen rate.
- * There is no change output.
+ * Pay one recipient with no change. Exclude inputs that cost more to
+ * spend than they contribute, including the fee for each extra input.
  *
  * Protected UTXOs (inscriptions, runes, pending runes) are left alone,
  * the same as in `selectUtxos`.
@@ -26,6 +22,7 @@ import {
 
 export interface SendAllPlan {
   inputs: BtcUtxo[];
+  vsize: number;
   totalInputSats: number;
   amountSats: number;
   feeSats: number;
@@ -38,9 +35,10 @@ function codedError(message: string, code: string, extra: Record<string, unknown
 }
 
 /** Pure planning step; `buildSendAllPsbt` is the production entry. */
-export function planSendAll(utxos: BtcUtxo[], feeRate: number, toAddress: string): SendAllPlan {
+export function planSendAll(utxos: BtcUtxo[], feeRate: number, toAddress: string, network = networkFromAddress(toAddress)): SendAllPlan {
   if (!(feeRate > 0)) throw codedError("Invalid fee rate", "INVALID_FEE_RATE");
-  const { spendable, spendableSats, protectedSats } = partitionByProtection(utxos);
+  const funds = partitionByProtection(utxos.filter((u) => u.status?.confirmed !== false));
+  const { spendable, spendableSats, protectedSats } = funds;
 
   if (spendable.length === 0) {
     if (protectedSats > 0) {
@@ -53,8 +51,12 @@ export function planSendAll(utxos: BtcUtxo[], feeRate: number, toAddress: string
     throw codedError("No spendable BTC on this address", "NO_UTXOS");
   }
 
-  const feeSats = Math.ceil(estimateTxSize(spendable.length, 1) * feeRate);
-  const amountSats = spendableSats - feeSats;
+  ensureEccLib();
+  const { selected, totalInput, amountSats, feeSats, vsize } = planBtcFunding(funds, "max", {
+    feeRate,
+    recipientScriptBytes: bitcoin.address.toOutputScript(toAddress, network).length,
+    changeDust: 330, // MAX produces no change.
+  });
   const dust = dustThresholdForAddress(toAddress);
   if (amountSats < dust) {
     throw codedError(
@@ -66,7 +68,7 @@ export function planSendAll(utxos: BtcUtxo[], feeRate: number, toAddress: string
     );
   }
 
-  return { inputs: spendable, totalInputSats: spendableSats, amountSats, feeSats };
+  return { inputs: selected, totalInputSats: totalInput, amountSats, feeSats, vsize };
 }
 
 export interface BuildSendAllParams {
@@ -88,7 +90,7 @@ export async function buildSendAllPsbt(params: BuildSendAllParams): Promise<Buil
     throw codedError("No UTXOs available for this address", "NO_UTXOS");
   }
 
-  const plan = planSendAll(utxos, feeRate, toAddress);
+  const plan = planSendAll(utxos, feeRate, toAddress, network);
 
   const psbt = new bitcoin.Psbt({ network });
   const fromScript = bitcoin.address.toOutputScript(fromAddress, network);
@@ -111,5 +113,6 @@ export async function buildSendAllPsbt(params: BuildSendAllParams): Promise<Buil
     feeRate,
     changeSats: 0,
     inputCount: plan.inputs.length,
+    vsize: plan.vsize,
   };
 }

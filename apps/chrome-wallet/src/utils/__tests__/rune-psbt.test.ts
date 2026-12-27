@@ -251,3 +251,15 @@ describe("estimateRuneTxSize", () => {
     expect(s).toBeLessThan(260);
   });
 });
+
+it("returns other runes to the sender even when sending the full target balance", async () => {
+  const utxo = makeUtxo("a", 0, 10000, {
+    runes: [{ rune_id: RUNE_A, amount: "100" }, { rune_id: "44:2", amount: "1" }],
+  });
+  const result = await buildUnsignedRunePsbt({
+    indexer: mockIndexer([utxo]), fromAddress: FROM, toAddress: TO, runeId: RUNE_A, amount: 100n,
+  });
+  expect(result.runestoneScriptHex).toBe(bytesToHex(buildRunestoneOpReturn(
+    [{ runeId: RUNE_A, amount: 100n, output: 1 }], { pointer: 2 },
+  )));
+});

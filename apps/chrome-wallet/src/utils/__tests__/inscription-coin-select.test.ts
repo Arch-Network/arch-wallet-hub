@@ -210,3 +210,10 @@ describe("selectUtxosForInscriptionSend — error paths", () => {
     }
   });
 });
+
+it("does not send a second inscription on the same output", () => {
+  const input = utxo("shared", 0, 10000, { inscriptions: [{ id: INSC_ID }, { id: "second" }] });
+  expect(() => selectUtxosForInscriptionSend({
+    utxos: [input, utxo("fee", 0, 2000)], inscriptionId: INSC_ID, feeSats: 500,
+  })).toThrow(/other collectibles/);
+});

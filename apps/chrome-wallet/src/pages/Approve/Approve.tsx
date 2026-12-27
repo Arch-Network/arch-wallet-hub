@@ -758,7 +758,7 @@ function AccountPicker({
 }
 
 function identityAddressLabel(account: WalletAccount, network: NetworkId): string {
-  const address = identityAddress(account, network);
+  const address = account.archAddress || identityAddress(account, network);
   return address ? truncateAddress(address, 8) : "not linked on this network";
 }
 
@@ -801,9 +801,15 @@ function ConnectNetworkCard({
           </button>
         )}
       </div>
+      {account?.archAddress && (
+        <div style={{ marginTop: 10 }}>
+          <div className="input-label">Arch address shared with this site</div>
+          <div className="mono" style={{ fontSize: 11, overflowWrap: "anywhere" }}>{account.archAddress}</div>
+        </div>
+      )}
       {previewAddress && (
         <div style={{ marginTop: 10 }}>
-          <div className="input-label">Address this site will see</div>
+          <div className="input-label">Bitcoin address shared with this site</div>
           <div className="mono" style={{ fontSize: 11, wordBreak: "break-all" }}>
             {previewAddress}
           </div>
