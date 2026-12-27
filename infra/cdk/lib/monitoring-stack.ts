@@ -14,6 +14,7 @@ import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import * as sqs from "aws-cdk-lib/aws-sqs";
 import { Construct } from "constructs";
 import { ApiErrorAlarms } from "./api-error-alarms";
+import { SecurityEvents } from "./security-events";
 import { SlackAlerts } from "./slack-alerts";
 import { UserReports } from "./user-reports";
 
@@ -354,6 +355,12 @@ export class WalletHubMonitoringStack extends cdk.Stack {
     });
 
     new ApiErrorAlarms(this, "ApiErrorAlarms", {
+      logGroupName: LIVE_LOG_GROUPS[0],
+      topic,
+      slackTopic: slack?.topic,
+    });
+
+    new SecurityEvents(this, "SecurityEvents", {
       logGroupName: LIVE_LOG_GROUPS[0],
       topic,
       slackTopic: slack?.topic,

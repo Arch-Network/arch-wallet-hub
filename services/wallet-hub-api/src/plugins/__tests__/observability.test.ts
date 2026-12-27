@@ -55,6 +55,7 @@ describe("observability request.completed hook", () => {
     expect(rec.statusCode).toBe(200);
     expect(typeof rec.responseTimeMs).toBe("number");
     expect(typeof rec.remoteAddress).toBe("string");
+    expect(typeof rec.userAgent).toBe("string");
 
     await app.close();
   });
@@ -159,6 +160,15 @@ describe("request ids", () => {
     expect(completed()[0]).toMatchObject({
       msg: "request.completed",
       remoteAddress: "186.244.247.117",
+    });
+    await app.inject({
+      method: "GET",
+      url: "/ping",
+      remoteAddress: "186.244.247.117",
+      headers: { "user-agent": "Mozilla/5.0 probe" },
+    });
+    expect(completed()[1]).toMatchObject({
+      userAgent: "Mozilla/5.0 probe",
     });
     await app.close();
   });

@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { FastifyPluginAsync } from "fastify";
 import fp from "fastify-plugin";
+import { clientUserAgent } from "../security/events.js";
+import { noteNotFound } from "../security/routeScan.js";
 
 export const REQUEST_ID_HEADER = "x-request-id";
 
@@ -57,10 +59,15 @@ const observabilityPlugin: FastifyPluginAsync = async (server) => {
         // `request.ip` honors trustProxy, so this is the caller rather than
         // the load balancer. The ServerErrors alarm counts this line; the
         // address has to be on it to group a burst by client.
-        remoteAddress: request.ip
+        remoteAddress: request.ip,
+        // RouteScan pages currently omit the caller. Keep UA on the
+        // same line the 404 alarm counts so a Logs Insights query
+        // grouped by remoteAddress can show who walked the paths.
+        userAgent: clientUserAgent(request)
       },
       "request.completed"
     );
+    if (reply.statusCode === 404) noteNotFound(request);
   });
 };
 
