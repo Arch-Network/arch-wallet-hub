@@ -1,10 +1,13 @@
-/** Lead with native ARCH. The secondary line distinguishes the priced
- * portfolio from the native balance and never values testnet assets. */
-import CopyButton from "./CopyButton";
+/**
+ * Home-screen headline. The wording comes from `describePortfolio`:
+ * test assets are shown in BTC with no dollar value, an unreadable
+ * balance says so (with Retry) instead of showing zero, and priced
+ * totals name what they leave out. No 24h change is shown.
+ */
+
 import { useEffect, useState } from "react";
 import { valuatePortfolio, type PortfolioValuation } from "../utils/prices";
 import { describePortfolio, type HoldingsSnapshot } from "../utils/portfolio-summary";
-
 import { formatUsd } from "../utils/format";
 import RollingNumber from "./motion/RollingNumber";
 
@@ -47,14 +50,11 @@ export function formatAllocationSummary(segments: AllocationSegment[]): string {
 interface PortfolioHeroProps {
   snapshot: HoldingsSnapshot;
   tokens: { mint: string; balance: number; decimals: number }[];
-  address?: string;
-  hidden: boolean;
-  onToggle: () => void;
   refreshing: boolean;
   onRefresh: () => void;
 }
 
-export default function PortfolioHero({ snapshot, tokens, address, hidden, onToggle, refreshing, onRefresh }: PortfolioHeroProps) {
+export default function PortfolioHero({ snapshot, tokens, refreshing, onRefresh }: PortfolioHeroProps) {
   const [valuation, setValuation] = useState<PortfolioValuation | null>(null);
   const { network, btcSats, archLamports } = snapshot;
 
@@ -79,36 +79,21 @@ export default function PortfolioHero({ snapshot, tokens, address, hidden, onTog
   }, [btcSats, archLamports, tokens, network]);
 
   const headline = describePortfolio(snapshot, valuation);
-  const showUsdValuation = !hidden && network === "mainnet" && headline.secondary.includes("$");
+  const showUsdValuation = network === "mainnet" && headline.primary.startsWith("$");
   const allocationSegments = showUsdValuation ? computeAllocationSegments(valuation) : [];
   const allocationSummary = allocationSegments.length > 0 ? formatAllocationSummary(allocationSegments) : "";
-
-  const hasAmount = headline.primary.endsWith(" ARCH");
-  const amount = hasAmount ? headline.primary.slice(0, -5) : headline.primary;
 
   return (
     <div
       className="balance-hero"
       data-tone={headline.tone}
-      data-long={amount.length > 12}
+      data-unit={headline.primary.startsWith("$") ? "usd" : "text"}
     >
-      <svg className="balance-art" viewBox="0 0 236 152" fill="none" aria-hidden="true">
-        {Array.from({ length: 26 }, (_, i) => (
-          <path key={i} stroke="currentColor" strokeWidth="1.1"
-            d={`M ${-5 + i * 5} 165 L ${99 + i * 2} ${20 + i * 4}
-                q 13 -19 26 0 L ${248 - i * 2} 165`} />
-        ))}
-      </svg>
-      <div className="balance-tools">
-        <span>Arch balance</span>
-        <button className="balance-visibility" onClick={onToggle}
-          aria-label={hidden ? "Show balances" : "Hide balances"} aria-pressed={hidden}>
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
-            <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" />
-            <circle cx="12" cy="12" r="3" />
-            {hidden && <path d="M3 3l18 18" />}
-          </svg>
-        </button>
+      <div className="balance-amount">
+        <RollingNumber value={headline.primary} />
+      </div>
+      <div className="balance-label">
+        <span>{headline.secondary}</span>
         <button
           className="refresh-btn"
           onClick={onRefresh}
@@ -134,12 +119,7 @@ export default function PortfolioHero({ snapshot, tokens, address, hidden, onTog
             </svg>
           </span>
         </button>
-        {address && <CopyButton text={address} label="Copy Arch address" className="copy-arch" />}
       </div>
-      <div className="balance-amount" title={hidden ? undefined : headline.primary}>
-        {hidden ? "••••••" : <><RollingNumber value={amount} ariaLabel={headline.primary} />{hasAmount && <span className="balance-unit" aria-hidden="true"> ARCH</span>}</>}
-      </div>
-      <div className="balance-label">{hidden && headline.secondary.includes("$") ? "Portfolio value hidden" : headline.secondary}</div>
       {allocationSegments.length > 0 && (
         <div
           className="balance-allocation"

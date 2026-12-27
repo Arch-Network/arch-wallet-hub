@@ -6,8 +6,7 @@
  */
 import type { NetworkId } from "../state/types";
 import type { PortfolioValuation } from "./prices";
-import { formatUsd } from "./format";
-import { rawTokenAmountToInput } from "./send-amounts";
+import { formatBtc, formatUsd } from "./format";
 
 export interface HoldingsSnapshot {
   network: NetworkId;
@@ -63,7 +62,6 @@ export function describePortfolio(
     };
   }
 
-  const primary = archLamports === null ? "—" : `${rawTokenAmountToInput(String(archLamports), 9)} ARCH`;
   const notes: string[] = [];
   if (btcSats === null) notes.push("Bitcoin balance couldn't be loaded");
   else if (snapshot.btcPartial) notes.push("Some Bitcoin addresses couldn't be loaded");
@@ -73,13 +71,13 @@ export function describePortfolio(
   // Unknown tokens are not "no tokens": a token-only wallet must not read as empty.
   const isEmpty = (btcSats ?? 0) === 0 && (archLamports ?? 0) === 0 && snapshot.tokenCount === 0;
   if (isEmpty && notes.length === 0) {
-    return { tone: "empty", primary, secondary: "No assets yet", notes };
+    return { tone: "empty", primary: formatBtc(0), secondary: "No assets yet", notes };
   }
 
   if (snapshot.network !== "mainnet") {
     return {
       tone: "test",
-      primary,
+      primary: btcSats === null ? "—" : formatBtc(btcSats),
       secondary: "Test assets · no monetary value",
       notes,
     };
@@ -88,22 +86,19 @@ export function describePortfolio(
   if (!valuation || ((btcSats ?? 0) > 0 && !valuation.btcPriced)) {
     return {
       tone: "value",
-      primary,
+      primary: btcSats === null ? "—" : formatBtc(btcSats),
       secondary: "USD price unavailable",
       notes,
     };
   }
 
   const unpriced = unpricedNote(snapshot, valuation);
-  if (unpriced && valuation.totalUsd === 0) {
-    return { tone: "value", primary, secondary: "USD price unavailable", notes };
-  }
   if (unpriced) notes.push(unpriced);
   if (valuation.stale && valuation.pricedAt !== null) notes.push(`Prices from ${timeOf(valuation.pricedAt)}`);
   return {
     tone: "value",
-    primary,
-    secondary: `${notes.length ? "Partial value" : "Portfolio value"} · ${formatUsd(valuation.totalUsd)}`,
+    primary: formatUsd(valuation.totalUsd),
+    secondary: notes.length ? "Partial value" : "Portfolio value",
     notes,
   };
 }

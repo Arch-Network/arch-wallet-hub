@@ -20,8 +20,7 @@ import { fetchBtcHoldings, type AddressSats } from "../../utils/btc-holdings";
 import { resolveAccountAddresses } from "../../state/account-addresses";
 import { rememberShownError } from "../../utils/hub-error";
 import { hubRetryAfterMs } from "../../utils/hub-rate-limit";
-import { localArchAddress } from "../../utils/account-arch-address";
-import { withStandardLocalKey } from "../../state/local-account-keys";
+import { deriveArchAccountAddress } from "../../utils/sdk";
 import { formatBtc, formatBtcAmount, formatArchAmount, timestampToMs, formatBtcUsd, formatUsd } from "../../utils/format";
 import { tokenUsdValue, usdPerUnitForMint } from "../../utils/token-usd";
 import { enrichIndexerTokens, type EnrichedToken } from "../../utils/enrich-token";
@@ -329,16 +328,7 @@ export default function Dashboard() {
   // every time the dashboard re-renders for unrelated state.
   const [thumbIndexer, setThumbIndexer] = useState<IndexerClient | null>(null);
   const [archLamports, setArchLamports] = useState<number | null>(null);
-  const archAddress = activeAccount ? localArchAddress(withStandardLocalKey(activeAccount, state.network)) : "";
-  const [hidden, setHidden] = useState(() => {
-    try { return window.localStorage?.getItem("arch_hide_balances") === "1"; }
-    catch { return false; }
-  });
-  const toggleBalances = () => {
-    try { window.localStorage?.setItem("arch_hide_balances", hidden ? "0" : "1"); }
-    catch { /* Keep the toggle usable when storage is unavailable. */ }
-    setHidden(!hidden);
-  };
+  const [archAddress, setArchAddress] = useState<string>("");
   const [tokens, setTokens] = useState<TokenBalance[] | null>(null);
   const [recentTxs, setRecentTxs] = useState<RecentTx[] | null>(null);
 
@@ -393,7 +383,9 @@ export default function Dashboard() {
       return;
     }
     const inputAddr = activeAccount.btcAddress;
-    const archAddr = archAddress;
+    const archAddr =
+      activeAccount.archAddress ||
+      (activeAccount.publicKeyHex ? deriveArchAccountAddress(activeAccount.publicKeyHex) : "");
     const addresses = resolveAccountAddresses(activeAccount, state.network);
     const fetchKey = `${state.network}:${activeAccount.id}:${inputAddr}:${archAddr}:${btcAddressKey}`;
     const now = Date.now();
@@ -421,6 +413,7 @@ export default function Dashboard() {
       setRunes(null);
       setInscriptions(null);
       setRecentTxs(null);
+      setArchAddress("");
       setAirdropLoading(false);
       setBusyRetryAt(null);
       setOverviewLoaded(false);
@@ -501,6 +494,7 @@ export default function Dashboard() {
       }
 
       const lamports = overview?.arch?.account?.lamports_balance ?? 0;
+      const archAddr = activeAccount.archAddress ?? overview?.archAccountAddress ?? "";
       if (!btcUnknown) {
         setBtcBalance(holdings.confirmed);
         setBtcPending(holdings.pending);
@@ -508,6 +502,7 @@ export default function Dashboard() {
         setBtcByAddress(holdings.byAddress);
       }
       if (!archUnknown) setArchLamports(lamports);
+      setArchAddress(archAddr);
       setOverviewLoaded(true);
 
       // Fetch aggregated rune balances in parallel with the rest of
@@ -690,7 +685,7 @@ export default function Dashboard() {
   }, [
     activeAccount?.id,
     activeAccount?.btcAddress,
-    archAddress,
+    activeAccount?.archAddress,
     activeAccount?.publicKeyHex,
     btcAddressKey,
     markDashboardLoaded,
@@ -807,9 +802,6 @@ export default function Dashboard() {
             tokenCount: tokens === null ? null : tokens.length,
             tokensUnavailable: showTokensError,
           }}
-          hidden={hidden}
-          onToggle={toggleBalances}
-          address={archAddress}
           tokens={heroTokens}
           refreshing={refreshing}
           onRefresh={handleRefresh}
@@ -818,7 +810,7 @@ export default function Dashboard() {
         <SkeletonBalance />
       )}
 
-      <div className="dashboard-shell" data-private={hidden}>
+      <div className="dashboard-shell">
       {error && <ErrorBanner message={error} />}
       {busySeconds !== null && (
         <div className="warning-banner">
@@ -892,6 +884,72 @@ export default function Dashboard() {
       <div className="section">
         <div className="section-title">Assets</div>
         <div className="card holdings">
+          {/* Bitcoin -- the hero asset. Always shown, even for a
+              brand-new BTC-only wallet. Carries the optional
+              pending/locked breakdown. */}
+          {balancesReady ? (
+            <div className={`asset-row btc-row ${btcPending !== 0 ? "has-pending" : ""}`}>
+              <div className="btc-row-head">
+                <div className="asset-icon btc">₿</div>
+                <div className="asset-info">
+                  <div className="asset-name">Bitcoin</div>
+                  <div className="asset-sub">BTC</div>
+                </div>
+                <div className="asset-balance-group">
+                  {btcBalance === null ? (
+                    <div className="asset-balance is-unavailable">Unavailable</div>
+                  ) : (
+                    <>
+                      <div className="asset-balance">{formatBtcAmount(btcBalance + btcPending)}</div>
+                      {formatBtcUsd(btcBalance + btcPending, btcUsd) && (
+                        <div className="asset-balance-usd">
+                          {formatBtcUsd(btcBalance + btcPending, btcUsd)}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+              {(btcPending !== 0 || btcProtected > 0 || btcAddresses.records.length > 1) && (
+                <div className="btc-breakdown">
+                  {activeAccount && (
+                    <BtcAddressBreakdown
+                      records={btcAddresses.records}
+                      byAddress={btcByAddress}
+                      identity={btcAddresses.identity}
+                      signerLabel={signerInfo(activeAccount).label}
+                    />
+                  )}
+                  {btcPending !== 0 && (
+                    <>
+                      <div className="btc-breakdown-row">
+                        <span className="btc-breakdown-label">Confirmed</span>
+                        <span className="btc-breakdown-value">{formatBtcAmount(btcBalance ?? 0)}</span>
+                      </div>
+                      <div className="btc-breakdown-row">
+                        <span className="btc-breakdown-label">Pending</span>
+                        <span className={`btc-breakdown-value is-pending ${btcPending > 0 ? "incoming" : "outgoing"}`}>
+                          {btcPending > 0 ? "+" : ""}{(btcPending / 1e8).toFixed(8)}
+                        </span>
+                      </div>
+                    </>
+                  )}
+                  {btcProtected > 0 && (
+                    <div
+                      className="btc-breakdown-row is-locked"
+                      title="Locked in Ordinal inscriptions and/or Rune balances. These outputs are excluded from BTC sends to prevent accidental loss."
+                    >
+                      <span className="btc-breakdown-label">Locked in inscriptions/runes</span>
+                      <span className="btc-breakdown-value">{formatBtcAmount(btcProtected)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <SkeletonAssetRow />
+          )}
+
           {/* Arch */}
           {balancesReady ? (
             <div className="asset-row">
@@ -997,69 +1055,6 @@ export default function Dashboard() {
               ? <SectionError message="Couldn't load tokens" onRetry={retryLoad} />
               : <SkeletonAssetRow />
           }
-
-          {balancesReady ? (
-            <div className={`asset-row btc-row ${btcPending !== 0 ? "has-pending" : ""}`}>
-              <div className="btc-row-head">
-                <div className="asset-icon btc">₿</div>
-                <div className="asset-info">
-                  <div className="asset-name">Bitcoin</div>
-                  <div className="asset-sub">BTC</div>
-                </div>
-                <div className="asset-balance-group">
-                  {btcBalance === null ? (
-                    <div className="asset-balance is-unavailable">Unavailable</div>
-                  ) : (
-                    <>
-                      <div className="asset-balance">{formatBtcAmount(btcBalance + btcPending)}</div>
-                      {formatBtcUsd(btcBalance + btcPending, btcUsd) && (
-                        <div className="asset-balance-usd">
-                          {formatBtcUsd(btcBalance + btcPending, btcUsd)}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
-              {(btcPending !== 0 || btcProtected > 0 || btcAddresses.records.length > 1) && (
-                <div className="btc-breakdown">
-                  {activeAccount && (
-                    <BtcAddressBreakdown
-                      records={btcAddresses.records}
-                      byAddress={btcByAddress}
-                      identity={btcAddresses.identity}
-                      signerLabel={signerInfo(activeAccount).label}
-                    />
-                  )}
-                  {btcPending !== 0 && (
-                    <>
-                      <div className="btc-breakdown-row">
-                        <span className="btc-breakdown-label">Confirmed</span>
-                        <span className="btc-breakdown-value">{formatBtcAmount(btcBalance ?? 0)}</span>
-                      </div>
-                      <div className="btc-breakdown-row">
-                        <span className="btc-breakdown-label">Pending</span>
-                        <span className={`btc-breakdown-value is-pending ${btcPending > 0 ? "incoming" : "outgoing"}`}>
-                          {btcPending > 0 ? "+" : ""}{(btcPending / 1e8).toFixed(8)}
-                        </span>
-                      </div>
-                    </>
-                  )}
-                  {btcProtected > 0 && (
-                    <div
-                      className="btc-breakdown-row is-locked"
-                      title="Locked in Ordinal inscriptions and/or Rune balances. These outputs are excluded from BTC sends to prevent accidental loss."
-                    >
-                      <span className="btc-breakdown-label">Locked in inscriptions/runes</span>
-                      <span className="btc-breakdown-value">{formatBtcAmount(btcProtected)}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          ) : (
-            <SkeletonAssetRow />
-          )}
 
           {/* Runes -- Bitcoin-native fungible tokens. Each row
               deep-links into the rune send flow. Omitted for the

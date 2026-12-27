@@ -122,14 +122,14 @@ export default function AddWatch() {
             <div>
               <strong>{preview.label}</strong>
             </div>
+            <div className="mono" style={{ marginTop: 4, fontSize: 11 }}>
+              BTC: {truncateAddress(preview.btcAddress)}
+            </div>
             {preview.archAddress && (
               <div className="mono" style={{ fontSize: 11 }}>
                 Arch: {truncateAddress(preview.archAddress)}
               </div>
             )}
-            <div className="mono" style={{ marginTop: 4, fontSize: 11 }}>
-              BTC: {truncateAddress(preview.btcAddress)}
-            </div>
             <div
               style={{
                 marginTop: 6,

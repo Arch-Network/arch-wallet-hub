@@ -254,7 +254,7 @@ export default function SendInscription() {
     let stage: "sign" | "broadcast" = "sign";
     try {
       if (
-        (isExternalAccount(activeAccount) || activeAccount.authMethod === "passkey" || activeAccount.authMethod === "wallet") &&
+        isExternalAccount(activeAccount) &&
         (await reopenForExternalSigning(`/send-inscription/${encodeURIComponent(inscriptionId)}`))
       ) {
         return;

@@ -414,7 +414,7 @@ test.describe("Chrome wallet functional flows", () => {
     await openSend(popup, baseUrl);
 
     await popup.getByRole("button", { name: /arch/i }).first().click();
-    await popup.getByPlaceholder("Arch address or .arch name").fill("nobody-e2e.arch");
+    await popup.getByPlaceholder("Base58 address").fill("nobody-e2e.arch");
     await popup.getByPlaceholder("0.00").fill("0.001");
     await expect(popup.getByText(/Unresolved name or invalid Arch address/i)).toBeVisible({
       timeout: 10_000,
@@ -427,7 +427,7 @@ test.describe("Chrome wallet functional flows", () => {
     await openSend(popup, baseUrl);
 
     await popup.getByRole("button", { name: /arch/i }).first().click();
-    await popup.getByPlaceholder("Arch address or .arch name").fill(ACCOUNT.archAddress);
+    await popup.getByPlaceholder("Base58 address").fill(ACCOUNT.archAddress);
     await expect(popup.getByText(new RegExp(`Address:\\s*${ACCOUNT.archAddress}`))).toBeVisible({
       timeout: 10_000,
     });
@@ -437,29 +437,16 @@ test.describe("Chrome wallet functional flows", () => {
     await popup.goto(baseUrl);
     await seedWallet(popup);
 
-    const dapp = await openDapp(context, "toolbar");
+    const dapp = await openDapp(context);
 
-    const toolbarText = () => popup.evaluate(() =>
-      chrome.extension.getViews({ type: "popup" })[0]?.document.body?.innerText ?? "",
-    );
-    const windowCount = () => popup.evaluate(async () => (await chrome.windows.getAll()).length);
-    const clickAction = async (selector: string) => {
-      await expect.poll(() => popup.evaluate((selector) => {
-        const view = chrome.extension.getViews({ type: "popup" })[0];
-        const button = view?.document.querySelector<HTMLButtonElement>(selector);
-        if (!button || button.disabled) return false;
-        button.click();
-        return true;
-      }, selector)).toBe(true);
-    };
-    const before = await windowCount();
+    const approvalOpened = context.waitForEvent("page");
     await dapp.evaluate(() => {
       (window as any).__connect = (window as any).arch.connect();
     });
-    await expect.poll(toolbarText).toMatch(/wants to connect/i);
-    expect(await toolbarText()).toContain("e2e-dapp.test");
-    expect(await windowCount()).toBe(before);
-    await clickAction(".approve-footer .btn-primary");
+    const approval = await approvalOpened;
+    await approval.waitForLoadState("domcontentloaded");
+    await expect(approval.getByText(/wants to connect/i)).toBeVisible();
+    await approval.getByRole("button", { name: "Approve" }).click();
     await expect.poll(() => dapp.evaluate(() => (window as any).__connect)).toEqual({
       address: ACCOUNT.btcAddress,
       publicKey: ACCOUNT.publicKeyHex,
@@ -467,28 +454,18 @@ test.describe("Chrome wallet functional flows", () => {
       kind: ACCOUNT.kind,
       network: "testnet4",
     });
-    await expect.poll(toolbarText).toBe("");
 
+    const rejectOpened = context.waitForEvent("page");
     await dapp.evaluate(() => {
       (window as any).__sign = (window as any).arch.signMessage(new Uint8Array([1, 2, 3])).catch(
         (error: Error) => error.message,
       );
     });
-    await expect.poll(toolbarText).toMatch(/sign message/i);
-    expect(await windowCount()).toBe(before);
-    await clickAction(".approve-footer .btn-secondary");
+    const rejectApproval = await rejectOpened;
+    await rejectApproval.waitForLoadState("domcontentloaded");
+    await expect(rejectApproval.getByText(/sign message/i)).toBeVisible();
+    await rejectApproval.getByRole("button", { name: "Reject" }).click();
     await expect.poll(() => dapp.evaluate(() => (window as any).__sign)).toMatch(/user rejected/i);
-    await expect.poll(toolbarText).toBe("");
-
-    // Closing Chrome's toolbar action must also release the dapp request.
-    await dapp.evaluate(() => {
-      (window as any).__dismiss = (window as any).arch.signMessage(new Uint8Array([4])).catch(
-        (error: Error) => error.message,
-      );
-    });
-    await expect.poll(toolbarText).toMatch(/sign message/i);
-    await popup.evaluate(() => chrome.extension.getViews({ type: "popup" })[0].close());
-    await expect.poll(() => dapp.evaluate(() => (window as any).__dismiss)).toMatch(/user rejected/i);
   });
 
   test("a page open across an extension update keeps its wallet bridge", async () => {

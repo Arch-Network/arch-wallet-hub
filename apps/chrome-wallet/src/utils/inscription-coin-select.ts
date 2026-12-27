@@ -131,15 +131,6 @@ export function selectUtxosForInscriptionSend(
     throw new InscriptionNotFoundError(inscriptionId);
   }
 
-  // Output zero transfers this entire input. Never include a second
-  // collectible or silently substitute a stale satpoint.
-  const ids = inscribedUtxo.inscriptions;
-  if (!ids?.some((item) => item.id === inscriptionId)) {
-    throw new InscriptionNotFoundError(inscriptionId);
-  }
-  if (ids.length !== 1 || inscribedUtxo.runes?.length || inscribedUtxo.risky_runes?.length) {
-    throw new Error("This output contains other collectibles. Sending it would transfer those assets too.");
-  }
   const inscribedValueSats = inscribedUtxo.value;
 
   // Plain BTC only: spendable subset (no inscriptions, no runes, no

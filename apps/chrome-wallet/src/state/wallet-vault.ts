@@ -101,7 +101,7 @@ async function savePlaintextState(state: StoredState): Promise<void> {
   // keystore write so the Unlock screen never gets stale gating
   // information. Best-effort: hint write failures don't fail the
   // real save.
-  await writeAccountHints(state);
+  void writeAccountHints(state);
   // Mirror connected origins into the index the service worker reads
   // while locked (see connected-origins-index.ts).
   await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
@@ -214,7 +214,7 @@ export const walletVault = {
     };
     await withKeystoreLock(async () => {
       await keystore.seal(password, initial);
-      await writeAccountHints(initial);
+      void writeAccountHints(initial);
       await clearConnectedOriginsIndex();
     });
     return publicState(initial);
@@ -230,7 +230,7 @@ export const walletVault = {
     state.locked = false;
     await withKeystoreLock(async () => {
       await keystore.seal(password, state);
-      await writeAccountHints(state);
+      void writeAccountHints(state);
       await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
     });
     return publicState(state);
@@ -353,7 +353,7 @@ export const walletVault = {
       // "forget this wallet on this device" means when no accounts
       // remain, and it routes the next app boot to Onboarding.
       await keystore.wipe();
-      await writeAccountHints(null);
+      void writeAccountHints(null);
       await clearConnectedOriginsIndex();
       return "wiped";
     });
@@ -481,7 +481,7 @@ export const walletVault = {
     state.locked = false;
     if (migrated) return publicState(await persistMigration());
     // Builds the index and the hints for installs that predate them.
-    await writeAccountHints(state);
+    void writeAccountHints(state);
     await syncConnectedOriginsIndex(Object.keys(state.connectedSites ?? {}));
     return publicState(state);
   },
@@ -735,7 +735,7 @@ export const walletVault = {
   async reset(): Promise<void> {
     await withKeystoreLock(async () => {
       await keystore.wipe();
-      await writeAccountHints(null);
+      void writeAccountHints(null);
       await clearConnectedOriginsIndex();
     });
     // Start the next onboarding as a new Hub user. See rotateInstallId.

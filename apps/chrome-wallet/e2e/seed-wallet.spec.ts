@@ -140,7 +140,6 @@ test.describe("Recovery-phrase wallets", () => {
 
   async function expectReceive(btcAddress: string, archAddress: string): Promise<void> {
     await popup.goto(`${baseUrl}#/receive`);
-    await expect(popup.getByRole("tab", { name: "Arch" })).toHaveAttribute("aria-selected", "true");
     await popup.getByRole("tab", { name: "Bitcoin" }).click();
     await expect(popup.locator(".receive-address-text")).toHaveText(btcAddress);
     await popup.getByRole("tab", { name: "Arch" }).click();
@@ -294,7 +293,7 @@ test.describe("Recovery-phrase wallets", () => {
 
     await popup.goto(`${baseUrl}#/send`);
     await popup.getByRole("button", { name: /arch/i }).first().click();
-    await popup.getByPlaceholder(/^Arch address/).fill(ARCH_RECIPIENT);
+    await popup.getByPlaceholder("Base58 address").fill(ARCH_RECIPIENT);
     await popup.getByPlaceholder("0.00").fill("0.001");
     await popup.getByRole("button", { name: "Review" }).click();
     await popup.locator("button.btn-primary").last().click();
@@ -367,7 +366,7 @@ test.describe("Recovery-phrase wallets", () => {
     await popup.getByRole("button", { name: "Hide recovery phrase" }).click();
     await expect(popup.locator("body")).not.toContainText("abandon");
     await clickAway(popup);
-    expect(popup.isClosed()).toBe(false);
+    await expect.poll(() => popup.isClosed()).toBe(true);
   });
 
   test("clicking away while backing up a new phrase keeps the window and the phrase", async () => {
@@ -385,13 +384,13 @@ test.describe("Recovery-phrase wallets", () => {
     expect(await readPhrase(popup)).toBe(phrase);
   });
 
-  test("a setup tab stays available when switching tabs before choosing a phrase", async () => {
+  test("clicking away before a phrase is chosen still closes the window", async () => {
     await startHub();
     await popup.goto(baseUrl);
     await expect(popup.locator(".onboarding-choice-card-title").first()).toBeVisible();
     await popup.waitForTimeout(1_000);
     await clickAway(popup);
-    expect(popup.isClosed()).toBe(false);
+    await expect.poll(() => popup.isClosed()).toBe(true);
   });
 
   test("adding a phrase to an existing install finishes on the dashboard", async () => {

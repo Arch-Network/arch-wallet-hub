@@ -28,7 +28,7 @@ import {
 import { deriveArchAccountAddress, getClient, getExternalUserId } from "../../utils/sdk";
 import { ensureHubSession } from "../../utils/hub-session";
 import { readHubToken } from "../../utils/hub-session-store";
-import { isInSidePanel, isInToolbarPopup, openWalletPopup } from "../../utils/runtime-context";
+import { isInSidePanel, openWalletPopup } from "../../utils/runtime-context";
 
 interface ImportedKey {
   address: string;
@@ -122,9 +122,9 @@ export default function ImportWallet() {
     const target = host;
     try {
       const existing = await sessionManager.ensureClient(target.id);
-      if (!existing && target.authMethod === "passkey" && (isInSidePanel() || isInToolbarPopup())) {
+      if (!existing && target.authMethod === "passkey" && isInSidePanel()) {
         await openWalletPopup({ path: "/import" });
-        setError("Continue in the wallet tab. The side panel can't show the passkey prompt.");
+        setError("Continue in the popup window. The side panel can't show the passkey prompt.");
         return;
       }
       await ensureSigningSessionForAccount(target);

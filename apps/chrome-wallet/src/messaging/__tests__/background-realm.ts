@@ -20,7 +20,6 @@ export async function bootBackground(state: StoredState, tabs: object[] = []) {
   const alarms = new Map<string, { name: string; scheduledTime: number }>();
   const sendToTab = vi.fn(async (_tabId: number, _message: any): Promise<unknown> => undefined);
   let windows = 0;
-  const opened = new Map<number, string>();
   Object.assign(chrome, {
     action: { onClicked: event(), setPopup: async () => {} },
     alarms: {
@@ -35,7 +34,6 @@ export async function bootBackground(state: StoredState, tabs: object[] = []) {
       id: "ext",
       getURL: (path: string) => `chrome-extension://ext${path}`,
       onMessage,
-      onConnect: event(),
       onInstalled: event(),
       getPlatformInfo: async () => ({}),
     },
@@ -49,15 +47,7 @@ export async function bootBackground(state: StoredState, tabs: object[] = []) {
     },
     tabs: {
       query: async () => tabs,
-      create: async ({ url }: { url: string }) => {
-        const id = ++windows;
-        opened.set(id, url);
-        return { id, url };
-      },
-      onRemoved: onWindowRemoved,
-      remove: async (id: number) => opened.delete(id),
-      update: async (id: number) => ({ id }),
-      get: async (id: number) => ({ id, status: "complete", url: opened.get(id) }),
+      get: async (id: number) => ({ id, status: "complete" }),
       onUpdated: { addListener() {}, removeListener() {} },
       sendMessage: sendToTab,
     },
@@ -72,12 +62,12 @@ export async function bootBackground(state: StoredState, tabs: object[] = []) {
 
   const send = (message: object, sender: object) =>
     new Promise<any>((resolve) => onMessage.listeners[0](message, sender, resolve));
-  /** From the toolbar popup or a dedicated approval tab. */
-  const fromApprove = (message: object, approvalTabId?: number) =>
+  /** From a wallet page: the toolbar popup, or the window `windowId`. */
+  const fromApprove = (message: object, windowId?: number) =>
     send(message, {
       id: "ext",
       url: "chrome-extension://ext/popup.html",
-      ...(approvalTabId !== undefined && { tab: { id: approvalTabId, windowId: 1 } }),
+      ...(windowId !== undefined && { tab: { id: 900 + windowId, windowId } }),
     });
   /** The answer the worker pushed to the tab for `requestId`. */
   const answerTo = async (requestId: string) => {

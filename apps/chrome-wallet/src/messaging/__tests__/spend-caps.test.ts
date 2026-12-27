@@ -50,8 +50,8 @@ beforeAll(async () => {
 });
 afterEach(() => vi.useRealTimers());
 
-const vault = async (method: string, args: unknown[], approvalTabId?: number) =>
-  worker.fromApprove({ type: "WALLET_VAULT", method, args }, approvalTabId);
+const vault = async (method: string, args: unknown[], windowId?: number) =>
+  worker.fromApprove({ type: "WALLET_VAULT", method, args }, windowId);
 /** A vault call that must succeed. */
 const ask = async (method: string, ...args: unknown[]) => {
   const response = await vault(method, args);
@@ -72,18 +72,18 @@ async function connect(caps?: SiteSpendingCaps) {
   /** What the site asks for, and what a wallet page can do about it. */
   const request = async (type: string, payload: unknown) => {
     const { requestId } = await worker.send({ type, payload, id: "m" }, { id: "ext", tab });
-    await vi.waitFor(async () => expect((await worker.pendingRequestsStore.get(requestId))?.approvalTabId).toBeDefined());
-    const approvalTabId = (await worker.pendingRequestsStore.get(requestId))!.approvalTabId!;
+    await vi.waitFor(async () => expect((await worker.pendingRequestsStore.get(requestId))?.windowId).toBeDefined());
+    const windowId = (await worker.pendingRequestsStore.get(requestId))!.windowId!;
     const claimId = crypto.randomUUID();
     const claim = (submitting = false) =>
       worker.fromApprove({ type: "CLAIM_REQUEST", requestId, claimId, submitting });
     return {
       id: requestId as string,
-      approvalTabId,
+      windowId,
       claim,
       authorize: (password?: string) =>
         vault("authorizeRequest", password === undefined ? [requestId, claimId] : [requestId, claimId, password]),
-      signPayload: () => vault("signLocalArchPayload", [seed.id, seed.btcAddress, HASH], approvalTabId),
+      signPayload: () => vault("signLocalArchPayload", [seed.id, seed.btcAddress, HASH], windowId),
       release: () => worker.fromApprove({ type: "RELEASE_REQUEST", requestId, claimId }),
       answer: () => worker.fromApprove({ type: "APPROVE_REQUEST", requestId, claimId, result: { txid: "t" } }),
       reject: () => worker.fromApprove({ type: "REJECT_REQUEST", requestId }),
@@ -165,7 +165,7 @@ describe("an ARCH cap", () => {
     const sign = () =>
       worker.fromApprove(
         { type: "EXTERNAL_WALLET_REQUEST", request: { provider: "xverse", method: "signMessage", args: {} } },
-        r.approvalTabId,
+        r.windowId,
       );
     expect((await sign()).error).toMatch(REFUSED_WITHOUT_CAP_CHECK);
 
@@ -174,7 +174,7 @@ describe("an ARCH cap", () => {
     expect(
       await worker.fromApprove(
         { type: "EXTERNAL_WALLET_REQUEST", request: { provider: "xverse", method: "signMessage", args: {} } },
-        under.approvalTabId,
+        under.windowId,
       ),
     ).toEqual({ success: true, data: { signature: "s" } });
     expect((await worker.pendingRequestsStore.get(under.id))!.inFlight).not.toHaveProperty("refundable");
@@ -257,7 +257,7 @@ describe("a spend that never happened", () => {
   it("is given back when the window closes", async () => {
     const site = await connect({ spendingLimitSatsPerDay: 1000 });
     const r = await site.spend("1000");
-    await worker.closeWindow(r.approvalTabId);
+    await worker.closeWindow(r.windowId);
     expect((await site.spend("1000")).decision).toEqual(OK);
   });
 
@@ -265,7 +265,7 @@ describe("a spend that never happened", () => {
     const site = await connect({ spendingLimitSatsPerDay: 1000 });
     const r = await site.spend("1000");
     await r.claim(true);
-    await worker.closeWindow(r.approvalTabId);
+    await worker.closeWindow(r.windowId);
     expect((await site.spend("1000")).decision).toMatchObject({ code: "CAP_EXCEEDED" });
   });
 
@@ -273,7 +273,7 @@ describe("a spend that never happened", () => {
     const site = await connect();
     const r = await site.spend("1");
     const signature = r.signPayload();
-    await worker.closeWindow(r.approvalTabId);
+    await worker.closeWindow(r.windowId);
     expect(await signature).toMatchObject({ ok: false });
   });
 });

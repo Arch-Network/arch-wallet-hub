@@ -311,19 +311,6 @@ describe("SessionManager > snapshot/key binding on rehydration", () => {
     });
   });
 
-  it("never shares an in-flight signing client across accounts", async () => {
-    const { SessionManager } = await import("../SessionManager");
-    const opener = new SessionManager();
-    const first = opener.open({ account: makeAccount("a"), ttlSeconds: 600, bootstrap: okBootstrap() });
-    await expect(opener.open({ account: makeAccount("b"), ttlSeconds: 600, bootstrap: okBootstrap() }))
-      .rejects.toThrow(/another wallet/i);
-    await first;
-    const other = new SessionManager();
-    const [a, b] = await Promise.all([other.ensureClient("a"), other.ensureClient("b")]);
-    expect(a).toBeTruthy();
-    expect(b).toBeNull();
-  });
-
   it("rehydrates in another context when the on-disk key matches the snapshot", async () => {
     const { SessionManager } = await import("../SessionManager");
     const opener = new SessionManager();

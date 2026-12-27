@@ -105,7 +105,7 @@ afterEach(() => {
 describe("Send balances", () => {
   it("an answered read shows the balances and an empty token list", async () => {
     await open();
-    expect(balances()).toEqual(["2.0000 ARCH", "0.00150000 BTC"]);
+    expect(balances()).toEqual(["0.00150000 BTC", "2.0000 ARCH"]);
     expect(el.textContent).toContain("No tokens held");
     expect(errorText()).toBeUndefined();
   });
@@ -113,7 +113,7 @@ describe("Send balances", () => {
   it("an address the indexer has never seen really holds 0", async () => {
     h.btc = h.arch = h.tokens = unseen;
     await open();
-    expect(balances()).toEqual(["0.0000 ARCH", "0.00000000 BTC"]);
+    expect(balances()).toEqual(["0.00000000 BTC", "0.0000 ARCH"]);
     expect(el.textContent).toContain("No tokens held");
     expect(errorText()).toBeUndefined();
   });
@@ -130,7 +130,7 @@ describe("Send balances", () => {
     h.tokens = tokensOk;
     button("Retry")!.click();
     await settle();
-    expect(balances()).toEqual(["2.0000 ARCH", "0.00150000 BTC"]);
+    expect(balances()).toEqual(["0.00150000 BTC", "2.0000 ARCH"]);
     expect(el.textContent).toContain("No tokens held");
     expect(errorText()).toBeUndefined();
   });
@@ -138,7 +138,7 @@ describe("Send balances", () => {
   it("one failed read doesn't hide the others", async () => {
     h.tokens = fail;
     await open();
-    expect(balances()).toEqual(["2.0000 ARCH", "0.00150000 BTC"]);
+    expect(balances()).toEqual(["0.00150000 BTC", "2.0000 ARCH"]);
     expect(el.textContent).not.toContain("No tokens held");
     expect(errorText()).toMatch(/Couldn't load some balances/);
   });

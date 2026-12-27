@@ -26,11 +26,19 @@ const shimAliases = {
 };
 
 export default defineConfig({
+  hooks: {
+    // The popup entrypoint would otherwise install popup.html as the
+    // toolbar bubble. That bubble cannot be resized. Click handling in
+    // the service worker opens a real window instead.
+    "build:manifestGenerated": (_wxt, manifest) => {
+      if (manifest.action) delete manifest.action.default_popup;
+    },
+  },
   modules: ["@wxt-dev/module-react"],
   srcDir: ".",
   manifest: {
     name: "Arch Wallet",
-    description: "Arch Network wallet for ARCH, APL tokens and Bitcoin",
+    description: "A Bitcoin, ARCH & APL wallet for Arch Network",
     version: packageJson.version,
     icons: {
       16: "icon/16.png",

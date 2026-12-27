@@ -77,7 +77,7 @@ export default function AusdDeposit({ account }: { account: WalletAccount }) {
     setBusy(true);
     setError(null);
     try {
-      if ((isExternalAccount(account) || account.authMethod === "passkey" || account.authMethod === "wallet") && (await reopenForExternalSigning("/prime/fund?asset=ausd"))) return;
+      if (isExternalAccount(account) && (await reopenForExternalSigning("/prime/fund?asset=ausd"))) return;
       const address = await withSession(() => funding.ausdDepositAddress(route.routeId, destination));
       setShown({ route, destination, address });
     } catch (err) {

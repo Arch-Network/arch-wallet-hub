@@ -142,15 +142,31 @@ describe("auto-close holds", () => {
 });
 
 describe("closeThisExtensionWindow", () => {
-  it("closes only the approval tab, preserving the browser window", async () => {
+  it("asks the service worker to remove the window, which works on Brave", async () => {
+    const sendMessage = vi.fn().mockResolvedValue({ ok: true });
     const remove = vi.fn();
     vi.stubGlobal("chrome", {
-      tabs: { getCurrent: async () => ({ id: 42 }), remove },
-      windows: { remove: vi.fn() },
+      runtime: { sendMessage },
+      windows: { getCurrent: vi.fn(), remove },
     });
+
     await expect(closeThisExtensionWindow()).resolves.toBe(true);
-    expect(remove).toHaveBeenCalledWith(42);
-    expect(chrome.windows.remove).not.toHaveBeenCalled();
+    expect(sendMessage).toHaveBeenCalledWith({ type: CLOSE_THIS_WINDOW_MESSAGE });
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("removes the current window itself when the service worker cannot", async () => {
+    const remove = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("chrome", {
+      runtime: { sendMessage: vi.fn().mockResolvedValue({ ok: false }) },
+      windows: {
+        getCurrent: vi.fn().mockResolvedValue({ id: 12 }),
+        remove,
+      },
+    });
+
+    await expect(closeThisExtensionWindow()).resolves.toBe(true);
+    expect(remove).toHaveBeenCalledWith(12);
   });
 
   it("falls back to window.close when the windows API is missing", async () => {
@@ -176,7 +192,6 @@ describe("keepWalletWindowOpen", () => {
     (chrome.runtime as unknown as { sendMessage: unknown }).sendMessage = sendMessage;
     const listeners: Record<string, () => void> = {};
     vi.stubGlobal("window", {
-      close: vi.fn(),
       location: { hash: "" },
       addEventListener: (type: string, listener: () => void) => (listeners[type] = listener),
     });
@@ -187,7 +202,7 @@ describe("keepWalletWindowOpen", () => {
         listeners.blur!();
         await vi.advanceTimersByTimeAsync(5_000);
       },
-      closed: () => vi.mocked(window.close).mock.calls.length > 0,
+      closed: () => sendMessage.mock.calls.some(([message]) => message.type === CLOSE_THIS_WINDOW_MESSAGE),
     };
   }
 

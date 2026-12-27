@@ -50,7 +50,9 @@ export default function History() {
   const [hasMoreArch, setHasMoreArch] = useState(false);
   // Captured indexer error so we can render an inline banner rather
   // than the misleading "No transactions yet" empty state when the
-  // fetch actually failed.
+  // fetch actually failed. We prefer BTC errors when both chains
+  // error in the same fetch, because the empty BTC list is the
+  // user-visible outcome and worth explaining.
   const [banner, setBanner] = useState<FetchBanner>({ kind: "none" });
 
   const isTestnet = state.network === "testnet4";
@@ -331,7 +333,11 @@ export default function History() {
         }
       }
 
-      // Show Arch first when both fail. A 404 means no history yet.
+      // Pick one banner. BTC errors win on tie because the empty
+      // BTC list is what the user came here to see (and we already
+      // know from the bug report that silent BTC failures are the
+      // worst UX). 404 from the indexer is "no history yet", which
+      // is not an error -- skip it.
       const decideBanner = (
         err: unknown,
         chain: "btc" | "arch",
@@ -350,7 +356,7 @@ export default function History() {
       };
       if (!isCurrent()) return;
       const nextBanner =
-        decideBanner(archError, "arch") ?? decideBanner(btcError, "btc");
+        decideBanner(btcError, "btc") ?? decideBanner(archError, "arch");
       if (nextBanner) setBanner(nextBanner);
 
       items.sort((a, b) => {
