@@ -208,7 +208,7 @@ describe("a send with an unknown outcome", () => {
     const { vault, unresolved } = await unknownDeposit();
     await vault("setActiveAccount", "other");
     await vault("setActiveAccount", "seed");
-    await vi.waitFor(async () => expect(await unresolved()).toBeNull());
+    expect(await unresolved()).toBeNull();
   });
 });
 
@@ -368,6 +368,8 @@ describe("aUSD session", () => {
   };
 
   it("signs in with a checked challenge and keeps the token in the worker", async () => {
+    // Both the fake bridge and the signature check use the challenge's issuance second.
+    vi.useFakeTimers({ toFake: ["Date"] });
     const { ask, bridge, sendToTab } = await signedIn();
     const { signature } = bridge.sentTo("/auth/sessions")[0]!.body;
     expect(ecc.verifySchnorr(bip322TaprootDigest(btcAddress, challengeText(USER_HEX)), hexToBytes(outputKeyHex), hexToBytes(signature))).toBe(true);
@@ -400,7 +402,6 @@ describe("aUSD session", () => {
   it("is gone after switching account, even when switching back", async () => {
     const { ask, vault } = await signedIn();
     await vault("setActiveAccount", "other");
-    await new Promise((resolve) => setTimeout(resolve, 50));
     await vault("setActiveAccount", "seed");
     expect((await ask("ausdDeposits", 1)).error.code).toBe("signin_required");
   });
