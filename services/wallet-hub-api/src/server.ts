@@ -9,6 +9,8 @@ import { hubErrorHandler } from "./plugins/errorHandler.js";
 import { registerTurnkey } from "./plugins/turnkey.js";
 import { registerIndexer } from "./plugins/indexer.js";
 import { registerAppAuth } from "./plugins/appAuth.js";
+import { registerHoneypot } from "./plugins/honeypot.js";
+import { registerProbeDetect } from "./plugins/probeDetect.js";
 import { registerSessionAuth } from "./plugins/sessionAuth.js";
 import { registerCors } from "./plugins/cors.js";
 import { registerSecurityHeaders } from "./plugins/securityHeaders.js";
@@ -133,6 +135,10 @@ export async function createServer() {
   // CORS must run before auth so OPTIONS preflights don't get rejected.
   await server.register(registerCors);
   await server.register(registerObservability);
+  // Honeypots and probe logging run before app auth so a scanner
+  // hitting /.env is a 404 HoneypotHit, not a 401 Missing API key.
+  await server.register(registerHoneypot);
+  await server.register(registerProbeDetect);
   await server.register(registerDb);
   await server.register(registerTurnkey);
   await server.register(registerIndexer);

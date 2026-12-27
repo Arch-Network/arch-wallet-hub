@@ -4,6 +4,8 @@ import { sha256Hex } from "../platform/apiKeys.js";
 import { withDbTransaction } from "../db/tx.js";
 import { getDbPool } from "../db/pool.js";
 import { getAppApiKeyByHash, touchAppApiKeyLastUsed } from "../db/apps.js";
+import { isHoneypotPath } from "./honeypot.js";
+import { logSecurityEvent, SECURITY_EVENT } from "../security/events.js";
 
 export type AppAuthContext = {
   appId: string;
@@ -35,6 +37,7 @@ function isPublicPath(url: string): boolean {
   if (url.startsWith("/v1/health/")) return true;
   if (url.startsWith("/v1/docs")) return true;
   if (url.startsWith("/v1/platform")) return true; // bootstrapped via admin key
+  if (isHoneypotPath(url)) return true;
   if (url.startsWith("/documentation")) return true; // swagger default
   if (url.startsWith("/v1/documentation")) return true;
   // Static connector page loaded by the Chrome extension as a controlled
@@ -65,11 +68,28 @@ const appAuthPlugin: FastifyPluginAsync = async (server) => {
       return k;
     });
 
-    if (!row) return reply.unauthorized("Invalid API key");
-    if (row.revoked_at) return reply.unauthorized("API key revoked");
+    if (!row) {
+      logSecurityEvent(request, SECURITY_EVENT.apiKeyMisuse, { reason: "invalid" });
+      return reply.unauthorized("Invalid API key");
+    }
+    if (row.revoked_at) {
+      logSecurityEvent(request, SECURITY_EVENT.apiKeyMisuse, {
+        reason: "revoked",
+        apiKeyPrefix: row.key_prefix,
+        apiKeyId: row.id,
+      });
+      return reply.unauthorized("API key revoked");
+    }
     // Reject keys belonging to a disabled app even if the key itself
     // was never individually revoked.
-    if (row.app_disabled_at) return reply.unauthorized("App disabled");
+    if (row.app_disabled_at) {
+      logSecurityEvent(request, SECURITY_EVENT.apiKeyMisuse, {
+        reason: "app_disabled",
+        apiKeyPrefix: row.key_prefix,
+        apiKeyId: row.id,
+      });
+      return reply.unauthorized("App disabled");
+    }
 
     request.app = { appId: row.app_id, apiKeyId: row.id, apiKeyPrefix: row.key_prefix };
   });
