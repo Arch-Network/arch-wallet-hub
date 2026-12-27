@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stubExtensionStorage, stubWebLocks } from "../../state/__tests__/extension-realms";
 import { DEFAULT_STATE } from "../../state/types";
+import { migrateState } from "../../state/wallet-migrations";
 import { bootBackground } from "./background-realm";
 
 const boom = () => Promise.reject(new Error("boom"));
@@ -19,9 +20,12 @@ describe("service worker replies when a handler rejects", () => {
       ...(await importOriginal<typeof import("../vault-host")>()),
       answerVaultRequest: boom,
     }));
-    realm = await bootBackground({ ...DEFAULT_STATE, initialized: true });
+    realm = await bootBackground(migrateState({ ...DEFAULT_STATE, initialized: true }).state);
   });
-  afterEach(() => {
+  afterEach(async () => {
+    // The mocked handlers can answer before the worker finishes reading storage.
+    const { syncProviderEvents } = await import("../provider-events");
+    await syncProviderEvents();
     vi.doUnmock("../vault-host");
     vi.restoreAllMocks();
     vi.unstubAllGlobals();

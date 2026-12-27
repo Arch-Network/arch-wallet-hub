@@ -272,9 +272,19 @@ describe("a spend that never happened", () => {
   it("isn't signed for after the request was closed", async () => {
     const site = await connect();
     const r = await site.spend("1");
-    const signature = r.signPayload();
-    await worker.closeWindow(r.windowId);
-    expect(await signature).toMatchObject({ ok: false });
+    // Close after authorization but before the worker can commit the signature.
+    const store = worker.pendingRequestsStore;
+    const markSigned = store.markSigned.bind(store);
+    const commit = vi.spyOn(store, "markSigned").mockImplementationOnce(async (id, claimId) => {
+      await worker.closeWindow(r.windowId);
+      return markSigned(id, claimId);
+    });
+    try {
+      expect(await r.signPayload()).toMatchObject({ ok: false });
+      expect(commit).toHaveBeenCalledOnce();
+    } finally {
+      commit.mockRestore();
+    }
   });
 });
 

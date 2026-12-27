@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bootBackground, PASSWORD } from "../../messaging/__tests__/background-realm";
 import { stubExtensionStorage, stubWebLocks, walletAccount, walletState } from "../../state/__tests__/extension-realms";
 import type { StoredState, WalletAccount } from "../../state/types";
+import { migrateState } from "../../state/wallet-migrations";
 import { hexToBytes } from "../../utils/hex";
 import { archMessageHashHex, bip322TaprootDigest } from "../arch-message";
 import { PRIME_BADGE_ALERTS_KEY } from "../types";
@@ -36,7 +37,8 @@ function state(overrides: Partial<StoredState> = {}) {
 let storage: ReturnType<typeof stubExtensionStorage>;
 
 async function boot(overrides: Partial<StoredState> = {}) {
-  const worker = await bootBackground(state(overrides));
+  // Start with a current wallet so background migrations cannot outlive the test.
+  const worker = await bootBackground(migrateState(state(overrides)).state);
   const ask = (method: string, ...args: unknown[]) => worker.send({ type: "PRIME_FUND", method, args }, PAGE);
   return { ...worker, ask };
 }
@@ -55,8 +57,11 @@ beforeEach(() => {
   storage.local.data[PRIME_BADGE_ALERTS_KEY] = false;
   stubWebLocks();
 });
-afterEach(() => {
+afterEach(async () => {
   vi.useRealTimers();
+  // Drain queued provider events before tearing down chrome.storage.
+  const { syncProviderEvents } = await import("../../messaging/provider-events");
+  await syncProviderEvents();
   vi.unstubAllGlobals();
 });
 
