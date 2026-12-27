@@ -104,6 +104,17 @@ const ImportPasskeyWalletBody = Type.Object({
   addressFormat: Type.Optional(Type.String({ minLength: 1 }))
 });
 
+// A failed replay returns the stored error_json. Ordinary conflicts use
+// Fastify's string error field.
+const WalletConflictResponse = Type.Object({
+  ...ErrorResponse.properties,
+  error: Type.Optional(Type.Union([
+    Type.String(),
+    Type.Object({}, { additionalProperties: true }),
+    Type.Null(),
+  ])),
+}, { additionalProperties: true });
+
 const CreateWalletResponse = Type.Object({
   resourceId: Type.String(),
   userId: Type.String(),
@@ -315,7 +326,7 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
         summary: "Create a non-custodial embedded wallet (sub-org + passkey root user + wallet)",
         tags: ["turnkey"],
         body: CreatePasskeyWalletBody,
-        response: { 200: CreateWalletResponse, 409: ErrorResponse }
+        response: { 200: CreateWalletResponse, 409: WalletConflictResponse }
       }
     },
     async (request, reply) => {
@@ -551,7 +562,7 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
           "Create a non-custodial email-only embedded wallet (sub-org + email root user + wallet)",
         tags: ["turnkey"],
         body: CreateEmailWalletBody,
-        response: { 200: CreateWalletResponse, 409: ErrorResponse },
+        response: { 200: CreateWalletResponse, 409: WalletConflictResponse },
       },
     },
     async (request, reply) => {
@@ -784,7 +795,7 @@ export const registerTurnkeyRoutes: FastifyPluginAsync = async (server) => {
           "Create a non-custodial wallet-authenticated embedded wallet (sub-org + ETH/SOL API key root user + wallet)",
         tags: ["turnkey"],
         body: CreateWalletAuthWalletBody,
-        response: { 200: CreateWalletResponse, 409: ErrorResponse },
+        response: { 200: CreateWalletResponse, 409: WalletConflictResponse },
       },
     },
     async (request, reply) => {
