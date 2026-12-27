@@ -50,8 +50,8 @@ beforeAll(async () => {
 });
 afterEach(() => vi.useRealTimers());
 
-const vault = async (method: string, args: unknown[], windowId?: number) =>
-  worker.fromApprove({ type: "WALLET_VAULT", method, args }, windowId);
+const vault = async (method: string, args: unknown[], approvalTabId?: number) =>
+  worker.fromApprove({ type: "WALLET_VAULT", method, args }, approvalTabId);
 /** A vault call that must succeed. */
 const ask = async (method: string, ...args: unknown[]) => {
   const response = await vault(method, args);
@@ -72,18 +72,19 @@ async function connect(caps?: SiteSpendingCaps) {
   /** What the site asks for, and what a wallet page can do about it. */
   const request = async (type: string, payload: unknown) => {
     const { requestId } = await worker.send({ type, payload, id: "m" }, { id: "ext", tab });
-    await vi.waitFor(async () => expect((await worker.pendingRequestsStore.get(requestId))?.windowId).toBeDefined());
-    const windowId = (await worker.pendingRequestsStore.get(requestId))!.windowId!;
+    await vi.waitFor(async () => expect((await worker.pendingRequestsStore.get(requestId))?.approvalTabId).toBeDefined());
+    const approvalTabId = (await worker.pendingRequestsStore.get(requestId))!.approvalTabId!;
     const claimId = crypto.randomUUID();
     const claim = (submitting = false) =>
       worker.fromApprove({ type: "CLAIM_REQUEST", requestId, claimId, submitting });
     return {
       id: requestId as string,
-      windowId,
+      approvalTabId,
+      windowId: (await chrome.tabs.get(approvalTabId)).windowId,
       claim,
       authorize: (password?: string) =>
         vault("authorizeRequest", password === undefined ? [requestId, claimId] : [requestId, claimId, password]),
-      signPayload: () => vault("signLocalArchPayload", [seed.id, seed.btcAddress, HASH], windowId),
+      signPayload: () => vault("signLocalArchPayload", [seed.id, seed.btcAddress, HASH], approvalTabId),
       release: () => worker.fromApprove({ type: "RELEASE_REQUEST", requestId, claimId }),
       answer: () => worker.fromApprove({ type: "APPROVE_REQUEST", requestId, claimId, result: { txid: "t" } }),
       reject: () => worker.fromApprove({ type: "REJECT_REQUEST", requestId }),
@@ -165,7 +166,7 @@ describe("an ARCH cap", () => {
     const sign = () =>
       worker.fromApprove(
         { type: "EXTERNAL_WALLET_REQUEST", request: { provider: "xverse", method: "signMessage", args: {} } },
-        r.windowId,
+        r.approvalTabId,
       );
     expect((await sign()).error).toMatch(REFUSED_WITHOUT_CAP_CHECK);
 
@@ -174,7 +175,7 @@ describe("an ARCH cap", () => {
     expect(
       await worker.fromApprove(
         { type: "EXTERNAL_WALLET_REQUEST", request: { provider: "xverse", method: "signMessage", args: {} } },
-        under.windowId,
+        under.approvalTabId,
       ),
     ).toEqual({ success: true, data: { signature: "s" } });
     expect((await worker.pendingRequestsStore.get(under.id))!.inFlight).not.toHaveProperty("refundable");
@@ -272,9 +273,19 @@ describe("a spend that never happened", () => {
   it("isn't signed for after the request was closed", async () => {
     const site = await connect();
     const r = await site.spend("1");
-    const signature = r.signPayload();
-    await worker.closeWindow(r.windowId);
-    expect(await signature).toMatchObject({ ok: false });
+    // Close after authorization but before the worker can commit the signature.
+    const store = worker.pendingRequestsStore;
+    const markSigned = store.markSigned.bind(store);
+    const commit = vi.spyOn(store, "markSigned").mockImplementationOnce(async (id, claimId) => {
+      await worker.closeWindow(r.windowId);
+      return markSigned(id, claimId);
+    });
+    try {
+      expect(await r.signPayload()).toMatchObject({ ok: false });
+      expect(commit).toHaveBeenCalledOnce();
+    } finally {
+      commit.mockRestore();
+    }
   });
 });
 

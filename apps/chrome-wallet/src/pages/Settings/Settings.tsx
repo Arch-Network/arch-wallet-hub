@@ -43,7 +43,7 @@ const THEME_OPTIONS: { id: ThemePreference; label: string }[] = [
 ];
 
 const OPEN_AS_OPTIONS: { id: OpenAsMode; label: string }[] = [
-  { id: "popup", label: "Popup" },
+  { id: "popup", label: "Toolbar popup" },
   { id: "sidepanel", label: "Side Panel" },
 ];
 
@@ -380,7 +380,7 @@ export default function Settings() {
       </div>
 
       <div className="section">
-        <div className="section-title">Open Wallet As</div>
+        <div className="section-title">Toolbar behavior</div>
         <div className="card">
           <SegmentedControl
             label="Open wallet as"
@@ -389,7 +389,7 @@ export default function Settings() {
             onSelect={(mode) => void walletStore.setOpenAs(mode)}
           />
           <p style={{ fontSize: 11, color: "var(--text-muted)", margin: "8px 0 0" }}>
-            Popup opens in a window you can resize. Side panel stays docked while you browse.
+            The toolbar popup closes when you click away. The side panel stays open as you browse.
           </p>
         </div>
       </div>
@@ -404,7 +404,7 @@ export default function Settings() {
             const badgeTone = accountAuthTone(acct);
             // The address for the current network, matching the account
             // switcher; `acct.btcAddress` may be the other network's.
-            const walletAddress = identityAddress(acct, state.network);
+            const walletAddress = acct.archAddress || identityAddress(acct, state.network);
             // Only external (Xverse / UniSat) wallets get the disconnect
             // affordance: those are pure links to user-owned wallets we
             // never held keys for, so "disconnect" is a clean operation.
@@ -573,6 +573,15 @@ export default function Settings() {
                 </span>
               </div>
             </div>
+            {activeAccount.archAddress && (
+              <div style={{ marginBottom: 8 }}>
+                <div className="input-label">Arch address</div>
+                <div className="address-chip address-chip-wrap">
+                  <span className="mono address-chip-value">{activeAccount.archAddress}</span>
+                  <CopyButton text={activeAccount.archAddress} />
+                </div>
+              </div>
+            )}
             {btcAddressRecords.length === 0 && (
               <div style={{ marginBottom: 8 }}>
                 <div className="input-label">Bitcoin Address</div>

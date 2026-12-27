@@ -6,6 +6,7 @@ import { identityAddress } from "../state/account-addresses";
 import { signerInfo } from "../wallets/capabilities";
 import { truncateAddress } from "../utils/format";
 import { openAnsManager } from "../utils/name-service";
+import ArchIcon from "./ArchIcon";
 import CopyButton from "./CopyButton";
 
 interface AccountSwitcherProps {
@@ -69,8 +70,13 @@ export default function AccountSwitcher({ account, accounts, network, primaryNam
         aria-expanded={open}
         title={`${account.label} · ${signerInfo(account).label}`}
       >
-        <span className="account-switcher-label">{account.label}</span>
-        <SignerBadge account={account} />
+        <span className="wallet-avatar" aria-hidden="true">
+          <ArchIcon size={24} color="var(--color-brand)" />
+        </span>
+        <span className="wallet-identity">
+          <span className="account-switcher-label">{account.label}</span>
+          <span className="wallet-signer">{signerInfo(account).label}</span>
+        </span>
         <svg className="account-switcher-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <polyline points="6 9 12 15 18 9" />
         </svg>
@@ -96,7 +102,7 @@ export default function AccountSwitcher({ account, accounts, network, primaryNam
           <div className="network-menu-header">Wallets</div>
           {accounts.map((a) => {
             const active = a.id === account.id;
-            const address = identityAddress(a, network);
+            const address = a.archAddress || identityAddress(a, network);
             return (
               <button
                 key={a.id}

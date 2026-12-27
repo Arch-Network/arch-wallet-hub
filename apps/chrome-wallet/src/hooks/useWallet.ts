@@ -1,3 +1,4 @@
+import { isInToolbarPopup } from "../utils/runtime-context";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { walletStore } from "../state/wallet-store";
 import { invalidateClientCache } from "../utils/sdk";
@@ -111,7 +112,7 @@ export function useWallet() {
       await walletStore.unlock(password);
       // Step 2: best-effort, open a Turnkey session for the active
       // account. Never throws and never re-locks the keystore.
-      await openSigningSessionAfterUnlock();
+      if (!isInToolbarPopup()) await openSigningSessionAfterUnlock();
       await refresh();
     },
     sealLegacy: async (password: string) => {

@@ -3,7 +3,7 @@
  * spend caps (`authorizeRequest` in `wallet-vault.ts`).
  *
  * The Approve window asks for signatures like any other wallet page. Which
- * request it is for comes from the window the worker opened for that
+ * request it is for comes from the browser context the worker bound to that
  * request, not from anything the page says.
  */
 import type { BridgeRequest } from "../wallets/bridge/protocol";
@@ -20,19 +20,22 @@ export const isSigningVaultMethod = (method: unknown): boolean => SIGNING_VAULT_
 export const isSigningBridgeMethod = (method: unknown): boolean => SIGNING_BRIDGE_METHODS.includes(method);
 
 /**
- * Run `sign` for a page in `windowId`. `isSigned` tells a result with a
+ * Run `sign` for a page in `contextId`. `isSigned` tells a result with a
  * signature from a failure; after a signature the request's spend can't be
  * refunded any more.
  */
-export async function signFromWindow<T>(
-  windowId: number | undefined,
+export async function signFromContext<T>(
+  contextId: number | "toolbar" | undefined,
   sign: () => Promise<T>,
   isSigned: (result: T) => boolean = () => true,
 ): Promise<T> {
   const request =
-    windowId === undefined
+    contextId === undefined
       ? undefined
-      : (await pendingRequestsStore.list()).find((r) => r.windowId === windowId && r.type !== "CONNECT");
+      : (await pendingRequestsStore.list()).find((r) =>
+          r.type !== "CONNECT" &&
+          (contextId === "toolbar" ? r.toolbarBound : r.approvalTabId === contextId),
+        );
   if (!request) return sign();
 
   if (!request.inFlight?.authorized) {
