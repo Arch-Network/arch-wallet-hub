@@ -19,7 +19,7 @@ import {
 interface FakeSession {
   data: Record<string, unknown>;
   get: ReturnType<typeof vi.fn>;
-  set: ReturnType<typeof vi.fn>;
+  set: ReturnType<typeof vi.fn<(items: Record<string, unknown>) => Promise<void>>>;
   remove: ReturnType<typeof vi.fn>;
   holdNextSet: () => () => void;
 }

@@ -15,7 +15,7 @@ import { useMainnetSwitchConfirm, type MainnetSwitchConfirm } from "../useMainne
 let stored: Record<string, unknown>;
 let root: Root | null = null;
 let gate: MainnetSwitchConfirm;
-let apply: ReturnType<typeof vi.fn>;
+let apply: ReturnType<typeof vi.fn<Parameters<typeof useMainnetSwitchConfirm>[0]>>;
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
