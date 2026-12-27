@@ -239,17 +239,21 @@ test.describe("Arch Prime funding", () => {
     prime.failures["/ausd-bridge/config"] = [451, {}];
     await open("/prime/fund");
     const alert = popup.getByRole("alert");
-    for (const query of ["", "?tab=withdraw", "?asset=ausd"]) {
+    const reopenFunding = async (query: string) => {
       await popup.goto(`${baseUrl}#/settings`);
+      await expect(popup.getByRole("group", { name: "Network" })).toBeVisible();
       await popup.goto(`${baseUrl}#/prime/fund${query}`);
+    };
+    // Let the initial deposit screen mount before navigating to another route.
+    for (const query of ["", "?tab=withdraw", "?asset=ausd"]) {
+      if (query) await reopenFunding(query);
       await expect(alert).toContainText("isn't available in your region");
       await expect(button("Retry")).toBeVisible();
       await expect(popup.getByText("Checking the bridge")).toHaveCount(0);
     }
 
     await context.route("https://app.arch.network/api/deposit/readyz", (route) => route.abort());
-    await popup.goto(`${baseUrl}#/settings`);
-    await popup.goto(`${baseUrl}#/prime/fund`);
+    await reopenFunding("");
     await expect(alert).toContainText("Arch Prime didn't answer");
 
     await context.unroute("https://app.arch.network/api/deposit/readyz");

@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { Type } from "@sinclair/typebox";
+import { ErrorResponse } from "../errors/response.js";
 import { getDbPool } from "../db/pool.js";
 import { withDbTransaction } from "../db/tx.js";
 import { getOrCreateUserByExternalId } from "../db/apps.js";
@@ -532,7 +533,7 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
         summary: "Create a signing request (payload-to-sign + display metadata)",
         tags: ["signing-requests"],
         body: CreateSigningRequestBody,
-        response: { 200: CreateSigningRequestResponse }
+        response: { 200: CreateSigningRequestResponse, 503: ErrorResponse }
       }
     },
     async (request, reply) => {
@@ -1087,7 +1088,7 @@ export const registerSigningRequestRoutes: FastifyPluginAsync = async (server) =
         tags: ["signing-requests"],
         params: SigningRequestIdParams,
         body: SubmitSignatureBody,
-        response: { 200: SubmitSignatureResponse }
+        response: { 200: SubmitSignatureResponse, 400: ErrorResponse, 409: ErrorResponse, 422: ErrorResponse }
       }
     },
     async (request, reply) => {

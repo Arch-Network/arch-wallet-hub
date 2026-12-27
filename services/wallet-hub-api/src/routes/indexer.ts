@@ -46,6 +46,7 @@
 
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { Type } from "@sinclair/typebox";
+import { ErrorResponse } from "../errors/response.js";
 import { createHash } from "node:crypto";
 import { indexerForRequest, requestNetwork } from "../indexer/forRequest.js";
 import { timeoutCodeOf } from "../errors/timeout.js";
@@ -1078,7 +1079,7 @@ export const registerIndexerRoutes: FastifyPluginAsync = async (server) => {
         summary: "Broadcast BTC raw transaction (proxied)",
         tags: ["indexer"],
         body: BroadcastBody,
-        response: { 200: BroadcastResponse },
+        response: { 200: BroadcastResponse, 502: ErrorResponse },
       },
     },
     async (request, reply) => {

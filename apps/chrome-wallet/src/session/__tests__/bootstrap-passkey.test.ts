@@ -4,7 +4,7 @@ import type { WalletAccount } from "../../state/types";
 const mocks = vi.hoisted(() => {
   const stampLogin = vi.fn();
   const passkeyClient = vi.fn(() => ({ stampLogin }));
-  const Turnkey = vi.fn().mockImplementation(() => ({ passkeyClient }));
+  const Turnkey = vi.fn(function () { return { passkeyClient }; });
   return { stampLogin, passkeyClient, Turnkey };
 });
 

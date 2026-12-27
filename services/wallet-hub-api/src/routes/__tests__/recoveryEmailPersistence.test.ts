@@ -59,7 +59,7 @@ vi.mock("../../audit/audit.js", () => ({ auditEvent: async () => undefined }));
 vi.mock("../../turnkey/store.js", () => ({ getTurnkeyClient: () => mocks.turnkey }));
 vi.mock("../../idempotency/idempotency.js", async (orig) => ({
   ...(await orig<typeof import("../../idempotency/idempotency.js")>()),
-  consumeIdempotencyKey: async () => ({ kind: "created", row: { id: "idem-1" } }),
+  consumeIdempotencyKey: vi.fn(async () => ({ kind: "created", row: { id: "idem-1" } })),
 }));
 vi.mock("../../db/apps.js", async (orig) => ({
   ...(await orig<typeof import("../../db/apps.js")>()),
@@ -75,6 +75,7 @@ vi.mock("../../db/queries.js", async (orig) => ({
 }));
 
 import { getEnv } from "../../config/env.js";
+import { consumeIdempotencyKey } from "../../idempotency/idempotency.js";
 import { registerSessionAuth } from "../../plugins/sessionAuth.js";
 import { registerTurnkeyRoutes } from "../turnkey.js";
 
@@ -132,6 +133,18 @@ describe.each(routes)("$name recovery email persistence", ({ url, create, payloa
     await app.close();
     return res;
   };
+
+  it("preserves the stored error without retrying a failed creation", async () => {
+    const error = { message: "turnkey create failed" };
+    vi.mocked(consumeIdempotencyKey).mockResolvedValueOnce({
+      kind: "failed", reason: "Previous attempt failed", error,
+    });
+    const res = await post();
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ message: "Previous attempt failed", error });
+    expect(create()).not.toHaveBeenCalled();
+    expect(mocks.updateUserRecoveryEmail).not.toHaveBeenCalled();
+  });
 
   it("leaves a previous recovery_email unchanged when the Turnkey create fails", async () => {
     mocks.db.recoveryEmail = "previous@example.com";

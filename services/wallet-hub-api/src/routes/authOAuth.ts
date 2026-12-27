@@ -36,6 +36,7 @@
 
 import type { FastifyPluginAsync } from "fastify";
 import { Type } from "@sinclair/typebox";
+import { ErrorResponse } from "../errors/response.js";
 import { withDbTransaction } from "../db/tx.js";
 import { getDbPool } from "../db/pool.js";
 import { getTurnkeyClient } from "../turnkey/store.js";
@@ -171,7 +172,7 @@ export const registerAuthOAuthRoutes: FastifyPluginAsync = async (server) => {
         summary: "Sign in or sign up with a social login (OIDC id token bound to the browser's session key)",
         tags: ["auth"],
         body: OAuthBody,
-        response: { 200: OAuthResponse },
+        response: { 200: OAuthResponse, 409: ErrorResponse, 502: ErrorResponse, 503: ErrorResponse },
       },
     },
     async (request, reply) => {

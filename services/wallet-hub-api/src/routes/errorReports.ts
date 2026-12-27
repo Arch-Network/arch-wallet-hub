@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { Type } from "@sinclair/typebox";
+import { ErrorResponse } from "../errors/response.js";
 
 /**
  * Error reports a wallet user chose to send.
@@ -92,6 +93,7 @@ export const registerErrorReportRoutes: FastifyPluginAsync = async (server) => {
         tags: ["system"],
         body: Type.Object({ report: Type.String({ minLength: 1 }) }),
         response: {
+          413: ErrorResponse,
           202: Type.Object({ id: Type.String({ description: "The id the report was logged under" }) }),
         },
       },

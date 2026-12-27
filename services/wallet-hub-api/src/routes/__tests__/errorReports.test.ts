@@ -1,7 +1,7 @@
 import sensible from "@fastify/sensible";
 import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LOG_REDACT, TRUST_PROXY_HOPS } from "../../server.js";
+import { LOG_REDACT, trustProxy } from "../../server.js";
 import { genRequestId, registerObservability } from "../../plugins/observability.js";
 import { RATE_LIMITS, registerRateLimit } from "../../plugins/rateLimit.js";
 import {
@@ -24,7 +24,7 @@ const LOG_LINE_SPLIT_BYTES = 16 * 1024;
 async function buildServer(mode: "enforce" | "log" | "off" = "log") {
   const lines: string[] = [];
   const app = Fastify({
-    trustProxy: TRUST_PROXY_HOPS,
+    trustProxy,
     requestIdHeader: false,
     genReqId: genRequestId,
     logger: { level: "info", redact: LOG_REDACT, stream: { write: (line: string) => lines.push(line) } },

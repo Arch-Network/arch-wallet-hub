@@ -20,16 +20,16 @@ const mockResetKeyPair = vi.fn<() => Promise<void>>(async () => {});
 const mockClear = vi.fn<() => Promise<void>>(async () => {});
 
 vi.mock("@turnkey/indexed-db-stamper", () => ({
-  IndexedDbStamper: vi.fn(() => ({
-    init: mockInit,
-    resetKeyPair: mockResetKeyPair,
-    getPublicKey: mockGetPublicKey,
-    clear: mockClear,
-  })),
+  IndexedDbStamper: vi.fn(class {
+    init = mockInit;
+    resetKeyPair = mockResetKeyPair;
+    getPublicKey = mockGetPublicKey;
+    clear = mockClear;
+  }),
 }));
 
 vi.mock("@turnkey/http", () => ({
-  TurnkeyClient: vi.fn(() => ({ tag: "fake-tk-client" })),
+  TurnkeyClient: vi.fn(class { tag = "fake-tk-client"; }),
 }));
 
 const makeAccount = (id: string, organizationId = `org-${id}`): WalletAccount =>
