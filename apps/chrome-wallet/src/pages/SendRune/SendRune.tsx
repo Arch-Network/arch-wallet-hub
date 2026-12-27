@@ -287,7 +287,7 @@ export default function SendRune() {
     let stage: "sign" | "broadcast" = "sign";
     try {
       if (
-        (isExternalAccount(activeAccount) || activeAccount.authMethod === "passkey" || activeAccount.authMethod === "wallet") &&
+        isExternalAccount(activeAccount) &&
         (await reopenForExternalSigning(`/send-rune/${encodeURIComponent(runeId)}`))
       ) {
         return;

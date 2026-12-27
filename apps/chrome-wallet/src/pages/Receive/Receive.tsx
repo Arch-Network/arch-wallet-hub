@@ -20,7 +20,7 @@ export default function Receive() {
   const activeAccount = selectedAccount && withStandardLocalKey(selectedAccount, state.network);
   const wide = useWideMode(720);
   const pointerGlow = usePointerGlow();
-  const [tab, setTab] = useState<ReceiveTab>("arch");
+  const [tab, setTab] = useState<ReceiveTab>("btc");
   const [resolvedName, setResolvedName] = useState<{ key: string; name: string | null } | null>(null);
 
   // Worked out on this device from the active account alone, so it can

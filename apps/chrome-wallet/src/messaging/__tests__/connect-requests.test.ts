@@ -17,11 +17,11 @@ function setup() {
   const openApproval = vi.fn(async (req: PendingRequest) => {
     stored.set(req.id, req);
     await tick();
-    const approvalTabId = 100 + openWindows.size;
-    openWindows.add(approvalTabId);
-    stored.set(req.id, { ...req, approvalTabId });
+    const windowId = 100 + openWindows.size;
+    openWindows.add(windowId);
+    stored.set(req.id, { ...req, windowId });
   });
-  const focusTab = vi.fn(async (id: number) => openWindows.has(id));
+  const focusWindow = vi.fn(async (id: number) => openWindows.has(id));
   const requests = createConnectRequests({
     store: {
       list: async () => [...stored.values()],
@@ -34,19 +34,19 @@ function setup() {
       },
     },
     openApproval,
-    focusTab,
+    focusWindow,
   });
-  return { stored, openWindows, openApproval, focusTab, requests };
+  return { stored, openWindows, openApproval, focusWindow, requests };
 }
 
 describe("createConnectRequests", () => {
   it("a burst of 12 calls opens one window and shares one request", async () => {
-    const { requests, openApproval, focusTab } = setup();
+    const { requests, openApproval, focusWindow } = setup();
     const ids = await Promise.all(Array.from({ length: 12 }, () => requests.request(connect())));
 
     expect(new Set(ids).size).toBe(1);
     expect(openApproval).toHaveBeenCalledTimes(1);
-    expect(focusTab).toHaveBeenCalledTimes(11);
+    expect(focusWindow).toHaveBeenCalledTimes(11);
   });
 
   it("remembers every other tab that joined, once each", async () => {
@@ -66,7 +66,7 @@ describe("createConnectRequests", () => {
   it("does not join another kind of request from the same site", async () => {
     const { requests, stored, openWindows, openApproval } = setup();
     openWindows.add(7);
-    stored.set("sign", connect({ id: "sign", type: "SIGN_MESSAGE", approvalTabId: 7 }));
+    stored.set("sign", connect({ id: "sign", type: "SIGN_MESSAGE", windowId: 7 }));
     await requests.request(connect());
     expect(openApproval).toHaveBeenCalledTimes(1);
   });
@@ -88,7 +88,7 @@ describe("createConnectRequests", () => {
   it("opens a new window when the request is answered while this call is joining", async () => {
     const s = setup();
     const first = await s.requests.request(connect());
-    s.focusTab.mockImplementationOnce(async () => {
+    s.focusWindow.mockImplementationOnce(async () => {
       s.stored.delete(first);
       return true;
     });

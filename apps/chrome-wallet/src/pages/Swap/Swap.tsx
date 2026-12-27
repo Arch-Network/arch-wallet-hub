@@ -90,10 +90,10 @@ type PickerState = { direction: Direction } | null;
 function handoffMessage(account: WalletAccount | null, action: string): string {
   const signer = account ? signerInfo(account) : null;
   if (signer?.external) {
-    return `Continue in the wallet tab to ${action}. You'll approve in ${signer.label} there.`;
+    return `Continue in the popup window to ${action}. You'll approve in ${signer.label} there.`;
   }
-  if (signer?.kind === "email") return `Continue in the wallet tab to ${action}.`;
-  return `Continue in the wallet tab to ${action}. The side panel can't show passkey prompts.`;
+  if (signer?.kind === "email") return `Continue in the popup window to ${action}.`;
+  return `Continue in the popup window to ${action}. The side panel can't show passkey prompts.`;
 }
 
 function pickTokens(
@@ -101,11 +101,14 @@ function pickTokens(
   sell: TokenSymbol,
   buy: TokenSymbol,
 ): { sell: TokenSymbol; buy: TokenSymbol } {
-  const sellToken = symbols.includes(sell) ? sell : symbols[0] ?? sell;
-  const buyToken = symbols.includes(buy) && buy !== sellToken
-    ? buy
-    : symbols.find((symbol) => symbol !== sellToken) ?? buy;
-  return { sell: sellToken, buy: buyToken };
+  const fallback = symbols[0] ?? "BTC";
+  const other = symbols.find((s) => s !== fallback) ?? fallback;
+  const sellOk = symbols.includes(sell);
+  const buyOk = symbols.includes(buy) && buy !== sell;
+  return {
+    sell: sellOk ? sell : fallback,
+    buy: buyOk ? buy : sellOk ? other : fallback,
+  };
 }
 
 export default function Swap() {
@@ -127,7 +130,7 @@ export default function Swap() {
   }, [state]);
 
   const [pair, setPair] = useState<{ sell: TokenSymbol; buy: TokenSymbol }>(
-    () => pickTokens(availableSymbols, "USDC", "BTC"),
+    () => pickTokens(availableSymbols, "BTC", "USDC"),
   );
 
   useEffect(() => {
@@ -209,7 +212,7 @@ export default function Swap() {
   // passkey prompts (the prompt is anchored to a top-level browser
   // window and silently no-ops from the side panel iframe). We detect
   // the surface once at mount and, on Confirm Swap, defer to a fresh
-  // wallet tab — passing the in-flight intent (`?sell=&buy=&amount=
+  // popup window — passing the in-flight intent (`?sell=&buy=&amount=
   // &resume=1`) through the URL so the popup reconstructs the exact
   // same form the user just saw. The popup signs, broadcasts, and
   // surfaces success the normal way.
@@ -514,7 +517,7 @@ export default function Swap() {
   );
 
   const handleInitialize = useCallback(async () => {
-    if (activeAccount?.authMethod !== "passkey" || (!sidePanelMode && await survivesFocusLoss())) {
+    if (!sidePanelMode) {
       await onboarding.initialize();
       return;
     }
@@ -548,13 +551,12 @@ export default function Swap() {
     if (validation.kind !== "valid") return;
     if (!activeAccount || !quote || activePendingSwap) return;
 
-    // Side panel → defer signing to a fresh wallet tab where
+    // Side panel → defer signing to a fresh popup window where
     // WebAuthn actually works. We hand off the current intent via URL
     // params so the popup reconstructs the form the user just confirmed.
     // A linked wallet in the toolbar popup hands off too: its signing
     // window takes focus, which closes the toolbar popup.
-    if ((sidePanelMode && activeAccount.authMethod === "passkey") ||
-        ((isExternalAccount(activeAccount) || activeAccount.authMethod === "passkey" || activeAccount.authMethod === "wallet") && !(await survivesFocusLoss()))) {
+    if (sidePanelMode || (isExternalAccount(activeAccount) && !(await survivesFocusLoss()))) {
       setError(null);
       setSuccessTxid(null);
       try {
@@ -768,7 +770,7 @@ export default function Swap() {
             {activeAccount && isExternalAccount(activeAccount)
               ? `Review the quote below and confirm. This window stays open while you approve in ${signerInfo(activeAccount).label}.`
               : activeAccount && signerInfo(activeAccount).kind === "passkey"
-                ? "Resumed from the side panel. Review the quote below and confirm to sign — the wallet tab can show the passkey prompt that the side panel can't."
+                ? "Resumed from the side panel. Review the quote below and confirm to sign — the popup window can show the passkey prompt that the side panel can't."
                 : "Resumed from the side panel. Review the quote below and confirm to sign."}
           </div>
         )}

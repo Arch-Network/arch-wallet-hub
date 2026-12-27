@@ -42,7 +42,7 @@ function destinationsFor(acct: WalletAccount, network: "testnet4" | "mainnet" = 
 
 describe("receiveDestinations", () => {
   it("shows one Bitcoin destination for a shared address and says it takes Ordinals and Runes too", () => {
-    const [arch, btc, ...rest] = destinationsFor(account({}));
+    const [btc, arch, ...rest] = destinationsFor(account({}));
     expect(rest).toEqual([]);
     expect(btc).toMatchObject({ id: "btc", address: TB_TAPROOT, accepts: "BTC, Ordinals, and Runes" });
     expect(btc.note).toMatch(/one address/i);
@@ -50,7 +50,7 @@ describe("receiveDestinations", () => {
   });
 
   it("re-encodes a native account's address for the selected network", () => {
-    const [, btc] = destinationsFor(account({}), "mainnet");
+    const [btc] = destinationsFor(account({}), "mainnet");
     expect(btc).toMatchObject({ address: BC_TAPROOT, network: "Bitcoin Mainnet" });
   });
 
@@ -62,7 +62,7 @@ describe("receiveDestinations", () => {
         record({ address: TB_TAPROOT, purposes: ["ordinals"] }),
       ],
     });
-    const [arch, btc, ordinals] = destinationsFor(xverse);
+    const [btc, ordinals, arch] = destinationsFor(xverse);
     expect(btc).toMatchObject({ id: "btc", address: TB_NESTED_SEGWIT, accepts: "BTC" });
     expect(btc.note).toMatch(/Spend BTC received here in Xverse/);
     expect(ordinals).toMatchObject({ id: "ordinals", address: TB_TAPROOT, accepts: "Ordinals and Runes" });
@@ -71,7 +71,7 @@ describe("receiveDestinations", () => {
 
   it("never offers the ordinals address for BTC when the payment address isn't linked", () => {
     const legacy = account({ ...external, addresses: undefined });
-    const [, btc, ordinals] = destinationsFor(legacy);
+    const [btc, ordinals] = destinationsFor(legacy);
     expect(btc).toMatchObject({ id: "btc", address: null });
     expect(ordinals).toMatchObject({ id: "ordinals", address: TB_TAPROOT });
   });
@@ -79,7 +79,7 @@ describe("receiveDestinations", () => {
   it("has no Bitcoin address for a linked account on a network it was never linked on", () => {
     const xverse = account({ ...external, addresses: [record({ purposes: ["payment", "ordinals"] })] });
     const destinations = destinationsFor(xverse, "mainnet");
-    expect(destinations.map((d) => d.id)).toEqual(["arch", "btc"]);
-    expect(destinations[1].address).toBeNull();
+    expect(destinations.map((d) => d.id)).toEqual(["btc", "arch"]);
+    expect(destinations[0].address).toBeNull();
   });
 });

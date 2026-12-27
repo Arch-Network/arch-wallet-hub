@@ -15,7 +15,7 @@ import { verifyFreshlyForExport } from "../../session/export-verification";
 import SessionBootstrapper from "../../session/SessionBootstrapper";
 import BackBar from "../../components/BackBar";
 import { isTurnkeyAccount, type WalletAccount } from "../../state/types";
-import { isInSidePanel, isInToolbarPopup, openWalletPopup } from "../../utils/runtime-context";
+import { isInSidePanel, openWalletPopup } from "../../utils/runtime-context";
 import {
   TURNKEY_EXPORT_IFRAME_URL,
   revealAccountKey,
@@ -64,13 +64,13 @@ export default function ExportKey() {
     try {
       // Export always re-verifies (passkey tap / email code), so a
       // passkey wallet always needs the prompt the side panel can't show.
-      if (account.authMethod === "passkey" && (isInSidePanel() || isInToolbarPopup())) {
+      if (account.authMethod === "passkey" && isInSidePanel()) {
         await openWalletPopup({
           path: "/export",
           query: { material },
         });
         setPhase("intro");
-        setError("Continue in the wallet tab. The side panel can't show the passkey prompt.");
+        setError("Continue in the popup window. The side panel can't show the passkey prompt.");
         return;
       }
       // Fresh verification even if a signing session is live: a session

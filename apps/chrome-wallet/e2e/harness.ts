@@ -25,14 +25,7 @@ export async function extensionId(context: BrowserContext): Promise<string> {
   return new URL(worker.url()).host;
 }
 
-export async function openDapp(context: BrowserContext, surface: "tab" | "toolbar" = "tab"): Promise<Page> {
-  // Tests using Page locators exercise the side panel preference's tab fallback.
-  // Toolbar tests inspect the action view directly, since it has no Page.
-  if (surface === "tab") {
-    const worker = context.serviceWorkers()[0];
-    await worker.evaluate(() => chrome.storage.local.set({ arch_wallet_open_as: "sidepanel" }));
-    await expect.poll(() => worker.evaluate(() => chrome.action.getPopup({}))).toBe("");
-  }
+export async function openDapp(context: BrowserContext): Promise<Page> {
   const dapp = await context.newPage();
   await dapp.route("https://e2e-dapp.test/", (route) =>
     route.fulfill({ contentType: "text/html", body: "<!doctype html><title>E2E dapp</title>" }),
@@ -94,9 +87,7 @@ export async function writeKeystore(page: Page, state: object, unlocked: boolean
           new TextEncoder().encode(JSON.stringify(state)),
         ),
       );
-      const preference = await chrome.storage.local.get("arch_wallet_open_as");
       await chrome.storage.local.clear();
-      await chrome.storage.local.set(preference);
       await chrome.storage.session.clear();
       await chrome.storage.local.set({
         arch_wallet_keystore: {

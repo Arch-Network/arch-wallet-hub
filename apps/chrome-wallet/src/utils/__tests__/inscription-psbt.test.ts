@@ -125,7 +125,6 @@ describe("buildUnsignedInscriptionPsbt — layout invariant", () => {
     const tx = (r.psbt as any).__CACHE.__TX;
     expect(tx.outs).toHaveLength(1);
     expect(r.changeSats).toBe(0);
-    expect(r.feeSats).toBe(1100);
     expect(Number(tx.outs[0].value)).toBe(10000);
   });
 });

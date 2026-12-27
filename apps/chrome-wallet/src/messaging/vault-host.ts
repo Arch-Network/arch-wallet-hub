@@ -9,7 +9,7 @@ import { SHARED_SESSION_KEY } from "../session/close-session";
 import { provideVault } from "../state/vault-client";
 import { walletVault } from "../state/wallet-vault";
 import { HUB_SESSION_KEY } from "../utils/hub-session-store";
-import { isSigningVaultMethod, signFromContext } from "./signing-gate";
+import { isSigningVaultMethod, signFromWindow } from "./signing-gate";
 import {
   type VaultResponse,
   decodeFromMessage,
@@ -71,19 +71,19 @@ export function startVaultHost(opts: { onUnlock: () => void }): void {
 
 /**
  * `fromWalletPage`: the sender is one of our own pages, not a content
- * script. `contextId`: Chrome's tab ID or the reserved toolbar action.
+ * script. `windowId`: the window that page is in, when it's in a tab.
  */
 export async function answerVaultRequest(
   message: { method?: unknown; args?: unknown },
   fromWalletPage: boolean,
-  contextId?: number | "toolbar",
+  windowId?: number,
 ): Promise<VaultResponse> {
   try {
     const { method, args } = message;
     if (!fromWalletPage || !isVaultMethod(method) || !Array.isArray(args)) throw new Error("Not authorized");
     const run = walletVault[method] as (...args: unknown[]) => Promise<unknown>;
     const call = () => run.apply(walletVault, args.map(decodeFromMessage));
-    const value = await (isSigningVaultMethod(method) ? signFromContext(contextId, call) : call());
+    const value = await (isSigningVaultMethod(method) ? signFromWindow(windowId, call) : call());
     return { ok: true, value: encodeForMessage(value) };
   } catch (err) {
     return { ok: false, error: errorToMessage(err) };

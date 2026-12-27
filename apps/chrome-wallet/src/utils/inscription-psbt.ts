@@ -106,19 +106,27 @@ export async function buildUnsignedInscriptionPsbt(
     }
   }
 
-  // Each additional fee input increases the required fee. Continue until
-  // the selection pays for its own size or the selector reports a deficit.
-  const select = (feeSats: number) => selectUtxosForInscriptionSend({
-    utxos, inscriptionId, satpoint, feeSats,
+  // First pass: assume 1 fee input (2 inputs total) + 2 outputs, then
+  // refine with the actual input count from the selection.
+  let estimatedFee = Math.ceil(estimateInscriptionTxSize(2, 2) * feeRate);
+  let selection = selectUtxosForInscriptionSend({
+    utxos,
+    inscriptionId,
+    satpoint,
+    feeSats: estimatedFee
   });
-  const estimate = (count: number) => Math.ceil(estimateInscriptionTxSize(count, 2) * feeRate);
-  let selection = select(estimate(2));
-  let inputCount = 1 + selection.btcInputs.length;
-  while (selection.totalInputSats - selection.inscribedValueSats < estimate(inputCount)) {
-    selection = select(estimate(inputCount));
-    inputCount = 1 + selection.btcInputs.length;
-  }
-  const finalFee = estimate(inputCount);
+
+  const firstInputCount = 1 + selection.btcInputs.length;
+  estimatedFee = Math.ceil(estimateInscriptionTxSize(firstInputCount, 2) * feeRate);
+  selection = selectUtxosForInscriptionSend({
+    utxos,
+    inscriptionId,
+    satpoint,
+    feeSats: estimatedFee
+  });
+
+  const inputCount = 1 + selection.btcInputs.length;
+  const finalFee = Math.ceil(estimateInscriptionTxSize(inputCount, 2) * feeRate);
 
   // Recipient gets the inscribed output whole; the fee comes out of
   // the plain-BTC inputs, and whatever's left of those is change.
@@ -150,7 +158,7 @@ export async function buildUnsignedInscriptionPsbt(
   // (fold into fee) -- an un-relayable change output would block the
   // whole tx.
   const changeDust = dustThresholdForAddress(fromAddress);
-  if (changeSats >= changeDust) {
+  if (changeSats > changeDust) {
     psbt.addOutput({ address: fromAddress, value: BigInt(changeSats) });
   } else {
     changeSats = 0;
@@ -164,8 +172,8 @@ export async function buildUnsignedInscriptionPsbt(
     inscriptionId,
     recipientSats,
     changeSats,
-    feeSats: btcInputSats - changeSats,
-    feeRate: (btcInputSats - changeSats) / estimateInscriptionTxSize(inputCount, changeSats ? 2 : 1),
+    feeSats: finalFee,
+    feeRate,
     inputCount,
     btcInputCount: selection.btcInputs.length
   };

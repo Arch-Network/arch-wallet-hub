@@ -57,8 +57,8 @@ function pillClass(ns: NetworkStatus): string {
 }
 
 const NETWORK_OPTIONS: { id: NetworkId; label: string; sublabel: string }[] = [
-  { id: "testnet4", label: "Testnet", sublabel: "Arch Testnet + Bitcoin Testnet4" },
-  { id: "mainnet", label: "Mainnet", sublabel: "Arch Mainnet + Bitcoin Mainnet" },
+  { id: "testnet4", label: "Testnet", sublabel: "Bitcoin Testnet4 + Arch Testnet" },
+  { id: "mainnet", label: "Mainnet", sublabel: "Bitcoin Mainnet + Arch Mainnet" },
 ];
 
 interface NetworkSwitcherProps {
@@ -116,7 +116,7 @@ function NetworkSwitcher({ network, networkStatus, onChange }: NetworkSwitcherPr
       >
         <span className={`network-dot ${dotClass(networkStatus)}`} />
         <span className="network-pill-label">
-          {network === "testnet4" ? "Testnet" : "Mainnet"}
+          {network === "testnet4" ? "TESTNET" : "MAINNET"}
         </span>
         <span className="network-pill-caret"><ChevronDownIcon /></span>
       </button>
@@ -184,22 +184,12 @@ export default function Header({
   return (
     <header className="app-header">
       <div className="header-inner">
-        {account ? (
-          <AccountSwitcher
-            account={account}
-            accounts={accounts}
-            network={network}
-            primaryName={primaryName}
-            onSelect={onSelectAccount}
-          />
-        ) : (
-          <div className="header-brand">
-            <span className="header-brand-mark">
-              <ArchIcon size={20} color="var(--color-brand)" />
-            </span>
-            <span className="header-wordmark">Arch Prime</span>
-          </div>
-        )}
+        <div className="header-brand">
+          <span className="header-brand-mark">
+            <ArchIcon size={20} color="var(--color-brand)" />
+          </span>
+          <span className="header-wordmark">Arch Prime</span>
+        </div>
 
         <div className="header-controls">
           {onNetworkChange ? (
@@ -207,8 +197,18 @@ export default function Header({
           ) : (
             <span className={`network-pill ${pillClass(networkStatus)}`}>
               <span className={`network-dot ${dotClass(networkStatus)}`} />
-              {network === "testnet4" ? "Testnet" : "Mainnet"}
+              {network === "testnet4" ? "TESTNET" : "MAINNET"}
             </span>
+          )}
+
+          {account && (
+            <AccountSwitcher
+              account={account}
+              accounts={accounts}
+              network={network}
+              primaryName={primaryName}
+              onSelect={onSelectAccount}
+            />
           )}
 
           <button className="header-lock-btn" onClick={onLock} title="Lock wallet" aria-label="Lock wallet">

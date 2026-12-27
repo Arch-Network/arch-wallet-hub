@@ -137,10 +137,8 @@ export interface PendingRequest {
   sourceTabId?: number;
   /** Other tabs whose `connect()` joined this request; they get the same answer. */
   joinedTabIds?: number[];
-  /** A dedicated extension tab, or the action document in the source window. */
-  approvalTabId?: number;
-  toolbarWindowId?: number;
-  toolbarBound?: boolean;
+  /** Popup window id created for this request; used by onRemoved auto-reject. */
+  windowId?: number;
   /** True when the user has previously granted blanket auto-approval for this method. */
   autoApproveAllowed?: boolean;
   /**

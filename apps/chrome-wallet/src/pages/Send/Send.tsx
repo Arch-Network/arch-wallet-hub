@@ -174,7 +174,6 @@ interface BtcPrepareResult {
   toAddress: string;
   feeSats: number;
   feeRate: number;
-  vsize: number;
   changeSats: number;
   inputCount: number;
   /** Fee tier this PSBT was built at. */
@@ -661,7 +660,6 @@ export default function Send({ networkStatus }: SendProps) {
           toAddress: built.toAddress,
           feeSats: built.feeSats,
           feeRate: built.feeRate,
-          vsize: built.vsize,
           changeSats: built.changeSats,
           inputCount: built.inputCount,
           feeTierId: activeTierId,
@@ -812,7 +810,7 @@ export default function Send({ networkStatus }: SendProps) {
       resetForSwitch(change ? sendFlowSwitchNotice(change) : "This review is out of date — review again.");
       return;
     }
-    if ((isExternalAccount(activeAccount) || activeAccount.authMethod === "passkey" || activeAccount.authMethod === "wallet") && (await reopenForExternalSigning("/send"))) return;
+    if (isExternalAccount(activeAccount) && (await reopenForExternalSigning("/send"))) return;
 
     if (asset === "btc") {
       return handleBtcSign();
@@ -1125,6 +1123,39 @@ export default function Send({ networkStatus }: SendProps) {
           />
         )}
         <div className="send-asset-list">
+          <button
+            className="card send-asset-card"
+            onClick={() => {
+              setAsset("btc");
+              setStep(2);
+            }}
+          >
+            <div className="asset-row send-asset-row">
+              {renderAssetIcon("btc", null)}
+              <div className="asset-info">
+                <div className="asset-name">Bitcoin</div>
+                <div className="asset-sub">BTC</div>
+              </div>
+              <div className="send-asset-balance-wrap">
+                <div className="send-asset-balance-label">Available</div>
+                <div className="send-asset-balance">
+                  {btcLoaded
+                    ? formatBtc(btcConfirmed + btcPending)
+                    : unknownBalanceLabel(btc.status)}
+                </div>
+                {btcLoaded && btcUsdSubtitle(btcConfirmed + btcPending, btcUsd) && (
+                  <div className="send-asset-usd">
+                    {btcUsdSubtitle(btcConfirmed + btcPending, btcUsd)}
+                  </div>
+                )}
+                {btcLoaded && btcPending !== 0 && (
+                  <div className={`send-asset-pending ${btcPending > 0 ? "incoming" : "outgoing"}`}>
+                    {btcPending > 0 ? "+" : ""}{(btcPending / 1e8).toFixed(8)} pending
+                  </div>
+                )}
+              </div>
+            </div>
+          </button>
           <button className="card send-asset-card" onClick={() => { setAsset("arch"); setStep(2); }}>
             <div className="asset-row send-asset-row">
               {renderAssetIcon("arch", null)}
@@ -1161,39 +1192,6 @@ export default function Send({ networkStatus }: SendProps) {
               </button>
             );
           })}
-          <button
-            className="card send-asset-card"
-            onClick={() => {
-              setAsset("btc");
-              setStep(2);
-            }}
-          >
-            <div className="asset-row send-asset-row">
-              {renderAssetIcon("btc", null)}
-              <div className="asset-info">
-                <div className="asset-name">Bitcoin</div>
-                <div className="asset-sub">BTC</div>
-              </div>
-              <div className="send-asset-balance-wrap">
-                <div className="send-asset-balance-label">Available</div>
-                <div className="send-asset-balance">
-                  {btcLoaded
-                    ? formatBtc(btcConfirmed + btcPending)
-                    : unknownBalanceLabel(btc.status)}
-                </div>
-                {btcLoaded && btcUsdSubtitle(btcConfirmed + btcPending, btcUsd) && (
-                  <div className="send-asset-usd">
-                    {btcUsdSubtitle(btcConfirmed + btcPending, btcUsd)}
-                  </div>
-                )}
-                {btcLoaded && btcPending !== 0 && (
-                  <div className={`send-asset-pending ${btcPending > 0 ? "incoming" : "outgoing"}`}>
-                    {btcPending > 0 ? "+" : ""}{(btcPending / 1e8).toFixed(8)} pending
-                  </div>
-                )}
-              </div>
-            </div>
-          </button>
           {tokensHeld.length === 0 && (
             <div className="card send-asset-card send-asset-card-disabled">
               <div className="asset-row send-asset-row">
@@ -1428,7 +1426,7 @@ export default function Send({ networkStatus }: SendProps) {
           <div className="form-field-input">
             <input
               id="send-recipient"
-              placeholder={asset === "btc" ? (state.network === "mainnet" ? "bc1p…" : "tb1p…") : (state.network === "mainnet" ? "Arch address" : "Arch address or .arch name")}
+              placeholder={asset === "btc" ? "tb1p…" : "Base58 address"}
               value={recipient}
               onChange={(e) =>
                 setRecipient(asset === "btc" ? normalizeBtcAddress(e.target.value) : e.target.value)
@@ -1549,7 +1547,7 @@ export default function Send({ networkStatus }: SendProps) {
                   : asset === "btc"
                     ? "0.00000001"
                     : asset === "arch"
-                      ? "0.000000001"
+                      ? "0.0001"
                       : tokenInputStep(selectedToken?.decimals ?? 0)
               }
               placeholder="0.00"
@@ -1640,13 +1638,6 @@ export default function Send({ networkStatus }: SendProps) {
     // While a send is in flight the header may already show another
     // account; the review keeps showing the one it signs with.
     const reviewAccount = review?.account ?? activeAccount;
-    const archFee = archLamports !== null && reviewRecipient
-      ? feeChargedTo(hubIntentFee({
-          type: "arch.transfer",
-          toAddress: reviewRecipient,
-          lamports: archLamports.toString(),
-        }, reviewAccount?.archAddress), reviewAccount?.archAddress)
-      : null;
     const reviewIsTestnet = (review?.target.network ?? state.network) === "testnet4";
     const reviewAssetLabel = asset === "apl" && selectedToken
       ? (selectedToken.symbol || selectedToken.name || "APL")
@@ -1743,12 +1734,6 @@ export default function Send({ networkStatus }: SendProps) {
               </div>
             </div>
           )}
-          {archFee !== null && (
-            <div className="review-row">
-              <div className="review-row-label">Network fee</div>
-              <div className="review-row-value">{rawTokenAmountToInput(String(archFee), 9)} ARCH</div>
-            </div>
-          )}
           {asset === "btc" && btcPrepare && (
             <div className="review-section">
               <div className="review-section-label">Network Fee</div>
@@ -1756,7 +1741,11 @@ export default function Send({ networkStatus }: SendProps) {
                 <BtcFeeTierPicker
                   tiers={feeTiers}
                   selectedId={feeTierId}
-                  vsize={btcPrepare.vsize}
+                  vsize={
+                    btcPrepare.feeRate > 0
+                      ? Math.max(1, Math.round(btcPrepare.feeSats / btcPrepare.feeRate))
+                      : 0
+                  }
                   btcUsd={btcUsd}
                   onSelect={handleSelectFeeTier}
                   disabled={preparing || loading}
