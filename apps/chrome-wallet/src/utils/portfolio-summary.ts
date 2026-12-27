@@ -6,7 +6,7 @@
  */
 import type { NetworkId } from "../state/types";
 import type { PortfolioValuation } from "./prices";
-import { formatUsd } from "./format";
+import { formatAmountText, formatUsd } from "./format";
 import { rawTokenAmountToInput } from "./send-amounts";
 
 export interface HoldingsSnapshot {
@@ -37,14 +37,6 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-function unpricedNote(snapshot: HoldingsSnapshot, valuation: PortfolioValuation): string | null {
-  const parts: string[] = [];
-  if ((snapshot.archLamports ?? 0) > 0 && !valuation.archPriced) parts.push("ARCH");
-  const unpricedTokens = Object.values(valuation.tokenBreakdown).filter((t) => t.unpriced).length;
-  if (unpricedTokens > 0) parts.push(plural(unpricedTokens, "token"));
-  return parts.length ? `Excludes ${parts.join(" and ")} with no price` : null;
-}
-
 function timeOf(ms: number): string {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
@@ -63,7 +55,7 @@ export function describePortfolio(
     };
   }
 
-  const primary = archLamports === null ? "—" : `${rawTokenAmountToInput(String(archLamports), 9)} ARCH`;
+  const primary = archLamports === null ? "—" : `${formatAmountText(rawTokenAmountToInput(String(archLamports), 9), 9)} ARCH`;
   const notes: string[] = [];
   if (btcSats === null) notes.push("Bitcoin balance couldn't be loaded");
   else if (snapshot.btcPartial) notes.push("Some Bitcoin addresses couldn't be loaded");
@@ -94,16 +86,21 @@ export function describePortfolio(
     };
   }
 
-  const unpriced = unpricedNote(snapshot, valuation);
-  if (unpriced && valuation.totalUsd === 0) {
+  const archUnpriced = (archLamports ?? 0) > 0 && !valuation.archPriced;
+  const unpricedTokens = Object.values(valuation.tokenBreakdown).filter((t) => t.unpriced).length;
+  if (valuation.totalUsd === 0 && (archUnpriced || unpricedTokens > 0)) {
     return { tone: "value", primary, secondary: "USD price unavailable", notes };
   }
-  if (unpriced) notes.push(unpriced);
+  // Anything that couldn't be read or priced makes the figure a part, not the whole.
+  const partial = notes.length > 0 || unpricedTokens > 0;
+  if (unpricedTokens > 0) notes.push(`Excludes ${plural(unpricedTokens, "token")} with no price`);
   if (valuation.stale && valuation.pricedAt !== null) notes.push(`Prices from ${timeOf(valuation.pricedAt)}`);
+  const usd = formatUsd(valuation.totalUsd);
   return {
     tone: "value",
     primary,
-    secondary: `${notes.length ? "Partial value" : "Portfolio value"} · ${formatUsd(valuation.totalUsd)}`,
+    // The headline is the ARCH; without a price for it, the dollars are the rest.
+    secondary: archUnpriced ? `+ ${usd} in other assets` : partial ? `Partial value · ${usd}` : `Portfolio value · ${usd}`,
     notes,
   };
 }

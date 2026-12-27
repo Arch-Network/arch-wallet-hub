@@ -30,17 +30,15 @@ export default function PrimeAlertsToggle() {
   }, [enabled]);
 
   return (
-    <div className="section">
-      <div className="section-title">Arch Prime</div>
-      <div className="card">
+    <div className="settings-group">
+      <div className="settings-control">
         <div className="prime-alerts-row">
           <div>
             <div className="prime-alerts-title" id="prime-alerts-label">
-              Margin health badge alerts
+              Arch Prime margin alerts
             </div>
             <div className="prime-alerts-desc">
-              Show a warning badge on the extension icon when open perps positions approach
-              maintenance margin. Cleared automatically when locked.
+              A badge on the toolbar icon when a position nears its maintenance margin.
             </div>
           </div>
           <button

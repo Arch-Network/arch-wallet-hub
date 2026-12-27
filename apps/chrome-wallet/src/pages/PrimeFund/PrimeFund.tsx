@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import BackBar from "../../components/BackBar";
+import { AssetIcon, TokenIcon } from "../../components/TokenIcon";
 import SegmentedControl from "../../components/SegmentedControl";
 import { useNavigationHeld } from "../../hooks/useNavigationHold";
 import { useWallet } from "../../hooks/useWallet";
+import { TOKEN_MARKS } from "../../utils/known-tokens";
 import { isWatchAccount, type WalletAccount } from "../../state/types";
 import "../Prime/Prime.css";
 import AusdDeposit from "./AusdDeposit";
@@ -27,8 +29,8 @@ const TABS = [
 ] as const;
 
 const ASSETS = [
-  { id: "btc", label: "BTC" },
-  { id: "ausd", label: "aUSD" },
+  { id: "btc", label: <><AssetIcon asset="btc" className="asset-icon is-sm" />BTC</> },
+  { id: "ausd", label: <><TokenIcon image={TOKEN_MARKS.usd} symbol="aUSD" size={18} />aUSD</> },
 ] as const;
 
 type Tab = (typeof TABS)[number]["id"];
@@ -44,7 +46,7 @@ export default function PrimeFund() {
       <BackBar title="Fund Arch Prime" onBack={() => navigate("/prime")} disabled={held} />
       {loading || !activeAccount ? null : state.network !== "mainnet" ? (
         <Notice testId="prime-fund-testnet" badge="Mainnet Only" title="Prime funding is on Mainnet">
-          You're viewing Testnet4. Switch to Mainnet in the header or Settings to deposit to Arch Prime or withdraw from
+          You're viewing Testnet4. Switch to Mainnet in Settings to deposit to Arch Prime or withdraw from
           it.
         </Notice>
       ) : isWatchAccount(activeAccount) ? (

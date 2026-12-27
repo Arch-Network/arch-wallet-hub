@@ -1,4 +1,4 @@
-import { formatSwapBalance } from "../../../utils/format";
+import { formatAmountText, formatSwapAmount } from "../../../utils/format";
 
 /** `balance` is null when it isn't known, which must not read as zero. */
 export function swapBalanceLabel(
@@ -7,6 +7,6 @@ export function swapBalanceLabel(
   decimals: number,
   failed: boolean,
 ): string {
-  if (balance !== null) return `Bal ${formatSwapBalance(balance, symbol, decimals)}`;
+  if (balance !== null) return `Bal ${formatAmountText(formatSwapAmount(balance, decimals), decimals)} ${symbol}`;
   return failed ? "Balance unavailable" : "Loading balance…";
 }

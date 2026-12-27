@@ -153,13 +153,10 @@ export default function ExportKey() {
   if (!activeAccount || !isTurnkeyAccount(activeAccount)) {
     return (
       <>
-        <BackBar onBack={() => navigate("/settings")} />
-        <div className="page-header" style={{ marginBottom: 16 }}>
-          <h2 className="page-title">Export</h2>
-          <div className="page-subtitle">
+        <BackBar title="Export" onBack={() => navigate("/settings/security")} />
+        <p className="page-subtitle">
             Passkey and email wallets only. A linked wallet keeps its keys where it was created
-          </div>
-        </div>
+          </p>
       </>
     );
   }
@@ -169,15 +166,12 @@ export default function ExportKey() {
 
   return (
     <>
-      <BackBar onBack={() => navigate(material ? "/export" : "/settings")} disabled={phase === "working"} />
-      <div className="page-header" style={{ marginBottom: 16 }}>
-        <h2 className="page-title">{title}</h2>
-        <div className="page-subtitle">
+      <BackBar title={title} onBack={() => navigate(material ? "/export" : "/settings/security")} disabled={phase === "working"} />
+      <p className="page-subtitle">
           {material
             ? `Anyone with this ${noun} can spend this address`
             : "Take this wallet to another device"}
-        </div>
-      </div>
+        </p>
 
       {!material && (
         <div className="card">

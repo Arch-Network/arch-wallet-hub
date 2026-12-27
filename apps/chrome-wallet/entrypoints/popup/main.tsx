@@ -6,6 +6,7 @@ import ReactDOM from "react-dom/client";
 import AppErrorBoundary from "../../src/components/AppErrorBoundary";
 import App from "./App";
 import "../../src/styles/global.css";
+import "../../src/styles/wallet.css";
 import { applySystemThemeImmediately, bootstrapTheme } from "../../src/utils/theme";
 import { APPROVAL_PORT, toolbarApproval } from "../../src/messaging/approval-surface";
 import { isInToolbarPopup } from "../../src/utils/runtime-context";

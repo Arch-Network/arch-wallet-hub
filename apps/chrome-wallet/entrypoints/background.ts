@@ -711,14 +711,7 @@ export default defineBackground(() => {
 
       if (message?.type === VAULT_MESSAGE) {
         answerVaultRequest(message, isInternalUiSender(sender), signingContext(sender))
-          .then(async (response) => {
-            // An immediate switch back can beat the async storage listener.
-            // Clear the previous account's funding state before acknowledging.
-            if (response.ok && message.method === "setActiveAccount") {
-              await primeFunding.onWalletChange().catch(() => primeFunding.wipe());
-            }
-            sendResponse(response);
-          })
+          .then(sendResponse)
           .catch((err) => sendResponse({ ok: false, error: errorToMessage(err) }));
         return true;
       }

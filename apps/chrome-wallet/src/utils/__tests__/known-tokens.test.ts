@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import bs58 from "bs58";
-import { TESTNET_CONFIG } from "@arch/swap-engine";
-import { lookupKnownToken } from "../known-tokens";
+import { MAINNET_CONFIG, TESTNET_CONFIG } from "@arch/swap-engine";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { listKnownTokens, lookupKnownToken } from "../known-tokens";
+import { usdPerUnitForMint } from "../token-usd";
 
 /**
  * Regression tests for the registry's mint-keyed lookup.
@@ -71,5 +74,25 @@ describe("known-tokens registry", () => {
         "testnet4",
       ),
     ).toBeNull();
+  });
+
+  it("gives every known token one of Arch Prime's marks, and ships it", () => {
+    for (const network of ["mainnet", "testnet4"] as const) {
+      const tokens = listKnownTokens(network);
+      expect(new Set(tokens.map((t) => t.symbol))).toEqual(
+        new Set(["aBTC", "aUSD", "primeBTC", "primeUSD"]),
+      );
+      for (const token of tokens) {
+        expect(token.icon).toMatch(/^\/tokens\/.+\.svg$/);
+        expect(existsSync(join(process.cwd(), "public", token.icon!))).toBe(true);
+      }
+    }
+  });
+
+  it("leaves Prime vault shares unpriced instead of calling them $1 or 1 BTC", () => {
+    const primeUsd = listKnownTokens("mainnet").find((t) => t.symbol === "primeUSD")!;
+    expect(primeUsd.decimals).toBe(6);
+    expect(usdPerUnitForMint(primeUsd.mintBase58, "mainnet", 60_000)).toBeNull();
+    expect(usdPerUnitForMint(MAINNET_CONFIG.tokens.USDT!.mint, "mainnet", 60_000)).toBe(1);
   });
 });

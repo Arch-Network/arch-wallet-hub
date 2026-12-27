@@ -22,6 +22,7 @@ import {
   InvalidWatchAddressError,
 } from "../../utils/watch-account";
 import { truncateAddress } from "../../utils/format";
+import BackBar from "../../components/BackBar";
 import ErrorBanner from "../../components/ErrorBanner";
 
 export default function AddWatch() {
@@ -79,13 +80,11 @@ export default function AddWatch() {
 
   return (
     <>
-      <div className="page-header" style={{ marginBottom: 16 }}>
-        <h2 className="page-title">Add Watch-Only Wallet</h2>
-        <div className="page-subtitle">
+      <BackBar title="Add watch-only wallet" onBack={() => navigate("/settings/wallets")} />
+      <p className="page-subtitle">
           Monitor a cold-storage address. The wallet can show its balance and
           history but cannot sign transactions for it.
-        </div>
-      </div>
+        </p>
 
       <div className="card" style={{ marginBottom: 12 }}>
         <div className="input-label">Label</div>

@@ -65,8 +65,21 @@ describe("describePortfolio", () => {
         },
       }),
     );
-    expect(h.secondary).toContain("Partial value");
-    expect(h.notes).toContain("Excludes ARCH and 1 token with no price");
+    expect(h.secondary).toBe("+ $90.00 in other assets");
+    expect(h.notes).toEqual(["Excludes 1 token with no price"]);
+  });
+
+  it("calls the total partial when only a token has no price", () => {
+    const h = describePortfolio(
+      snapshot({ tokenCount: 1 }),
+      valuation({ tokenBreakdown: { a: { usd: 0, rawAmount: "1", decimals: 0, unpriced: true } } }),
+    );
+    expect(h.secondary).toBe("Partial value · $90.00");
+  });
+
+  it("groups the headline's digits and keeps every place", () => {
+    const h = describePortfolio(snapshot({ archLamports: 1_234_567_000_000_001 }), valuation({}));
+    expect(h.primary).toBe("1,234,567.000000001 ARCH");
   });
 
   it("keeps ARCH primary when BTC has no price", () => {

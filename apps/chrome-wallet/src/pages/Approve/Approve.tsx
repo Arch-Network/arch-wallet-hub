@@ -31,6 +31,7 @@ import { deriveAssociatedTokenAddress } from "../../utils/associated-token";
 import BlindSignWarning from "../../components/Approve/BlindSignWarning";
 import DappHeader from "../../components/Approve/DappHeader";
 import SpendCapNotice from "../../components/Approve/SpendCapNotice";
+import AccountAvatar from "../../components/AccountAvatar";
 import TransferSummary, { AddressText } from "../../components/Approve/TransferSummary";
 import {
   ARCH_DECIMALS,
@@ -1817,6 +1818,12 @@ export default function Approve() {
     requestedTokenAmount === null ? null : formatTokenAmountDisplay(requestedTokenAmount, tokenMeta);
 
   const signer = selectedAccount && signerInfo(selectedAccount);
+  // The address on the chain the request touches: Bitcoin for a PSBT or a
+  // BIP-322 message, Arch for everything else.
+  const signsOnBitcoin = request.type === "SIGN_PSBT" || request.type === "SIGN_MESSAGE";
+  const signerAddress = originAccount?.account
+    ? (!signsOnBitcoin && originAccount.account.archAddress) || identityAddress(originAccount.account, state.network)
+    : null;
   const approveLabel =
     !signer || (request.type === "CONNECT" && signer.canSign)
       ? "Approve"
@@ -1844,12 +1851,15 @@ export default function Approve() {
         )}
 
         {request.type !== "CONNECT" && originAccount?.account && (
-          <div className="card" style={{ marginBottom: 10 }}>
-            <div className="input-label">Signing with</div>
-            <div style={{ fontWeight: 600 }}>{originAccount.account.label}</div>
-            <div className="mono" style={{ fontSize: 11, wordBreak: "break-all" }}>
-              {identityAddress(originAccount.account, state.network) ?? "No address on this network"}
-            </div>
+          <div className="approve-signer">
+            <AccountAvatar id={originAccount.account.id} label={originAccount.account.label} />
+            <span className="approve-signer-copy">
+              <span className="input-label">Signing with</span>
+              <span className="approve-signer-name">{originAccount.account.label}</span>
+            </span>
+            <span className="approve-signer-address mono" title={signerAddress ?? undefined}>
+              {signerAddress ? truncateAddress(signerAddress) : "No address on this network"}
+            </span>
           </div>
         )}
 

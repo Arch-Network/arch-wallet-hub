@@ -11,6 +11,8 @@ import { addressForms } from "../../utils/arch-tx-summary";
 import { normalizeArchStatus } from "../../utils/tx-status";
 import CopyButton from "../../components/CopyButton";
 import ArchIcon from "../../components/ArchIcon";
+import BackBar from "../../components/BackBar";
+import { formatAmountText } from "../../utils/format";
 import { TokenIcon } from "../../components/TokenIcon";
 import { ActivityRow, type ActivityRowTx } from "../../components/ActivityRow";
 import { NftImagePreview } from "../../components/NftImagePreview";
@@ -291,15 +293,6 @@ function buildAmountLabel(decoded: DecodedTransfer, fallbackDecimals: number): s
   const pretty = formatRawAmountWithDecimals(decoded.amount.toString(), decimals);
   const sign = decoded.direction === "out" ? "-" : decoded.direction === "in" ? "+" : "";
   return `${sign}${pretty}`;
-}
-
-function BackArrow() {
-  // Standard back chevron, matching the shared BackBar affordance.
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <polyline points="15 18 9 12 15 6" />
-    </svg>
-  );
 }
 
 function ExplorerIcon() {
@@ -613,14 +606,7 @@ export default function TokenDetail() {
   if (loadingToken) {
     return (
       <>
-        <div className="token-list-header">
-          <button className="back-link" onClick={goBack}>
-            <BackArrow />
-            <span>Back</span>
-          </button>
-          <div className="section-title" style={{ margin: 0 }}>Token</div>
-          <div style={{ width: 60 }} />
-        </div>
+        <BackBar onBack={goBack} title="Token" />
         <div className="spinner-center">
           <div className="spinner" />
         </div>
@@ -631,16 +617,9 @@ export default function TokenDetail() {
   if (error || !token) {
     return (
       <>
-        <div className="token-list-header">
-          <button className="back-link" onClick={goBack}>
-            <BackArrow />
-            <span>Back</span>
-          </button>
-          <div className="section-title" style={{ margin: 0 }}>Token</div>
-          <div style={{ width: 60 }} />
-        </div>
+        <BackBar onBack={goBack} title="Token" />
         <div className="empty-state">
-          <div className="empty-state-icon"><ArchIcon size={32} color="var(--color-usd)" /></div>
+          <div className="empty-state-icon"><ArchIcon size={32} color="var(--color-brand)" /></div>
           <div>{error || "Token not found"}</div>
           {errorRetryable && (
             <button className="btn btn-secondary btn-sm" onClick={() => setReloadKey((k) => k + 1)}>
@@ -656,14 +635,7 @@ export default function TokenDetail() {
 
   return (
     <>
-      <div className="token-list-header">
-        <button className="back-link" onClick={handleBack}>
-          <BackArrow />
-          <span>Back</span>
-        </button>
-        <div className="section-title" style={{ margin: 0 }}>{token.symbol || token.name}</div>
-        <div style={{ width: 60 }} />
-      </div>
+      <BackBar onBack={handleBack} title={token.name || token.symbol} />
 
       <div className="token-detail-container">
       <div className="token-detail-grid">
@@ -675,7 +647,7 @@ export default function TokenDetail() {
           </div>
         ) : (
           <div className="token-detail-icon" data-vt-token-icon="active">
-            <TokenIcon image={token.image} symbol={token.symbol || "?"} size={48} />
+            <TokenIcon image={token.image} symbol={token.symbol || "?"} size={56} />
           </div>
         )}
         <div className="token-detail-name">
@@ -683,8 +655,8 @@ export default function TokenDetail() {
             {token.name}
           </span>
         </div>
-        <div className="token-detail-balance">
-          {token.uiAmount}
+        <div className="token-detail-balance" title={`${token.uiAmount} ${token.symbol}`}>
+          {formatAmountText(token.uiAmount)}
           {token.symbol && <span className="token-detail-balance-symbol"> {token.symbol}</span>}
         </div>
       </div>
@@ -712,14 +684,14 @@ export default function TokenDetail() {
       </div>
 
       <div className="token-detail-activity">
-      <div className="section-title" style={{ marginTop: 0 }}>Recent Activity</div>
-      <div className="card">
+      <div className="section-head"><h2>Recent activity</h2></div>
+      <div>
         {loadingTxs ? (
           <div className="spinner-center" style={{ padding: 12 }}>
             <div className="spinner" />
           </div>
         ) : txsError ? (
-          <div style={{ padding: 12, textAlign: "center", color: "var(--text-muted)", fontSize: 12 }}>
+          <div className="section-empty">
             <div>{txsError}</div>
             <button
               className="btn btn-secondary btn-sm"
@@ -730,12 +702,12 @@ export default function TokenDetail() {
             </button>
           </div>
         ) : transactions.length === 0 ? (
-          <div style={{ padding: 12, textAlign: "center", color: "var(--text-muted)", fontSize: 12 }}>
+          <div className="section-empty">
             No transactions yet
           </div>
         ) : (
           transactions.map((tx) => (
-            <ActivityRow key={tx.txid} tx={tx} variant="compact" />
+            <ActivityRow key={tx.txid} tx={tx} />
           ))
         )}
       </div>

@@ -44,11 +44,11 @@ export interface KnownTokenMeta {
   /** The engine's canonical symbol for this mint, before any display
    *  override. This is the asset the mint actually represents (aBTC's
    *  engine symbol is "BTC"), so it — not `symbol` — is what pricing
-   *  and pool routing key off. */
-  engineSymbol: TokenSymbol;
+   *  and pool routing key off. Null for tokens the engine doesn't trade. */
+  engineSymbol: TokenSymbol | null;
   /** Decimals — authoritative; overrides any indexer-supplied value. */
   decimals: number;
-  /** Asset path relative to the extension's public dir, e.g. "/btc.png".
+  /** Asset path relative to the extension's public dir, e.g. "/tokens/btc.svg".
    *  May be `undefined` if no icon is shipped; UI components fall back
    *  to a glyph in that case. */
   icon?: string;
@@ -67,6 +67,23 @@ function hexToBytes(hex: string): Uint8Array {
   return out;
 }
 
+/** Arch Prime's own token marks (`public/tokens/`), so a token looks the same in both products. */
+export const TOKEN_MARKS = {
+  btc: "/tokens/btc.svg",
+  usd: "/tokens/usd.svg",
+  primeBtc: "/tokens/prime-btc.svg",
+  primeUsd: "/tokens/prime-usd.svg",
+} as const;
+
+interface TokenDisplay {
+  symbol: string;
+  name: string;
+  icon: string;
+}
+
+const ABTC: TokenDisplay = { symbol: "aBTC", name: "Arch Bitcoin", icon: TOKEN_MARKS.btc };
+const AUSD: TokenDisplay = { symbol: "aUSD", name: "Arch USD", icon: TOKEN_MARKS.usd };
+
 /**
  * Wallet-only display overrides for engine-supplied token metadata.
  *
@@ -77,78 +94,84 @@ function hexToBytes(hex: string): Uint8Array {
  * "BTC" confuses users that hold sats on the Bitcoin side AND
  * wrapped-BTC on Arch.
  *
- * Keys: 64-char lowercase hex mint addresses. Values: the (symbol,
- * name) the wallet should show in every UI surface. The engine
- * continues to refer to the asset by its canonical key for
+ * Keys: 64-char lowercase hex mint addresses, so a look-alike token
+ * that merely calls itself "aUSD" never gets the name or the mark.
+ * The engine continues to refer to the asset by its canonical key for
  * quote/routing purposes.
  */
-const DISPLAY_OVERRIDES: Record<string, { symbol: string; name: string }> = {
-  // Testnet wrapped BTC (live CLAMM aBTC)
-  "a180e0b6a44745fdf44537e8c76836301122b719a19dfa4d21f7169f234f9276": {
-    symbol: "aBTC",
-    name: "Arch Bitcoin",
-  },
-  // Testnet Arch USD (live CLAMM aUSD)
-  "fdf39ea6a422926dbb7b133b0d98669197f171bc3fda7dedf867578ee1ecec0b": {
-    symbol: "aUSD",
-    name: "Arch USD",
-  },
-  // Mainnet wrapped BTC
-  "5b29d2ff08829791698237a6d056ec9fab29187072819b7bf7a43e431f027f18": {
-    symbol: "aBTC",
-    name: "Arch Bitcoin",
-  },
-  // Mainnet Arch USD
-  "b8586267326264db356ca4c92b61dee74b4510cb95488897191d18520b3b18a4": {
-    symbol: "aUSD",
-    name: "Arch USD",
-  },
+const DISPLAY_OVERRIDES: Record<string, TokenDisplay> = {
+  // Testnet (live CLAMM aBTC / aUSD)
+  "a180e0b6a44745fdf44537e8c76836301122b719a19dfa4d21f7169f234f9276": ABTC,
+  "fdf39ea6a422926dbb7b133b0d98669197f171bc3fda7dedf867578ee1ecec0b": AUSD,
+  // Mainnet
+  "5b29d2ff08829791698237a6d056ec9fab29187072819b7bf7a43e431f027f18": ABTC,
+  "b8586267326264db356ca4c92b61dee74b4510cb95488897191d18520b3b18a4": AUSD,
 };
 
-function applyDisplayOverride(mintHex: string, base: { symbol: string; name: string }) {
-  const override = DISPLAY_OVERRIDES[mintHex];
-  return override ? { ...base, ...override } : base;
-}
+/**
+ * Arch Prime tokens the swap engine doesn't trade. Mints and decimals are
+ * Arch Prime's own registry (`packages/sdk/src/registry` in arch-prime).
+ * They carry no engine symbol, so they stay unpriced: a vault share is
+ * worth its vault's NAV, not one bitcoin or one dollar.
+ */
+const PRIME_TOKENS: Record<NetworkId, Array<TokenDisplay & { decimals: number; mint: string }>> = {
+  mainnet: [
+    {
+      symbol: "primeBTC", name: "Prime Bitcoin", icon: TOKEN_MARKS.primeBtc, decimals: 8,
+      mint: "9e928ffe139436e2baabb05317c69ed5eb2676646f8bd2d65e2faae6a8e3867c",
+    },
+    {
+      symbol: "primeUSD", name: "Prime USD", icon: TOKEN_MARKS.primeUsd, decimals: 6,
+      mint: "a5a8683f428935ac46055c8708e95f3c9c139639419015a9702441b19ed81b04",
+    },
+  ],
+  testnet4: [
+    { ...ABTC, decimals: 8, mint: "8eaa71af851ce2e33e062f648a72f072ea3ff7e4734c898d35213f7f75b2f495" },
+    { ...AUSD, decimals: 6, mint: "b777dde3980c8269fbab860d921deb2a155f9e423bc4686b5cf7c731d899073c" },
+    {
+      symbol: "primeBTC", name: "Prime Bitcoin", icon: TOKEN_MARKS.primeBtc, decimals: 8,
+      mint: "0e0c872533ab069fc099e068faa9f46894e467901f446d7d6ec5a92e5f8c2f6f",
+    },
+    {
+      symbol: "primeUSD", name: "Prime USD", icon: TOKEN_MARKS.primeUsd, decimals: 6,
+      mint: "7168649ad19ed0dc1918870b2a98eaca0bf1398d4847ff8eaab06a202da91884",
+    },
+  ],
+};
 
 function buildRegistry(
   config: NetworkConfig,
+  primeTokens: (typeof PRIME_TOKENS)[NetworkId],
 ): { byHex: Map<string, KnownTokenMeta>; byBase58: Map<string, KnownTokenMeta> } {
   const byHex = new Map<string, KnownTokenMeta>();
   const byBase58 = new Map<string, KnownTokenMeta>();
-  for (const token of Object.values(config.tokens) as TokenInfo[]) {
-    if (!token?.mint) continue;
-    let base58: string;
+  const add = (mint: string, meta: Omit<KnownTokenMeta, "mintHex" | "mintBase58">) => {
+    const mintHex = mint.toLowerCase();
+    let mintBase58: string;
     try {
-      base58 = bs58.encode(hexToBytes(token.mint));
+      mintBase58 = bs58.encode(hexToBytes(mintHex));
     } catch {
       // Skip malformed entries silently — fail-open so a config typo
       // doesn't take down the whole UI.
-      continue;
+      return;
     }
-    const mintHex = token.mint.toLowerCase();
-    const display = applyDisplayOverride(mintHex, {
-      symbol: token.symbol,
-      name: token.name,
-    });
-    const meta: KnownTokenMeta = {
-      name: display.name,
-      symbol: display.symbol,
-      engineSymbol: token.symbol,
-      decimals: token.decimals,
-      icon: token.icon,
-      mintHex,
-      mintBase58: base58,
-    };
-    byHex.set(meta.mintHex, meta);
-    byBase58.set(base58, meta);
+    const entry = { ...meta, mintHex, mintBase58 };
+    byHex.set(mintHex, entry);
+    byBase58.set(mintBase58, entry);
+  };
+  for (const { mint, ...display } of primeTokens) add(mint, { ...display, engineSymbol: null });
+  for (const token of Object.values(config.tokens) as TokenInfo[]) {
+    if (!token?.mint) continue;
+    const { symbol, name, icon } = applyDisplayOverridesByMintHex(token, token.mint);
+    add(token.mint, { symbol, name, icon, engineSymbol: token.symbol, decimals: token.decimals });
   }
   return { byHex, byBase58 };
 }
 
 // Memoize per network so the bs58 conversion runs once at module load.
 const REGISTRY: Record<NetworkId, ReturnType<typeof buildRegistry>> = {
-  testnet4: buildRegistry(TESTNET_CONFIG),
-  mainnet: buildRegistry(MAINNET_CONFIG),
+  testnet4: buildRegistry(TESTNET_CONFIG, PRIME_TOKENS.testnet4),
+  mainnet: buildRegistry(MAINNET_CONFIG, PRIME_TOKENS.mainnet),
 };
 
 /**
@@ -186,8 +209,8 @@ export function listKnownTokens(network: NetworkId): KnownTokenMeta[] {
 }
 
 /**
- * Apply the wallet's display overrides to an engine-supplied
- * (symbol, name) pair given a hex mint. Returns the input unchanged if
+ * Apply the wallet's display overrides (symbol, name, icon) to
+ * engine-supplied metadata given a hex mint. Returns the input unchanged if
  * the mint isn't in the overrides table.
  *
  * Use this from surfaces that already hold an engine `TokenInfo`

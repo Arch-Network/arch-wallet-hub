@@ -145,7 +145,7 @@ export default function Swap() {
     () =>
       sellToken
         ? applyDisplayOverridesByMintHex(
-            { symbol: sellToken.symbol as string, name: sellToken.name },
+            { symbol: sellToken.symbol as string, name: sellToken.name, icon: sellToken.icon },
             sellToken.mint,
           )
         : null,
@@ -155,7 +155,7 @@ export default function Swap() {
     () =>
       buyToken
         ? applyDisplayOverridesByMintHex(
-            { symbol: buyToken.symbol as string, name: buyToken.name },
+            { symbol: buyToken.symbol as string, name: buyToken.name, icon: buyToken.icon },
             buyToken.mint,
           )
         : null,
@@ -679,10 +679,10 @@ export default function Swap() {
           const t = config.tokens[s];
           if (!t) return null;
           const display = applyDisplayOverridesByMintHex(
-            { symbol: t.symbol as string, name: t.name },
+            { symbol: t.symbol as string, name: t.name, icon: t.icon },
             t.mint,
           );
-          return { ...t, displaySymbol: display.symbol, displayName: display.name };
+          return { ...t, icon: display.icon, displaySymbol: display.symbol, displayName: display.name };
         })
         .filter(
           (
@@ -700,9 +700,7 @@ export default function Swap() {
   if (!sellToken || !buyToken) {
     return (
       <>
-        <div className="page-header" style={{ marginBottom: 18 }}>
-          <h2 className="page-title">Swap</h2>
-        </div>
+        <h2 className="tab-title">Swap</h2>
         <div className="card" style={{ padding: 16 }}>
           <p style={{ margin: 0, color: "var(--text-muted)" }}>
             No swappable tokens on the current network.
@@ -714,13 +712,8 @@ export default function Swap() {
 
   return (
     <>
-      <div className="page-header swap-page-header" style={{ marginBottom: 14 }}>
-        <div className="swap-page-header__text">
-          <h2 className="page-title">Swap</h2>
-          <div className="page-subtitle">
-            Trade between Bitcoin and Arch-native tokens.
-          </div>
-        </div>
+      <div className="tab-head">
+        <h2 className="tab-title">Swap</h2>
         {activeAccount && (
           <button
             type="button"
@@ -777,7 +770,7 @@ export default function Swap() {
           value={rawInput}
           symbol={sellDisplay?.symbol ?? pair.sell}
           decimals={sellPrecision.display}
-          iconPath={sellToken.icon}
+          iconPath={sellDisplay?.icon}
           usdValue={sellUsdValue}
           walletConnected={!!activeAccount}
           balance={sellBalance}
@@ -796,7 +789,7 @@ export default function Swap() {
           amount={buyAmount}
           symbol={buyDisplay?.symbol ?? pair.buy}
           decimals={buyPrecision.display}
-          iconPath={buyToken.icon}
+          iconPath={buyDisplay?.icon}
           usdValue={buyUsdValue}
           showUsd={showUsdBuy}
           isRefreshing={isQuoteRefreshing && sellAmount > 0}

@@ -12,7 +12,7 @@
  *   Error -- inline banner; user stays on form
  *
  * Visual design intentionally mirrors Send.tsx (BTC/ARCH/APL flow)
- * one-for-one: `send-form-shell` shell, `page-header`, `back-link`
+ * one-for-one: `send-form-shell` shell, `BackBar`
  * chevron, `asset-summary-chip`, `form-field`, `review-card`,
  * `send-success`, `btn btn-primary btn-full`. Reusing existing
  * classes (defined in styles/global.css) keeps a single source of
@@ -51,6 +51,7 @@ import { broadcastOrReconcile } from "../../utils/btc-broadcast";
 import { buildExplorerUrl, notifyTxBroadcast } from "../../utils/notifications";
 import { formatBtcAmount } from "../../utils/format";
 import BackBar from "../../components/BackBar";
+import { AddressText } from "../../components/Approve/TransferSummary";
 import {
   clearSendForm,
   loadSendForm,
@@ -358,10 +359,8 @@ export default function SendRune() {
   if (!runeId) {
     return (
       <div className="send-form-shell">
-        <div className="page-header">
-          <h2 className="page-title">Send Rune</h2>
-          <div className="page-subtitle">No rune was specified.</div>
-        </div>
+        <BackBar title="Send Rune" onBack={() => navigate("/dashboard")} />
+        <p className="page-subtitle">No rune was specified.</p>
         <button className="btn btn-secondary btn-full" onClick={() => navigate("/dashboard")}>
           Back to dashboard
         </button>
@@ -372,10 +371,7 @@ export default function SendRune() {
   if (balanceError) {
     return (
       <div className="send-form-shell">
-        <BackBar onBack={() => navigate("/dashboard")} />
-        <div className="page-header">
-          <h2 className="page-title">Send {labelForRune({ spaced_name: runeId })}</h2>
-        </div>
+        <BackBar title={`Send ${labelForRune({ spaced_name: runeId })}`} onBack={() => navigate("/dashboard")} />
         <ErrorBanner message={balanceError} />
         {balanceRetryable && (
           <button
@@ -396,9 +392,7 @@ export default function SendRune() {
   if (!balance) {
     return (
       <div className="send-form-shell">
-        <div className="page-header">
-          <h2 className="page-title">{"Loading\u2026"}</h2>
-        </div>
+        <BackBar title={"Loading\u2026"} onBack={() => navigate("/dashboard")} />
       </div>
     );
   }
@@ -441,17 +435,11 @@ export default function SendRune() {
     const leftoverHuman = formatRuneAmount(prepared.leftoverRune.toString(), balance.divisibility);
     return (
       <div className="send-form-shell">
-        <BackBar
-          onBack={() => {
+        <BackBar title="Review" onBack={() => {
             setStep("form");
             setError("");
           }}
-          disabled={signing}
-        />
-        <div className="page-header">
-          <h2 className="page-title">Review</h2>
-          <div className="page-subtitle">Double-check the details before signing this transaction.</div>
-        </div>
+          disabled={signing} />
 
         {!canSign && activeAccount && <WatchOnlyNotice label={activeAccount.label} />}
         {error && <ErrorBanner message={error} />}
@@ -466,11 +454,9 @@ export default function SendRune() {
               </span>
             </div>
           </div>
-          <div className="review-row">
+          <div className="review-row is-stacked">
             <div className="review-row-label">To</div>
-            <div className="review-row-value">
-              <span className="review-row-mono">{prepared.toAddress}</span>
-            </div>
+            <AddressText address={prepared.toAddress} />
           </div>
           <div className="review-row">
             <div className="review-row-label">Amount</div>
@@ -493,7 +479,7 @@ export default function SendRune() {
           )}
 
           <div className="review-section">
-            <div className="review-section-label">Network Fee</div>
+            <div className="review-section-label">Network fee</div>
             <div className="review-section-row">
               <span className="label">Fee</span>
               <span className="value">
@@ -525,6 +511,8 @@ export default function SendRune() {
           </div>
         )}
 
+        <div className="flow-footer">
+
         <button
           className="btn btn-primary btn-full"
           onClick={handleSign}
@@ -536,6 +524,8 @@ export default function SendRune() {
               ? signerInfo(activeAccount).approveLabel
               : "Sign & Send"}
         </button>
+
+        </div>
       </div>
     );
   }
@@ -551,16 +541,12 @@ export default function SendRune() {
   };
   return (
     <div className="send-form-shell">
-      <BackBar onBack={handleCancelToDashboard} />
-      <div className="page-header">
-        <h2 className="page-title">Send {balance.spaced_name}</h2>
-        <div className="page-subtitle">Enter the recipient address and the amount to send.</div>
-      </div>
+      <BackBar title={`Send ${balance.spaced_name}`} onBack={handleCancelToDashboard} />
 
       {!canSign && activeAccount && <WatchOnlyNotice label={activeAccount.label} />}
 
       <div className="asset-summary-chip">
-        <div className="asset-icon apl" aria-hidden>{runeGlyph}</div>
+        <div className="token-icon asset-icon rune" aria-hidden>{runeGlyph}</div>
         <div className="asset-summary-chip-info">
           <div className="asset-summary-chip-name">{balance.spaced_name}</div>
           <div className="asset-summary-chip-sub">Rune</div>
@@ -578,7 +564,7 @@ export default function SendRune() {
       <div className="form-field">
         <div className="form-field-header">
           <label className="form-field-label" htmlFor="send-rune-recipient">
-            Recipient address
+            To
           </label>
         </div>
         <div className="form-field-input">
@@ -613,7 +599,7 @@ export default function SendRune() {
             Available <strong>{balanceHuman}</strong>
           </span>
         </div>
-        <div className="form-field-input form-field-input--amount">
+        <div className="form-field-input">
           <input
             id="send-rune-amount"
             type="text"
@@ -625,10 +611,10 @@ export default function SendRune() {
           <span className="form-field-suffix">{balance.spaced_name}</span>
           <button
             type="button"
-            className="form-field-action"
+            className="amount-chip"
             onClick={() => setAmountText(balanceHuman)}
           >
-            MAX
+            Max
           </button>
         </div>
         {amountText.length > 0 && amountMinor === null && (
@@ -643,6 +629,8 @@ export default function SendRune() {
         )}
       </div>
 
+      <div className="flow-footer">
+
       <button
         className="btn btn-primary btn-full"
         onClick={handleContinue}
@@ -650,6 +638,8 @@ export default function SendRune() {
       >
         {preparing ? "Preparing\u2026" : "Review"}
       </button>
+
+      </div>
     </div>
   );
 }

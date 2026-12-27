@@ -116,12 +116,7 @@ export function ConnectedSiteRow({ origin, site, onDisconnect }: Props) {
     walletStore.setSiteSpendingCaps(origin, caps, password);
 
   return (
-    <div
-      style={{
-        padding: "8px 0",
-        borderBottom: "1px solid var(--border-primary)",
-      }}
-    >
+    <div className="connected-site">
       <div
         style={{
           display: "flex",
@@ -135,24 +130,16 @@ export function ConnectedSiteRow({ origin, site, onDisconnect }: Props) {
             target="_blank"
             rel="noopener noreferrer"
             style={{
-              fontSize: 13,
-              fontWeight: 500,
-              color: "var(--color-primary-text)",
+              fontSize: 14,
+              fontWeight: 600,
+              color: "var(--text-primary)",
               textDecoration: "none",
               overflowWrap: "anywhere",
             }}
           >
             {site.name || origin} {"\u2197"}
           </a>
-          <div
-            style={{
-              fontSize: 11,
-              color: "var(--text-muted)",
-              overflowWrap: "anywhere",
-            }}
-          >
-            {origin}
-          </div>
+          {site.name && site.name !== origin && <div className="asset-sub">{origin}</div>}
         </div>
         <div style={{ display: "flex", gap: 6 }}>
           <button
@@ -165,7 +152,7 @@ export function ConnectedSiteRow({ origin, site, onDisconnect }: Props) {
           </button>
           <button
             type="button"
-            className="btn btn-sm btn-danger"
+            className="btn btn-sm btn-secondary connected-site-remove"
             onClick={() => onDisconnect(origin)}
           >
             Disconnect

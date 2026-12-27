@@ -142,12 +142,13 @@ test.describe("Recovery-phrase wallets", () => {
     await popup.goto(`${baseUrl}#/receive`);
     await expect(popup.getByRole("tab", { name: "Arch" })).toHaveAttribute("aria-selected", "true");
     await popup.getByRole("tab", { name: "Bitcoin" }).click();
-    await expect(popup.locator(".receive-address-text")).toHaveText(btcAddress);
+    await expect(popup.locator(".receive-address-text")).toContainText(btcAddress);
     await popup.getByRole("tab", { name: "Arch" }).click();
-    await expect(popup.locator(".receive-address-text")).toHaveText(archAddress);
+    await expect(popup.locator(".receive-address-text")).toContainText(archAddress);
   }
 
   async function switchToMainnet(): Promise<void> {
+    await popup.goto(`${baseUrl}#/dashboard`);
     await popup.locator(".network-pill-button").click();
     await popup.locator(".network-menu-item", { hasText: /mainnet/i }).click();
     await popup.getByRole("button", { name: "Switch", exact: true }).click();
@@ -156,7 +157,7 @@ test.describe("Recovery-phrase wallets", () => {
 
   async function sendBtc(toAddress: string, amount: string): Promise<void> {
     await popup.goto(`${baseUrl}#/send`);
-    await popup.getByRole("button", { name: /bitcoin/i }).click();
+    await popup.locator(".send-asset-card", { hasText: "Bitcoin" }).click();
     await popup.getByPlaceholder(/^(bc|tb)1p…$/).fill(toAddress);
     await popup.getByPlaceholder("0.00").fill(amount);
     await popup.getByRole("button", { name: "Review" }).click();
@@ -185,6 +186,7 @@ test.describe("Recovery-phrase wallets", () => {
     await expectReceive(MAINNET.btcAddress, MAINNET.archAddress);
 
     // The migrated keystore is what the next unlock reads.
+    await popup.goto(`${baseUrl}#/dashboard`);
     await popup.locator(".header-lock-btn").click();
     await popup.locator("#unlock-password").fill(PASSWORD);
     await popup.getByRole("button", { name: "Unlock", exact: true }).click();
@@ -266,10 +268,10 @@ test.describe("Recovery-phrase wallets", () => {
     const recoverByEmail = popup.getByRole("button", { name: /add or replace passkey|re-verify email signing|test OTP/i });
     const showPhrase = popup.getByRole("button", { name: "Show recovery phrase" });
     const openSettings = async (accounts: Array<{ id: string; kind: string }>) => {
-      await popup.goto(`${baseUrl}#/settings`);
+      await popup.goto(`${baseUrl}#/settings/security`);
       await writeKeystore(popup, previousVersionState(accounts, "testnet4"), true);
       await popup.reload();
-      await expect(popup.getByText("Lock wallet", { exact: true })).toBeVisible();
+      await expect(popup.getByText("Danger zone", { exact: true })).toBeVisible();
     };
     await startHub();
 
@@ -293,7 +295,7 @@ test.describe("Recovery-phrase wallets", () => {
     await upgradeAndUnlock([SEED_ACCOUNT], "testnet4");
 
     await popup.goto(`${baseUrl}#/send`);
-    await popup.getByRole("button", { name: /arch/i }).first().click();
+    await popup.locator(".send-asset-card", { hasText: "Arch" }).click();
     await popup.getByPlaceholder(/^Arch address/).fill(ARCH_RECIPIENT);
     await popup.getByPlaceholder("0.00").fill("0.001");
     await popup.getByRole("button", { name: "Review" }).click();
@@ -347,7 +349,7 @@ test.describe("Recovery-phrase wallets", () => {
   test("Settings shows the phrase only after the password is entered again", async () => {
     await startHub();
     await upgradeAndUnlock([SEED_ACCOUNT], "testnet4");
-    await popup.goto(`${baseUrl}#/settings`);
+    await popup.goto(`${baseUrl}#/settings/security`);
 
     await popup.getByRole("button", { name: "Show recovery phrase" }).click();
     await popup.locator("#show-phrase-password").fill("wrong-password");

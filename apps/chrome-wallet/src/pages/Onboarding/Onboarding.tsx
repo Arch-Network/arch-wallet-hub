@@ -40,6 +40,7 @@ import { passkeyUserName } from "../../session/passkey-webauthn";
 import RecoveryDisclosure from "../../components/RecoveryDisclosure";
 import RecoveryPhraseGrid from "../../components/RecoveryPhraseGrid";
 import { keepWalletWindowOpen } from "../../utils/wallet-autoclose";
+import BackBar from "../../components/BackBar";
 import ArchLogoAnimated from "../../components/ArchLogoAnimated";
 import SignalFieldCanvas from "../../components/motion/SignalFieldCanvas";
 import { usePointerGlow } from "../../components/motion/usePointerGlow";
@@ -1447,6 +1448,8 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   return (
     <div className="onboarding">
       {!onSeedStep && <SignalFieldCanvas />}
+      {/* Later steps have their own Back. */}
+      {addMode && wizardStep === 0 && !createChoice && <BackBar onBack={() => navigate("/settings/wallets")} />}
       <div className="onboarding-logo">
         <ArchLogoAnimated />
       </div>

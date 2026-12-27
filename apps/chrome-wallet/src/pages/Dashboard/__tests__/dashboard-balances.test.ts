@@ -96,7 +96,9 @@ vi.mock("../../../utils/indexer", async (importOriginal) => {
 });
 
 const { default: Dashboard } = await import("../Dashboard");
-const { formatBtcAmount } = await import("../../../utils/format");
+const { formatAmountText, formatBtcAmount } = await import("../../../utils/format");
+/** A BTC amount as a Home row shows it. */
+const btcText = (sats: number) => formatAmountText(formatBtcAmount(sats));
 
 let root: Root | null = null;
 const settle = (ms = 150) => new Promise((r) => setTimeout(r, ms));
@@ -135,7 +137,7 @@ describe("Dashboard balances on a failed overview", () => {
 
     expect(el.querySelector(".skeleton-balance")).not.toBeNull();
     expect(assetBalances(el)).toEqual([]);
-    expect(el.textContent).not.toContain(formatBtcAmount(0));
+    expect(assetBalances(el)).not.toContain(btcText(0));
     expect(el.querySelector(".warning-banner")?.textContent).toMatch(/Busy right now\. Retrying in 2\ds/);
     expect(el.querySelector(".error-banner")).toBeNull();
   });
@@ -143,14 +145,14 @@ describe("Dashboard balances on a failed overview", () => {
   it("a failed refresh keeps the last good balance", async () => {
     h.mode = "ok";
     const el = await renderDashboard();
-    expect(assetBalances(el)).toContain(formatBtcAmount(BTC_SATS));
+    expect(assetBalances(el)).toContain(btcText(BTC_SATS));
 
     h.mode = "error";
     el.querySelector<HTMLButtonElement>('[aria-label="Refresh balances"]')!.click();
     await settle();
 
-    expect(assetBalances(el)).toContain(formatBtcAmount(BTC_SATS));
-    expect(assetBalances(el)).not.toContain(formatBtcAmount(0));
+    expect(assetBalances(el)).toContain(btcText(BTC_SATS));
+    expect(assetBalances(el)).not.toContain(btcText(0));
     expect(el.querySelector(".error-banner")?.textContent).toContain("Couldn't load your balances");
   });
 });

@@ -110,19 +110,30 @@ test.describe("Visual QA", () => {
     expect(selected.trim()).toBe(`${value} ARCH`);
   });
 
-  test("the Testnet4 ribbon stays clear of the lock button", async () => {
+  test("Testnet4 is named in the header on tabs and by the ribbon on other screens", async () => {
     await start();
-    await open("/dashboard");
-    const lock = popup.locator(".header-lock-btn");
-    for (const width of [320, 360, 400, 560, 900]) {
-      await popup.setViewportSize({ width, height: 600 });
-      await expect(lock).toBeVisible();
-      const ribbonBottom = await popup.locator(".app-container").evaluate((el) => {
+    const ribbon = () =>
+      popup.locator(".app-container").evaluate((el) => {
         const s = getComputedStyle(el, "::before");
-        return parseFloat(s.top) + parseFloat(s.height) + parseFloat(s.paddingTop) + parseFloat(s.paddingBottom);
+        const px = [s.top, s.height, s.paddingTop, s.paddingBottom].map(parseFloat);
+        return { content: s.content, bottom: px.reduce((a, b) => a + b, 0) };
       });
-      expect((await lock.boundingBox())!.y, `at ${width}px`).toBeGreaterThanOrEqual(ribbonBottom + 2);
+    for (const width of [320, 360, 400]) {
+      await popup.setViewportSize({ width, height: 600 });
+      await open("/dashboard");
+      await expect(popup.locator(".header-lock-btn")).toBeInViewport({ ratio: 1 });
+      await expect(popup.locator(".header-controls").getByText("Testnet")).toBeVisible();
+      expect((await ribbon()).content, `at ${width}px`).toBe("none");
       if (width === 400) await shot(popup, "l6-testnet4-header-400x600");
+
+      await open("/receive");
+      await expect(popup.locator(".app-header")).toBeHidden();
+      const { content, bottom } = await ribbon();
+      expect(content, `at ${width}px`).toBe('"TESTNET"');
+      const title = (await popup.locator(".back-bar-title").boundingBox())!;
+      const button = (await popup.locator(".back-link").boundingBox())!;
+      expect(button.x + button.width, `at ${width}px`).toBeLessThan(width / 2);
+      expect(title.y + title.height, `at ${width}px`).toBeGreaterThan(bottom);
     }
   });
 
@@ -150,7 +161,7 @@ test.describe("Visual QA", () => {
   });
 
   for (const scheme of ["light", "dark"] as const) {
-    test(`text and BTC icon contrast meets AA in ${scheme} mode`, async () => {
+    test(`text contrast meets AA in ${scheme} mode`, async () => {
       await start(scheme);
       // Entrance fades would otherwise be measured part way through.
       await popup.emulateMedia({ reducedMotion: "reduce" });
@@ -159,9 +170,10 @@ test.describe("Visual QA", () => {
 
       await open("/dashboard", state);
       ratios["signer badge"] = await contrast(popup.locator(".account-switcher-btn .wallet-signer"));
-      ratios["BTC icon"] = await contrast(popup.locator(".asset-icon.btc").first());
+      ratios["ticker"] = await contrast(popup.locator(".holdings .asset-sub").first());
+      ratios["wallet initial"] = await contrast(popup.locator(".wallet-avatar").first());
 
-      await popup.goto(`${baseUrl}#/settings`);
+      await popup.goto(`${baseUrl}#/settings/wallets`);
       const recoveryBadge = popup.getByText(/^Recovery phrase$/).first();
       ratios["Recovery phrase badge"] = await contrast(recoveryBadge);
 
@@ -172,11 +184,11 @@ test.describe("Visual QA", () => {
         const probe = document.createElement("div");
         probe.className = "card";
         probe.innerHTML =
-          '<div class="tx-activity-meta"><span class="tx-activity-ref mono">abc123...def456</span></div>' +
+          '<div class="tx-row"><span class="tx-time">Dec 21, 05:40 PM</span></div>' +
           '<div class="form-field-input"><button type="button" class="form-field-action">MAX</button></div>';
         document.querySelector(".app-body")!.prepend(probe);
       });
-      ratios["tx ref"] = await contrast(popup.locator(".tx-activity-ref"));
+      ratios["tx time"] = await contrast(popup.locator(".tx-time"));
       const max = popup.getByRole("button", { name: "MAX" });
       ratios["MAX"] = await contrast(max);
       await max.hover();

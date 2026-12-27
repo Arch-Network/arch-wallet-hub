@@ -12,7 +12,7 @@
  *   Error -- inline banner; user stays on form
  *
  * Visual design mirrors SendRune.tsx / Send.tsx one-for-one
- * (`send-form-shell`, `page-header`, `back-link`, `asset-summary-chip`,
+ * (`send-form-shell`, `BackBar`, `asset-summary-chip`,
  * `form-field`, `review-card`, `send-success`, `btn`).
  *
  * Unlike runes there is no amount input: an inscription is a single
@@ -52,6 +52,7 @@ import { broadcastOrReconcile } from "../../utils/btc-broadcast";
 import { buildExplorerUrl, notifyTxBroadcast } from "../../utils/notifications";
 import { formatBtcAmount } from "../../utils/format";
 import BackBar from "../../components/BackBar";
+import { AddressText } from "../../components/Approve/TransferSummary";
 import { InscriptionThumb } from "../../components/InscriptionThumb";
 import {
   clearSendForm,
@@ -322,10 +323,8 @@ export default function SendInscription() {
   if (!inscriptionId) {
     return (
       <div className="send-form-shell">
-        <div className="page-header">
-          <h2 className="page-title">Send Inscription</h2>
-          <div className="page-subtitle">No inscription was specified.</div>
-        </div>
+        <BackBar title="Send Inscription" onBack={() => navigate("/collectibles")} />
+        <p className="page-subtitle">No inscription was specified.</p>
         <button className="btn btn-secondary btn-full" onClick={() => navigate("/collectibles")}>
           Back to collectibles
         </button>
@@ -336,10 +335,7 @@ export default function SendInscription() {
   if (loadError) {
     return (
       <div className="send-form-shell">
-        <BackBar onBack={() => navigate("/collectibles")} />
-        <div className="page-header">
-          <h2 className="page-title">Send Inscription</h2>
-        </div>
+        <BackBar title="Send Inscription" onBack={() => navigate("/collectibles")} />
         <ErrorBanner message={loadError} />
         {loadRetryable && (
           <button
@@ -360,9 +356,7 @@ export default function SendInscription() {
   if (!summary) {
     return (
       <div className="send-form-shell">
-        <div className="page-header">
-          <h2 className="page-title">{"Loading\u2026"}</h2>
-        </div>
+        <BackBar title={"Loading\u2026"} onBack={() => navigate("/collectibles")} />
       </div>
     );
   }
@@ -400,17 +394,11 @@ export default function SendInscription() {
   if (step === "confirm" && prepared) {
     return (
       <div className="send-form-shell">
-        <BackBar
-          onBack={() => {
+        <BackBar title="Review" onBack={() => {
             setStep("form");
             setError("");
           }}
-          disabled={signing}
-        />
-        <div className="page-header">
-          <h2 className="page-title">Review</h2>
-          <div className="page-subtitle">Double-check the details before signing this transaction.</div>
-        </div>
+          disabled={signing} />
 
         {!canSign && activeAccount && <WatchOnlyNotice label={activeAccount.label} />}
         {error && <ErrorBanner message={error} />}
@@ -423,15 +411,13 @@ export default function SendInscription() {
               <span className="review-row-sub">{summary.content_type}</span>
             </div>
           </div>
-          <div className="review-row">
+          <div className="review-row is-stacked">
             <div className="review-row-label">To</div>
-            <div className="review-row-value">
-              <span className="review-row-mono">{prepared.toAddress}</span>
-            </div>
+            <AddressText address={prepared.toAddress} />
           </div>
 
           <div className="review-section">
-            <div className="review-section-label">Network Fee</div>
+            <div className="review-section-label">Network fee</div>
             <div className="review-section-row">
               <span className="label">Postage</span>
               <span className="value">{prepared.recipientSats.toLocaleString()} sats</span>
@@ -465,6 +451,8 @@ export default function SendInscription() {
           </div>
         )}
 
+        <div className="flow-footer">
+
         <button
           className="btn btn-primary btn-full"
           onClick={handleSign}
@@ -476,6 +464,8 @@ export default function SendInscription() {
               ? signerInfo(activeAccount).approveLabel
               : "Sign & Send"}
         </button>
+
+        </div>
       </div>
     );
   }
@@ -487,11 +477,7 @@ export default function SendInscription() {
   };
   return (
     <div className="send-form-shell">
-      <BackBar onBack={handleCancelToCollectibles} />
-      <div className="page-header">
-        <h2 className="page-title">Send {title}</h2>
-        <div className="page-subtitle">Enter the recipient address.</div>
-      </div>
+      <BackBar title={`Send ${title}`} onBack={handleCancelToCollectibles} />
 
       {!canSign && activeAccount && <WatchOnlyNotice label={activeAccount.label} />}
 
@@ -512,7 +498,7 @@ export default function SendInscription() {
       <div className="form-field">
         <div className="form-field-header">
           <label className="form-field-label" htmlFor="send-inscription-recipient">
-            Recipient address
+            To
           </label>
         </div>
         <div className="form-field-input">
@@ -541,6 +527,8 @@ export default function SendInscription() {
         </div>
       </div>
 
+      <div className="flow-footer">
+
       <button
         className="btn btn-primary btn-full"
         onClick={handleContinue}
@@ -548,6 +536,8 @@ export default function SendInscription() {
       >
         {preparing ? "Preparing\u2026" : "Review"}
       </button>
+
+      </div>
     </div>
   );
 }

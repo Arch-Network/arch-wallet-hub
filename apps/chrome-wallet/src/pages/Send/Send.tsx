@@ -52,7 +52,7 @@ import {
   type FeeTierId,
 } from "../../utils/btc-fee-tiers";
 import BtcFeeTierPicker from "../../components/BtcFeeTierPicker";
-import { formatBtc, formatArch, formatTokenAmount, formatArchId, formatBtcUsd, formatUsd, truncateAddress } from "../../utils/format";
+import { formatAmountText, formatBtc, formatArch, formatTokenAmount, formatArchId, formatBtcUsd, formatUsd, truncateAddress } from "../../utils/format";
 import { useBtcUsdPrice } from "../../hooks/useBtcUsdPrice";
 import { walletStore } from "../../state/wallet-store";
 import {
@@ -67,9 +67,9 @@ import { isUserRejection } from "../../wallets/bridge/errors";
 import { signerInfo } from "../../wallets/capabilities";
 import { reopenForExternalSigning } from "../../utils/runtime-context";
 import { broadcastOrReconcile } from "../../utils/btc-broadcast";
-import ArchIcon from "../../components/ArchIcon";
 import { SignerBadge } from "../../components/AccountSwitcher";
-import { TokenIcon } from "../../components/TokenIcon";
+import { AssetIcon, TokenIcon } from "../../components/TokenIcon";
+import { AddressText } from "../../components/Approve/TransferSummary";
 import { buildSessionSigner } from "../../utils/hub-session";
 import { hubSignerForAccount } from "../../utils/hub-signer";
 import { reconcileHubResourceId } from "../../utils/hub-resource";
@@ -110,59 +110,40 @@ type RecipientResolution =
   | { status: "idle" | "resolving" | "invalid"; result: null }
   | { status: "resolved"; result: NameResolution };
 
-/**
- * Single source of truth for the asset chip rendered in every Send step.
- *
- * Keeps the native-asset glyphs (BTC `₿`, ARCH letter mark) intact while
- * routing APL tokens through `TokenIcon` so registry-supplied images
- * (USDC, USDT, aBTC, etc.) match what Dashboard / Tokens / Token Detail
- * already render. Previously the Send flow hardcoded the generic Arch
- * glyph for every APL token, which made USDC/aBTC look "generic" only
- * here — a visible inconsistency the user flagged.
- *
- * The `inline` variant returns a compact 20px chip with no surrounding
- * circle for the review row, where the larger `.asset-icon` (36px)
- * would dominate the value column.
- */
-function renderAssetIcon(
-  asset: AssetType | null,
-  token: TokenHolding | null,
-  options?: { inline?: boolean }
-): React.ReactNode {
-  if (options?.inline) {
-    if (asset === "btc") {
-      return <span className="send-inline-icon btc" aria-hidden>₿</span>;
-    }
-    if (asset === "arch") {
-      return (
-        <span className="send-inline-icon arch" aria-hidden>
-          <ArchIcon size={14} />
-        </span>
-      );
-    }
-    return (
-      <TokenIcon
-        image={token?.image}
-        symbol={token?.symbol || "APL"}
-        size={20}
-      />
-    );
-  }
-  if (asset === "btc") {
-    return <div className="asset-icon btc">₿</div>;
-  }
-  if (asset === "arch") {
-    return <div className="asset-icon arch"><ArchIcon size={18} /></div>;
-  }
+/** The asset's mark, the same one Home and Swap show. `small` is the inline size. */
+function renderAssetIcon(asset: AssetType | null, token: TokenHolding | null, small = false): React.ReactNode {
+  const className = small ? "asset-icon is-sm" : "asset-icon";
+  if (asset === "arch" || asset === "btc") return <AssetIcon asset={asset} className={className} />;
+  return <TokenIcon image={token?.image} symbol={token?.symbol || "APL"} wrapperClassName={className} />;
+}
+
+function PickerRow({ icon, name, sub, balance, note, onClick }: {
+  icon: React.ReactNode;
+  name: string;
+  sub: string;
+  balance: string;
+  /** USD value or pending amount under the balance. */
+  note?: React.ReactNode;
+  onClick: () => void;
+}) {
   return (
-    <TokenIcon
-      image={token?.image}
-      symbol={token?.symbol || "APL"}
-      size={28}
-      wrapperClassName="asset-icon apl"
-    />
+    <button type="button" className="asset-row clickable send-asset-card" onClick={onClick}>
+      {icon}
+      <span className="asset-info">
+        <span className="asset-name">{name}</span>
+        <span className="asset-sub">{sub}</span>
+      </span>
+      <span className="asset-balance-group">
+        <span className="asset-balance send-asset-balance">{balance}</span>
+        {note}
+      </span>
+    </button>
   );
 }
+
+/** Balances as read at a glance; the review spells out every place. */
+const archAmountText = (lamports: string) => formatAmountText(rawTokenAmountToInput(lamports, 9), 9);
+const btcAmountText = (sats: number) => formatAmountText((sats / 1e8).toFixed(8));
 
 const NO_TOKENS: TokenHolding[] = [];
 
@@ -1078,10 +1059,7 @@ export default function Send({ networkStatus }: SendProps) {
   if (activeAccount && isWatchAccount(activeAccount)) {
     return (
       <>
-        <div className="page-header" style={{ marginBottom: 18 }}>
-          <h2 className="page-title">Send</h2>
-          <div className="page-subtitle">This wallet is read-only.</div>
-        </div>
+        <BackBar title="Send" onBack={() => navigate("/dashboard")} />
         <div className="card">
           <div style={{ fontSize: 13, lineHeight: 1.5 }}>
             <strong>{activeAccount.label}</strong> is a watch-only address. The
@@ -1109,11 +1087,8 @@ export default function Send({ networkStatus }: SendProps) {
   if (step === 1) {
     const failedLoad = [btc, archLamports, tokens].find((b) => b.status === "error");
     return (
-      <>
-        <div className="page-header" style={{ marginBottom: 18 }}>
-          <h2 className="page-title">Send</h2>
-          <div className="page-subtitle">Choose which asset you want to send.</div>
-        </div>
+      <div className="send-form-shell">
+        <BackBar title="Send" onBack={() => navigate("/dashboard")} />
         {switchNotice && <div className="warning-banner" role="status">{switchNotice}</div>}
         {error && <ErrorBanner message={error} />}
         {failedLoad && (
@@ -1122,91 +1097,49 @@ export default function Send({ networkStatus }: SendProps) {
             onRetry={reloadBalances}
           />
         )}
-        <div className="send-asset-list">
-          <button className="card send-asset-card" onClick={() => { setAsset("arch"); setStep(2); }}>
-            <div className="asset-row send-asset-row">
-              {renderAssetIcon("arch", null)}
-              <div className="asset-info">
-                <div className="asset-name">ARCH</div>
-                <div className="asset-sub">Native gas token</div>
-              </div>
-              <div className="send-asset-balance-wrap">
-                <div className="send-asset-balance-label">Available</div>
-                <div className="send-asset-balance">{archBalance !== null ? formatArch(archBalance) : unknownBalanceLabel(archLamports.status)}</div>
-              </div>
-            </div>
-          </button>
+        <div className="holdings">
+          <PickerRow
+            icon={renderAssetIcon("arch", null)}
+            name="Arch"
+            sub="ARCH"
+            balance={archBalance !== null ? archAmountText(archBalance) : unknownBalanceLabel(archLamports.status)}
+            onClick={() => { setAsset("arch"); setStep(2); }}
+          />
           {tokensHeld.map((tk) => {
             const balanceUsd = tokenBalanceUsdLabel(tk, state.network, btcUsd);
             return (
-              <button
+              <PickerRow
                 key={tk.mint}
-                className="card send-asset-card"
+                icon={renderAssetIcon("apl", tk)}
+                name={tk.name || "APL Token"}
+                sub={tk.symbol || "APL Token"}
+                balance={formatAmountText(tk.uiAmount)}
+                note={balanceUsd && <span className="asset-balance-usd">{balanceUsd}</span>}
                 onClick={() => { setSelectedToken(tk); setAsset("apl"); setStep(2); }}
-              >
-                <div className="asset-row send-asset-row">
-                  {renderAssetIcon("apl", tk)}
-                  <div className="asset-info">
-                    <div className="asset-name">{tk.name || "APL Token"}</div>
-                    <div className="asset-sub">{tk.symbol || "APL Token"}</div>
-                  </div>
-                  <div className="send-asset-balance-wrap">
-                    <div className="send-asset-balance-label">Available</div>
-                    <div className="send-asset-balance">{tk.uiAmount} {tk.symbol ? tk.symbol : ""}</div>
-                    {balanceUsd && <div className="send-asset-usd">{balanceUsd}</div>}
-                  </div>
-                </div>
-              </button>
+              />
             );
           })}
-          <button
-            className="card send-asset-card"
-            onClick={() => {
-              setAsset("btc");
-              setStep(2);
-            }}
-          >
-            <div className="asset-row send-asset-row">
-              {renderAssetIcon("btc", null)}
-              <div className="asset-info">
-                <div className="asset-name">Bitcoin</div>
-                <div className="asset-sub">BTC</div>
-              </div>
-              <div className="send-asset-balance-wrap">
-                <div className="send-asset-balance-label">Available</div>
-                <div className="send-asset-balance">
-                  {btcLoaded
-                    ? formatBtc(btcConfirmed + btcPending)
-                    : unknownBalanceLabel(btc.status)}
-                </div>
-                {btcLoaded && btcUsdSubtitle(btcConfirmed + btcPending, btcUsd) && (
-                  <div className="send-asset-usd">
-                    {btcUsdSubtitle(btcConfirmed + btcPending, btcUsd)}
-                  </div>
-                )}
-                {btcLoaded && btcPending !== 0 && (
-                  <div className={`send-asset-pending ${btcPending > 0 ? "incoming" : "outgoing"}`}>
-                    {btcPending > 0 ? "+" : ""}{(btcPending / 1e8).toFixed(8)} pending
-                  </div>
-                )}
-              </div>
-            </div>
-          </button>
+          <PickerRow
+            icon={renderAssetIcon("btc", null)}
+            name="Bitcoin"
+            sub="BTC"
+            balance={btcLoaded ? btcAmountText(btcConfirmed + btcPending) : unknownBalanceLabel(btc.status)}
+            note={btcLoaded && (
+              btcPending !== 0
+                ? <span className="asset-pending">{btcPending > 0 ? "+" : ""}{btcAmountText(btcPending)} pending</span>
+                : btcUsdSubtitle(btcConfirmed, btcUsd) && (
+                    <span className="asset-balance-usd">{btcUsdSubtitle(btcConfirmed, btcUsd)}</span>
+                  )
+            )}
+            onClick={() => { setAsset("btc"); setStep(2); }}
+          />
           {tokensHeld.length === 0 && (
-            <div className="card send-asset-card send-asset-card-disabled">
-              <div className="asset-row send-asset-row">
-                {renderAssetIcon("apl", null)}
-                <div className="asset-info">
-                  <div className="asset-name">APL Tokens</div>
-                  <div className="asset-sub">
-                    {tokens.status === "loaded" ? "No tokens held" : unknownBalanceLabel(tokens.status)}
-                  </div>
-                </div>
-              </div>
+            <div className="section-empty">
+              {tokens.status === "loaded" ? "No tokens held" : `Tokens: ${unknownBalanceLabel(tokens.status)}`}
             </div>
           )}
         </div>
-      </>
+      </div>
     );
   }
 
@@ -1256,11 +1189,6 @@ export default function Send({ networkStatus }: SendProps) {
     const assetLabel = asset === "apl" && selectedToken
       ? (selectedToken.symbol || selectedToken.name || "APL Token")
       : meta.label;
-    const assetSub = asset === "btc"
-      ? "Bitcoin"
-      : asset === "arch"
-        ? "Native gas token"
-        : selectedToken?.name || "APL token";
     // Effective max for a BTC send is `confirmed - protected` (sats
     // locked in inscriptions/runes can't be moved by a plain send).
     // Pending is excluded too -- prepareBtcSend only walks confirmed
@@ -1273,16 +1201,13 @@ export default function Send({ networkStatus }: SendProps) {
     // balance.
     const availableValue = asset === "btc" && btcLoaded
       ? (btcProtected > 0
-          ? `${(btcSpendableSats / 1e8).toFixed(8)} BTC spendable (+${(btcProtected / 1e8).toFixed(8)} locked in inscriptions/runes)`
-          : `${((btcConfirmed + btcPending) / 1e8).toFixed(8)} BTC`)
+          ? `Available ${btcAmountText(btcSpendableSats)} BTC (+${btcAmountText(btcProtected)} locked in inscriptions/runes)`
+          : `Available ${btcAmountText(btcConfirmed + btcPending)} BTC`)
       : asset === "arch" && archBalance
-        ? formatArch(archBalance)
+        ? `Available ${archAmountText(archBalance)} ARCH`
         : asset === "apl" && selectedToken
-          ? `${selectedToken.uiAmount} ${selectedToken.symbol || ""}`.trim()
-          : unknownBalanceLabel(assetBalance.status);
-    const availableUsd = asset === "apl" && selectedToken
-      ? tokenBalanceUsdLabel(selectedToken, state.network, btcUsd)
-      : null;
+          ? `Available ${formatAmountText(selectedToken.uiAmount)} ${selectedToken.symbol || ""}`.trim()
+          : assetBalance.status === "error" ? "Balance unavailable" : "Loading balance…";
     const showMax = (asset === "btc" && btcLoaded && btcSpendableSats > 0)
       || (asset === "arch" && archBalance && Number(archBalance) > 0)
       || (
@@ -1386,24 +1311,10 @@ export default function Send({ networkStatus }: SendProps) {
 
     return (
       <div className="send-form-shell">
-        <BackBar onBack={() => { cancelBtcPrepare(); setSwitchNotice(null); setStep(1); }} />
-        <div className="page-header">
-          <h2 className="page-title">Send {assetLabel}</h2>
-          <div className="page-subtitle">Enter the recipient address and the amount to send.</div>
-        </div>
-
-        <div className="asset-summary-chip">
-          {renderAssetIcon(asset, asset === "apl" ? selectedToken : null)}
-          <div className="asset-summary-chip-info">
-            <div className="asset-summary-chip-name">{assetLabel}</div>
-            <div className="asset-summary-chip-sub">{assetSub}</div>
-          </div>
-          <div className="asset-summary-chip-balance">
-            <div className="asset-summary-chip-balance-label">Available</div>
-            <div className="asset-summary-chip-balance-value">{availableValue}</div>
-            {availableUsd && <div className="send-asset-usd">{availableUsd}</div>}
-          </div>
-        </div>
+        <BackBar
+          title={`Send ${assetLabel}`}
+          onBack={() => { cancelBtcPrepare(); setSwitchNotice(null); setStep(1); }}
+        />
 
         {switchNotice && <div className="warning-banner" role="status">{switchNotice}</div>}
         {error && <ErrorBanner message={error} />}
@@ -1415,14 +1326,7 @@ export default function Send({ networkStatus }: SendProps) {
         )}
 
         <div className="form-field">
-          <div className="form-field-header">
-            <label className="form-field-label" htmlFor="send-recipient">
-              Recipient address
-            </label>
-            {recentMatches.length > 0 && (
-              <span className="form-field-meta">{recentMatches.length} recent</span>
-            )}
-          </div>
+          <label className="form-field-label" htmlFor="send-recipient">To</label>
           <div className="form-field-input">
             <input
               id="send-recipient"
@@ -1529,15 +1433,9 @@ export default function Send({ networkStatus }: SendProps) {
         </div>
 
         <div className="form-field">
-          <div className="form-field-header">
-            <label className="form-field-label" htmlFor="send-amount">
-              Amount
-            </label>
-            <span className="form-field-meta">
-              Available <strong>{availableValue}</strong>
-            </span>
-          </div>
-          <div className="form-field-input form-field-input--amount">
+          <label className="form-field-label" htmlFor="send-amount">Amount</label>
+          <div className="amount-field">
+          <div className="amount-field-row">
             <input
               id="send-amount"
               type="number"
@@ -1555,37 +1453,42 @@ export default function Send({ networkStatus }: SendProps) {
               onChange={(e) => handleAmountChange(e.target.value)}
               inputMode="decimal"
             />
-            <span className="form-field-suffix">
+            <span className="amount-field-unit">
+              {!(asset === "btc" && btcAmountMode === "usd") && renderAssetIcon(asset, selectedToken, true)}
               {asset === "btc" && btcAmountMode === "usd"
                 ? "USD"
                 : asset === "apl"
                   ? (selectedToken?.symbol || meta.unit)
                   : meta.unit}
             </span>
+          </div>
+          <div className="amount-field-row amount-field-foot">
+            <span className="send-available">{availableValue}</span>
             {asset === "btc" && btcUsd !== null && (
               <button
                 type="button"
-                className="form-field-action"
+                className="amount-chip"
                 onClick={toggleBtcAmountMode}
-                aria-label={
-                  btcAmountMode === "btc"
-                    ? "Enter amount in US dollars"
-                    : "Enter amount in bitcoin"
-                }
                 title={
                   btcAmountMode === "btc"
                     ? "Enter amount in US dollars"
                     : "Enter amount in bitcoin"
                 }
+                aria-label={
+                  btcAmountMode === "btc"
+                    ? "Enter amount in US dollars"
+                    : "Enter amount in bitcoin"
+                }
               >
-                {btcAmountMode === "btc" ? "$ USD" : "₿ BTC"}
+                {btcAmountMode === "btc" ? "In USD" : "In BTC"}
               </button>
             )}
             {showMax && (
-              <button type="button" className="form-field-action" onClick={handleMax}>
-                MAX
+              <button type="button" className="amount-chip" onClick={handleMax}>
+                Max
               </button>
             )}
+          </div>
           </div>
           {amountPrecisionError ? (
             <div className="approve-risk approve-risk-danger" style={{ marginTop: 6 }}>
@@ -1605,6 +1508,7 @@ export default function Send({ networkStatus }: SendProps) {
           </div>
         )}
 
+        <div className="flow-footer">
         <button
           className="btn btn-primary btn-full"
           disabled={
@@ -1619,6 +1523,7 @@ export default function Send({ networkStatus }: SendProps) {
         >
           {preparing ? "Preparing…" : "Review"}
         </button>
+        </div>
       </div>
     );
   }
@@ -1646,9 +1551,6 @@ export default function Send({ networkStatus }: SendProps) {
         }, reviewAccount?.archAddress), reviewAccount?.archAddress)
       : null;
     const reviewIsTestnet = (review?.target.network ?? state.network) === "testnet4";
-    const reviewAssetLabel = asset === "apl" && selectedToken
-      ? (selectedToken.symbol || selectedToken.name || "APL")
-      : meta.label;
     const amountPrimary = asset === "btc"
       ? `${rawTokenAmountToInput(String(amountSats), 8) || "0"} BTC`
       : asset === "arch"
@@ -1674,11 +1576,7 @@ export default function Send({ networkStatus }: SendProps) {
 
     return (
       <div className="send-form-shell">
-        <BackBar onBack={() => { cancelBtcPrepare(); setStep(2); setBtcPrepare(null); setReview(null); }} />
-        <div className="page-header">
-          <h2 className="page-title">Review</h2>
-          <div className="page-subtitle">Double-check the details before signing this transaction.</div>
-        </div>
+        <BackBar title="Review" onBack={() => { cancelBtcPrepare(); setStep(2); setBtcPrepare(null); setReview(null); }} />
         {networkStatus?.api === "disconnected" && asset !== "btc" && (
           <div className="warning-banner">
             This {asset === "apl" ? "APL token" : "ARCH"} send uses Wallet Hub for signing orchestration. Check Wallet Hub API in Settings if signing fails.
@@ -1686,18 +1584,29 @@ export default function Send({ networkStatus }: SendProps) {
         )}
         {error && <ErrorBanner message={error} />}
 
+        <div className="review-hero">
+          {renderAssetIcon(asset, asset === "apl" ? selectedToken : null)}
+          <div className="review-hero-amount">{amountPrimary}</div>
+          {amountSubline && <div className="review-hero-sub">{amountSubline}</div>}
+        </div>
+
         <div className="review-card">
-          <div className="review-row">
-            <div className="review-row-label">Asset</div>
-            <div className="review-row-value">
-              <span className="review-row-primary">
-                <span style={{ display: "inline-flex", alignItems: "center", marginRight: 6 }}>
-                  {renderAssetIcon(asset, asset === "apl" ? selectedToken : null, { inline: true })}
-                </span>
-                {reviewAssetLabel}
-              </span>
-            </div>
+          <div className="review-row is-stacked">
+            <div className="review-row-label">To</div>
+            <AddressText address={(asset === "btc" ? btcPrepare?.toAddress ?? btcRecipient.address : reviewRecipient) ?? ""} />
+            {asset !== "btc" && recipientResolution.result?.source === "arch-name" && (
+              <span className="review-row-sub">{recipientResolution.result.name}</span>
+            )}
           </div>
+          {reviewAccount && (
+            <div className="review-row">
+              <div className="review-row-label">From</div>
+              <div className="review-row-value review-row-inline">
+                <span className="review-row-primary">{reviewAccount.label}</span>
+                <SignerBadge account={reviewAccount} />
+              </div>
+            </div>
+          )}
           <div className="review-row">
             <div className="review-row-label">Network</div>
             <div className="review-row-value">
@@ -1706,36 +1615,9 @@ export default function Send({ networkStatus }: SendProps) {
               </span>
             </div>
           </div>
-          {reviewAccount && (
-            <div className="review-row">
-              <div className="review-row-label">Signed by</div>
-              <div className="review-row-value">
-                <span className="review-row-primary">{reviewAccount.label}</span>
-                <span className="review-row-sub"><SignerBadge account={reviewAccount} /></span>
-              </div>
-            </div>
-          )}
-          <div className="review-row">
-            <div className="review-row-label">To</div>
-            <div className="review-row-value">
-              <span className="review-row-mono">
-                {asset === "btc" ? btcPrepare?.toAddress ?? btcRecipient.address : reviewRecipient}
-              </span>
-              {asset !== "btc" && recipientResolution.result?.source === "arch-name" && (
-                <span className="review-row-sub">{recipientResolution.result.name}</span>
-              )}
-            </div>
-          </div>
-          <div className="review-row">
-            <div className="review-row-label">Amount</div>
-            <div className="review-row-value">
-              <span className="review-row-primary">{amountPrimary}</span>
-              {amountSubline && <span className="review-row-sub">{amountSubline}</span>}
-            </div>
-          </div>
           {asset === "apl" && selectedToken && (
             <div className="review-row">
-              <div className="review-row-label">Mint</div>
+              <div className="review-row-label">{selectedToken.symbol || "Token"} mint</div>
               <div className="review-row-value">
                 <span className="review-row-mono">{selectedToken.mint}</span>
               </div>
@@ -1744,12 +1626,12 @@ export default function Send({ networkStatus }: SendProps) {
           {archFee !== null && (
             <div className="review-row">
               <div className="review-row-label">Network fee</div>
-              <div className="review-row-value">{rawTokenAmountToInput(String(archFee), 9)} ARCH</div>
+              <div className="review-row-value"><span className="review-row-primary">{rawTokenAmountToInput(String(archFee), 9)} ARCH</span></div>
             </div>
           )}
           {asset === "btc" && btcPrepare && (
             <div className="review-section">
-              <div className="review-section-label">Network Fee</div>
+              <div className="review-section-label">Network fee</div>
               <div style={{ marginBottom: 10 }}>
                 <BtcFeeTierPicker
                   tiers={feeTiers}
@@ -1796,6 +1678,7 @@ export default function Send({ networkStatus }: SendProps) {
           )}
         </div>
 
+        <div className="flow-footer">
         <button
           className="btn btn-primary btn-full"
           onClick={handleSubmit}
@@ -1813,6 +1696,7 @@ export default function Send({ networkStatus }: SendProps) {
               ? signerInfo(activeAccount).approveLabel
               : "Confirm & Sign"}
         </button>
+        </div>
       </div>
     );
   }
@@ -1866,7 +1750,7 @@ export default function Send({ networkStatus }: SendProps) {
           </a>
         )}
       </div>
-      <div style={{ display: "flex", gap: 10 }}>
+      <div className="flow-footer">
         <button className="btn btn-secondary btn-full" onClick={resetFlow}>
           Send another
         </button>

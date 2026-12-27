@@ -66,7 +66,7 @@ test.describe("Daily spend caps", () => {
     await expect(approve(blocked)).toBeDisabled();
 
     await popup.bringToFront();
-    await popup.goto(popup.url().replace(/#.*/, "#/settings"));
+    await popup.goto(popup.url().replace(/#.*/, "#/settings/sites"));
     await popup.reload();
     await popup.getByRole("button", { name: "Manage", exact: true }).click();
     const cap = popup.getByRole("form", { name: "Daily ARCH spend cap" });

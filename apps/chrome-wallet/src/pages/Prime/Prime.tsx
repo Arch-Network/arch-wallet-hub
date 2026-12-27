@@ -248,7 +248,7 @@ export default function Prime() {
           <span className="prime-testnet-badge">Mainnet Only</span>
           <div className="prime-empty-title">Arch Prime is on Mainnet</div>
           <div className="prime-empty-copy">
-            You are currently viewing Testnet4. Switch to Mainnet in the header or Settings to read
+            You are currently viewing Testnet4. Switch to Mainnet in Settings to read
             your Arch Prime perps equity, margin health, and BTC bridge status.
           </div>
           <button

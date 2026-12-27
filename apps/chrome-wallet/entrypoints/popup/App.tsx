@@ -10,6 +10,7 @@ import Header from "../../src/components/Header";
 import ConnectionBanner from "../../src/components/ConnectionBanner";
 import PasskeyWaitBanner from "../../src/components/PasskeyWaitBanner";
 import NavBar from "../../src/components/NavBar";
+import { isTabRoute } from "../../src/components/nav-items";
 import RouteSettle from "../../src/components/RouteSettle";
 import SideNav from "../../src/components/SideNav";
 import { useApiStatus } from "../../src/hooks/useApiStatus";
@@ -115,14 +116,14 @@ function ActivityPinger() {
 
 /** Per-route layout class -- caps form/settings widths in wide side panel. */
 function bodyClassForPath(pathname: string): string {
-  if (pathname === "/send") return "app-body app-body-wide";
+  if (pathname === "/send") return "app-body app-body-medium";
   if (pathname === "/receive") return "app-body app-body-narrow";
   if (pathname.startsWith("/tokens/")) return "app-body app-body-wide";
   if (pathname === "/collectibles") return "app-body app-body-wide";
   if (pathname === "/prime") return "app-body app-body-wide";
   if (pathname === "/swap" || pathname === "/prime/fund") return "app-body app-body-medium";
   if (
-    pathname === "/settings" ||
+    pathname.startsWith("/settings") ||
     pathname === "/add-wallet" ||
     pathname === "/add-watch" ||
     pathname === "/export" ||
@@ -167,7 +168,7 @@ function AppRoutes() {
   const isApproveRoute = location.pathname.startsWith("/approve/");
   const isRecoverRoute = location.pathname.startsWith("/recover");
   const showHubWarning =
-    location.pathname === "/settings" ||
+    location.pathname.startsWith("/settings") ||
     location.pathname === "/add-wallet";
 
   const bodyClass = bodyClassForPath(location.pathname);
@@ -235,7 +236,7 @@ function AppRoutes() {
   }
 
   return (
-    <div className="app-container" data-network={state.network}>
+    <div className="app-container" data-network={state.network} data-flow={!isTabRoute(location.pathname)}>
       <SideNav network={state.network} />
       <div className="app-main">
         <Header
@@ -272,7 +273,7 @@ function AppRoutes() {
               <Route path="/tokens/:mint" element={<TokenDetail />} />
               <Route path="/swap" element={<Swap />} />
               <Route path="/approve/:requestId" element={<Approve />} />
-              <Route path="/settings" element={<Settings />} />
+              <Route path="/settings/:section?" element={<Settings />} />
               <Route path="/export" element={<ExportKey />} />
               <Route path="/import" element={<ImportWallet />} />
               <Route path="/add-wallet" element={<Onboarding onComplete={refresh} addMode />} />

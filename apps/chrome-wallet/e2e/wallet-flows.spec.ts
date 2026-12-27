@@ -174,7 +174,7 @@ async function openUnlockedWallet(page: Page, baseUrl: string): Promise<void> {
  */
 async function openSend(page: Page, baseUrl: string): Promise<void> {
   await page.goto(`${baseUrl}#/send`);
-  await expect(page.getByText("Choose which asset you want to send.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Send", exact: true })).toBeVisible();
 }
 
 async function installIndexerFixtures(context: BrowserContext): Promise<void> {
@@ -398,7 +398,7 @@ test.describe("Chrome wallet functional flows", () => {
     await openUnlockedWallet(popup, baseUrl);
     await openSend(popup, baseUrl);
 
-    await popup.getByRole("button", { name: /bitcoin/i }).click();
+    await popup.locator(".send-asset-card", { hasText: "Bitcoin" }).click();
     await popup.getByPlaceholder("tb1p…").fill(ACCOUNT.btcAddress);
     await popup.getByPlaceholder("0.00").fill("0.0005");
     await popup.getByRole("button", { name: "Review" }).click();
@@ -413,7 +413,7 @@ test.describe("Chrome wallet functional flows", () => {
     await openUnlockedWallet(popup, baseUrl);
     await openSend(popup, baseUrl);
 
-    await popup.getByRole("button", { name: /arch/i }).first().click();
+    await popup.locator(".send-asset-card", { hasText: "Arch" }).click();
     await popup.getByPlaceholder("Arch address or .arch name").fill("nobody-e2e.arch");
     await popup.getByPlaceholder("0.00").fill("0.001");
     await expect(popup.getByText(/Unresolved name or invalid Arch address/i)).toBeVisible({
@@ -426,7 +426,7 @@ test.describe("Chrome wallet functional flows", () => {
     await openUnlockedWallet(popup, baseUrl);
     await openSend(popup, baseUrl);
 
-    await popup.getByRole("button", { name: /arch/i }).first().click();
+    await popup.locator(".send-asset-card", { hasText: "Arch" }).click();
     await popup.getByPlaceholder("Arch address or .arch name").fill(ACCOUNT.archAddress);
     await expect(popup.getByText(new RegExp(`Address:\\s*${ACCOUNT.archAddress}`))).toBeVisible({
       timeout: 10_000,

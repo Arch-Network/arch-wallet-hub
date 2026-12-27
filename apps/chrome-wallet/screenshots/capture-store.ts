@@ -44,11 +44,11 @@ async function showAssets(page: Page): Promise<void> {
   await showHome(page);
   // Rows still loading below would shift the list after the scroll.
   await expect(page.getByText("Sent ARCH")).toBeVisible();
-  await page.getByText("Assets", { exact: true }).evaluate((title) => title.scrollIntoView({ block: "start" }));
+  await page.locator(".text-tabs").evaluate((title) => title.scrollIntoView({ block: "start" }));
 }
 
 async function showSendReview(page: Page): Promise<void> {
-  await page.locator(".send-asset-card", { hasText: "Native gas token" }).click();
+  await page.locator(".send-asset-card", { hasText: "Arch" }).click();
   await page.locator("#send-recipient").fill(STORE_ARCH_RECIPIENT);
   await page.locator("#send-amount").fill(STORE_ARCH_SEND_AMOUNT);
   await page.getByRole("button", { name: "Review", exact: true }).click();

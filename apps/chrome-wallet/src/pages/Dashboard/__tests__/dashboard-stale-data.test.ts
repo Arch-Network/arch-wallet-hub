@@ -235,7 +235,7 @@ describe("Dashboard stale data and failed sections", () => {
     retries[retries.length - 1]!.click();
     await settle();
     expect(el.textContent).not.toContain("Couldn't load recent activity");
-    expect(el.textContent).toContain("No recent transactions");
+    expect(el.textContent).toContain("Transactions will show up here.");
   });
 
   it("failed activity endpoints offer a retry instead of claiming no recent transactions", async () => {
@@ -244,12 +244,12 @@ describe("Dashboard stale data and failed sections", () => {
     h.btcSats = 50_000;
     const el = await renderDashboard();
     expect(el.textContent).toContain("Couldn't load recent activity");
-    expect(el.textContent).not.toContain("No recent transactions");
+    expect(el.textContent).not.toContain("Transactions will show up here.");
 
     h.txsFail = false;
     findButton(el, "Retry")!.click();
     await settle();
     expect(el.textContent).not.toContain("Couldn't load recent activity");
-    expect(el.textContent).toContain("No recent transactions");
+    expect(el.textContent).toContain("Transactions will show up here.");
   });
 });

@@ -1,7 +1,6 @@
 /* ───────────────────────── Machined Surfaces & Specular Primitives ─────────────────────────
    OKLCH two-layer surface lighting, typed @property specular border highlights,
-   Signal Field framing, Unlock vault card, Home instrument band, and scroll-driven
-   frosted header depth. Imported by global.css. */
+   Signal Field framing and the Unlock vault card. Imported by global.css. */
 
 @property --mx {
   syntax: "<length-percentage>";
@@ -21,17 +20,10 @@
   initial-value: 0;
 }
 
-@property --sheen-pos {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: -140%;
-}
-
 :root {
   --mx: 50%;
   --my: 50%;
   --glow-alpha: 0;
-  --sheen-pos: -140%;
 
   /* Two-layer OKLCH machined surface lighting (light):
      1px crisp top specular inset + tight contact shadow without muddy gray drop shadows. */
@@ -62,30 +54,6 @@
   --unlock-ring-border: color-mix(in oklch, var(--text-primary) 12%, transparent);
   --unlock-ring-pulse-border: color-mix(in oklch, var(--color-brand) 52%, transparent);
 
-  /* Home instrument band (light): warm ivory directional top-light + subtle dot micro-grid */
-  --hero-band-bg:
-    radial-gradient(
-      92% 112% at 50% -18%,
-      color-mix(in oklch, #ffffff 88%, var(--color-brand) 5%) 0%,
-      color-mix(in oklch, #ffffff 54%, var(--surface-app)) 52%,
-      transparent 100%
-    ),
-    linear-gradient(
-      180deg,
-      color-mix(in oklch, #ffffff 72%, var(--surface-app)) 0%,
-      transparent 100%
-    );
-  --hero-grid-dot: color-mix(in oklch, var(--text-primary) 7%, transparent);
-  --balance-allocation-track: color-mix(in oklch, var(--text-primary) 8%, transparent);
-  --allocation-apl: var(--color-usd);
-
-  /* Scroll-driven frosted header (light) */
-  --header-overlay-height: 63px;
-  --header-frosted-bg: color-mix(in oklch, var(--surface-header) 76%, transparent);
-  --header-frosted-border: color-mix(in oklch, var(--text-primary) 10%, transparent);
-  --header-frosted-shadow:
-    0 1px 0 color-mix(in oklch, #ffffff 65%, transparent) inset,
-    0 4px 16px -4px color-mix(in oklch, var(--text-primary) 10%, transparent);
 }
 
 [data-theme="dark"] {
@@ -115,28 +83,6 @@
   --unlock-ring-border: color-mix(in oklch, #f3f2ee 13%, transparent);
   --unlock-ring-pulse-border: color-mix(in oklch, var(--color-brand) 62%, transparent);
 
-  /* Home instrument band (dark): obsidian top-sheen with a whisper of #FF5E00 radial tint */
-  --hero-band-bg:
-    radial-gradient(
-      76% 96% at 50% -18%,
-      color-mix(in oklch, var(--color-brand) 10%, transparent) 0%,
-      color-mix(in oklch, var(--surface-card) 58%, transparent) 54%,
-      transparent 100%
-    ),
-    linear-gradient(
-      180deg,
-      color-mix(in oklch, #ffffff 4%, var(--surface-app)) 0%,
-      transparent 100%
-    );
-  --hero-grid-dot: color-mix(in oklch, #f3f2ee 9%, transparent);
-  --balance-allocation-track: color-mix(in oklch, #f3f2ee 9%, transparent);
-  --allocation-apl: #6366f1;
-
-  --header-frosted-bg: color-mix(in oklch, var(--surface-header) 72%, transparent);
-  --header-frosted-border: color-mix(in oklch, #ffffff 10%, transparent);
-  --header-frosted-shadow:
-    0 1px 0 color-mix(in oklch, #ffffff 6%, transparent) inset,
-    0 6px 20px -4px color-mix(in oklch, #000000 48%, transparent);
 }
 
 /* ───────────────────────── Signal Field Canvas ───────────────────────── */
@@ -215,18 +161,14 @@
 /* ───────────────────────── Masked 1px Specular Borders ───────────────────────── */
 
 @media (hover: hover) and (pointer: fine) {
-  .action-btn:not(:disabled),
   .onboarding-choice-card,
-  button.collectible-card,
-  .receive-qr-frame {
+  button.collectible-card {
     position: relative;
     --glow-alpha: 0;
   }
 
-  .action-btn:not(:disabled)::before,
   .onboarding-choice-card::before,
-  button.collectible-card::before,
-  .receive-qr-frame::before {
+  button.collectible-card::before {
     content: "";
     position: absolute;
     inset: -1px;
@@ -250,116 +192,14 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .action-btn:not(:disabled)::before,
     .onboarding-choice-card::before,
-    button.collectible-card::before,
-    .receive-qr-frame::before {
+    button.collectible-card::before {
       transition: --glow-alpha 220ms ease-out;
     }
   }
 
-  .action-btn:not(:disabled):hover,
   .onboarding-choice-card:hover,
-  button.collectible-card:hover,
-  .receive-qr-frame:hover {
+  button.collectible-card:hover {
     --glow-alpha: 1;
-  }
-}
-
-/* ───────────────────────── Home Instrument Band & Allocation Hairline ───────────────────────── */
-
-.balance-hero::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  background-image: radial-gradient(circle, var(--hero-grid-dot) 1px, transparent 1px);
-  background-size: 14px 14px;
-  background-position: center 6px;
-  mask-image: radial-gradient(ellipse 84% 78% at 50% 34%, black 22%, transparent 94%);
-  -webkit-mask-image: radial-gradient(ellipse 84% 78% at 50% 34%, black 22%, transparent 94%);
-}
-
-.balance-allocation {
-  width: min(196px, 72%);
-  height: 3px;
-  margin: 10px auto 0;
-  border-radius: var(--radius-pill);
-  display: flex;
-  gap: 2px;
-  overflow: hidden;
-  background: var(--balance-allocation-track);
-}
-
-.balance-allocation-segment {
-  height: 100%;
-  min-width: 3px;
-  border-radius: var(--radius-pill);
-}
-
-.balance-allocation-segment[data-asset="btc"] {
-  background: var(--color-btc);
-}
-
-.balance-allocation-segment[data-asset="arch"] {
-  background: var(--color-brand);
-}
-
-.balance-allocation-segment[data-asset="apl"] {
-  background: var(--allocation-apl);
-}
-
-/* ───────────────────────── Scroll-Driven Frosted Header ───────────────────────── */
-
-@supports (animation-timeline: scroll()) and (timeline-scope: --app-body-scroll) {
-  .app-main:has(.app-body-full):not(:has(.connection-banner)) {
-    timeline-scope: --app-body-scroll;
-  }
-
-  .app-main:has(.app-body-full):not(:has(.connection-banner)) .app-body-full {
-    scroll-timeline-name: --app-body-scroll;
-    scroll-timeline-axis: y;
-    margin-top: calc(-1 * var(--header-overlay-height));
-    scroll-padding-top: calc(var(--header-overlay-height) + 10px);
-  }
-
-  .app-main:has(.app-body-full):not(:has(.connection-banner)) .balance-hero {
-    padding-top: calc(18px + var(--header-overlay-height));
-  }
-
-  @media (min-width: 560px) {
-    html[data-layout="fluid"] .app-main:has(.app-body-full):not(:has(.connection-banner)) .app-body-full {
-      margin-top: calc(-1 * var(--header-overlay-height));
-    }
-
-    html[data-layout="fluid"] .app-main:has(.app-body-full):not(:has(.connection-banner)) .balance-hero {
-      padding-top: calc(56px + var(--header-overlay-height));
-    }
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .app-main:has(.app-body-full):not(:has(.connection-banner)) .app-header {
-      animation: header-frost-on-scroll linear both;
-      animation-timeline: --app-body-scroll;
-      animation-range: 0px 96px;
-    }
-  }
-}
-
-@keyframes header-frost-on-scroll {
-  from {
-    background: var(--surface-header);
-    backdrop-filter: blur(0px);
-    -webkit-backdrop-filter: blur(0px);
-    border-bottom-color: var(--border-divider);
-    box-shadow: 0 1px 0 transparent;
-  }
-  to {
-    background: var(--header-frosted-bg);
-    backdrop-filter: blur(12px) saturate(140%);
-    -webkit-backdrop-filter: blur(12px) saturate(140%);
-    border-bottom-color: var(--header-frosted-border);
-    box-shadow: var(--header-frosted-shadow);
   }
 }

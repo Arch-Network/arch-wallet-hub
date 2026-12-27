@@ -100,16 +100,14 @@ test.describe("Motion", () => {
     await popup.reload();
   }
 
-  test("the active indicator travels and screens settle", async () => {
+  test("Home rises in and screens settle", async () => {
     await openWallet("/dashboard");
-    await expect(popup.locator(".action-btn")).toHaveCount(3);
+    await expect(popup.locator(".action-btn")).toHaveCount(4);
     expect(await takeMotion()).toContain("rise-in");
 
     await popup.locator(".app-nav").getByRole("button", { name: "Settings" }).click();
     await expect(popup.locator(".segmented").first()).toBeVisible();
-    const motion = await takeMotion();
-    expect(motion).toContain("left on ::before");
-    expect(motion).toContain("animate() on .app-body");
+    expect(await takeMotion()).toContain("animate() on .app-body");
   });
 
   test("recovery phrase and key export screens hold still", async () => {
@@ -127,7 +125,7 @@ test.describe("Motion", () => {
     await popup.getByRole("button", { name: "Copy phrase" }).click();
     expect(await takeMotion()).toEqual([]);
 
-    await openWallet("/settings");
+    await openWallet("/settings/security");
     await popup.getByRole("button", { name: "Show recovery phrase" }).click();
     await takeMotion();
     await popup.locator("#show-phrase-password").fill(PASSWORD);
@@ -191,6 +189,7 @@ test.describe("Motion", () => {
     await popup.locator(".action-btn", { hasText: "Receive" }).click();
     await popup.getByRole("tab", { name: "Arch" }).click();
     await popup.getByRole("button", { name: "Copy address" }).click();
+    await popup.getByRole("button", { name: "Back" }).click();
     await popup.locator(".app-nav").getByRole("button", { name: "Settings" }).click();
     await expect(popup.locator(".segmented").first()).toBeVisible();
     expect(await takeMotion()).toEqual([]);

@@ -169,7 +169,7 @@ test.describe("Failures the wallet must not hide", () => {
 
     indexer.recover();
     await popup.getByRole("button", { name: "Retry" }).click();
-    await expect(popup.locator(".send-asset-balance")).toHaveText([/^5\.25\d* ARCH$/, /^0\.00100000 BTC$/]);
+    await expect(popup.locator(".send-asset-balance")).toHaveText(["5.25", "0.001"]);
     await expect(popup.getByText("No tokens held")).toBeVisible();
     await expect(popup.getByRole("alert")).toHaveCount(0);
   });

@@ -15,8 +15,8 @@ import EmptyStateArt from "../../components/EmptyStateArt";
  * Data comes from the indexer's Bitcoin inscription and Arch token
  * endpoints. Each asset keeps its native detail and send flow.
  */
-import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useWallet } from "../../hooks/useWallet";
 import { useWideMode } from "../../hooks/useWideMode";
 import {
@@ -151,10 +151,13 @@ function InscriptionDetail({ indexer, summary, btcExplorerBase, onSend, canSend 
   );
 }
 
-export default function Collectibles() {
+/** `embedded` is the gallery inside Home: a tapped tile opens on the full page instead of in place. */
+export default function Collectibles({ embedded = false }: { embedded?: boolean }) {
   const { activeAccount, state } = useWallet();
   const navigate = useNavigate();
-  const wide = useWideMode(880);
+  // The detail pane needs the whole page, so Home's gallery never opens one.
+  const wide = useWideMode(880) && !embedded;
+  const opened = (useLocation().state as { selection?: CollectibleSelection } | null)?.selection ?? null;
   const pointerGlow = usePointerGlow();
 
   const [indexer, setIndexer] = useState<IndexerClient | null>(null);
@@ -165,8 +168,10 @@ export default function Collectibles() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const canSend = activeAccount ? signerInfo(activeAccount).canSign : false;
-  const [selection, setSelection] = useState<CollectibleSelection | null>(null);
+  const [selection, setSelection] = useState<CollectibleSelection | null>(embedded ? null : opened);
   const [morphKey, setMorphKey] = useState<string | null>(null);
+  // The first load keeps the tile Home was tapped on; a reload or an account switch drops it.
+  const firstLoad = useRef(true);
   const [visibleNftCount, setVisibleNftCount] = useState(NFT_BATCH_SIZE);
   // Inscriptions are held at the ordinals address.
   const ordinalsAddress = activeAccount
@@ -185,7 +190,8 @@ export default function Collectibles() {
       setLoadFailed(false);
       setItems(null);
       setAplNfts(null);
-      setSelection(null);
+      if (!firstLoad.current) setSelection(null);
+      firstLoad.current = false;
       setVisibleNftCount(NFT_BATCH_SIZE);
       try {
         const ix = await getIndexer();
@@ -294,6 +300,10 @@ export default function Collectibles() {
   // gallery first, then out to the dashboard -- one affordance, no
   // stacked "Back" + "Back to gallery" buttons.
   const selectCollectible = (next: CollectibleSelection, tileEl?: HTMLElement | null) => {
+    if (embedded) {
+      navigate("/collectibles", { state: { selection: next } });
+      return;
+    }
     const key = next.kind === "apl" ? `apl:${next.mint}` : `insc:${next.id}`;
     if (!wide && tileEl) {
       tileEl
@@ -312,6 +322,10 @@ export default function Collectibles() {
   };
 
   const onPageBack = () => {
+    if (opened) {
+      navigate("/dashboard");
+      return;
+    }
     if (!wide && selection) {
       runViewTransition(
         () => setSelection(null),
@@ -324,8 +338,8 @@ export default function Collectibles() {
 
   return (
     <div className={`collectibles-page${showingCompactDetail ? " is-detail" : ""}`}>
-      <BackBar onBack={onPageBack} title="Collectibles" />
-      {!showingCompactDetail && (
+      {!embedded && <BackBar onBack={onPageBack} title="Collectibles" />}
+      {!embedded && !showingCompactDetail && (
         <div className="page-header">
           <div className="page-subtitle">
             {items == null || aplNfts == null
