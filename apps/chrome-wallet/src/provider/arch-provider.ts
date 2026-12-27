@@ -9,6 +9,14 @@ const connection = relayWalletEvents(emitter, (account) => emitter.emit("account
 export const archProvider = {
   isArchWallet: true as const,
 
+  /**
+   * `signArchMessageHash` takes the transaction as its second argument and
+   * shows what it does. Check this, not that the method exists: wallets
+   * before v0.4.0 sign a hash the chain refuses, and those before v0.7.18
+   * refuse linked Xverse and UniSat accounts.
+   */
+  previewsArchTransactions: true as const,
+
   async connect() {
     const result = await channel.request<ConnectResult>("CONNECT");
     connection.opened();
@@ -75,8 +83,8 @@ export const archProvider = {
    *
    * Pass the transaction too, as `SanitizedMessageUtil.serialize(message)`.
    * The wallet checks it against the hash and shows the user what it does;
-   * without it the user is warned that they are signing blind. Wallet
-   * versions that don't know the second argument ignore it.
+   * without it the user is warned that they are signing blind. Wallets that
+   * read it have `previewsArchTransactions`; earlier ones ignore it.
    */
   async signArchMessageHash(messageHash: Uint8Array, message?: Uint8Array) {
     if (messageHash.length !== 32) {

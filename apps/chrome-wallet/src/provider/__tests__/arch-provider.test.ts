@@ -84,6 +84,18 @@ async function loadProvider() {
 }
 
 describe("archProvider.signArchMessageHash", () => {
+  it("says it shows transactions and sends the one it is given", async () => {
+    const provider = await loadProvider();
+    // Arch Prime calls this method only when the wallet says so.
+    expect(provider.previewsArchTransactions).toBe(true);
+
+    const pending = provider.signArchMessageHash(new Uint8Array(32).fill(0xab), Uint8Array.of(2, 0, 3));
+    const { payload } = sentRequests[0].data as { payload: { id: string; payload: unknown } };
+    expect(payload.payload).toEqual({ messageHashHex: "ab".repeat(32), messageHex: "020003" });
+    dispatchResponse(payload.id, { success: true, data: { signature64Hex: "cd".repeat(64) } });
+    await expect(pending).resolves.toEqual({ signature64Hex: "cd".repeat(64) });
+  });
+
   it("rejects payloads that are not 32 bytes", async () => {
     const provider = await loadProvider();
 
