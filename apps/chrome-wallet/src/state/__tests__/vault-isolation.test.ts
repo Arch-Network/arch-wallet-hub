@@ -133,6 +133,8 @@ describe("a wallet page and the service worker", () => {
     it("locks, tells open pages, and keeps everything that was stored", async () => {
       await page.walletStore.setAutoLockMinutes(42);
       await vi.waitFor(() => expect(storage.session.data).toEqual({ arch_wallet_unlocked: true }));
+      // The account hints are written after the change that prompted them has resolved.
+      await new Promise((resolve) => setTimeout(resolve, 50));
       const changes: string[] = [];
       chrome.storage.onChanged.addListener((c) => changes.push(...Object.keys(c)));
 
