@@ -13,7 +13,7 @@ const P2TR = "bc1pqwzdlz4s7u9kwv3dltgxamtsry7yutz0xrv7gqju8tvzg726zutqxwep4g";
 const TB_P2WPKH = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
 
 describe("normalizeBtcAddress", () => {
-  it("strips the groups of four used on the receive screen", () => {
+  it("strips the groups of four some wallets display", () => {
     expect(
       normalizeBtcAddress("bc1p qwzd lz4s 7u9k wv3d ltgx amts ry7y utz0 xrv7 gqju 8tvz g726 zutq xwep 4g"),
     ).toBe(P2TR);

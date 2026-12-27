@@ -3311,22 +3311,18 @@ a {
 }
 
 .transfer-address {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 6px;
-  row-gap: 2px;
+  display: block;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--text-primary);
-}
-
-.transfer-address-group strong {
-  font-weight: 700;
-}
-
-.transfer-address-group span {
-  font-weight: 400;
+  line-height: 1.5;
   color: var(--text-secondary);
+  word-break: break-all;
+  text-wrap: balance;
+}
+
+.transfer-address strong {
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
 /* ─── Phase 4.2 swap layout (legacy, kept for any consumers) ──────────── */

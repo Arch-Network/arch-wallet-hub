@@ -733,7 +733,7 @@
 .receive-qr-frame svg { display: block; }
 .receive-label { font-size: 14px; font-weight: 650; }
 .receive-address-text { width: 100%; max-width: 330px; }
-.receive-address-text .transfer-address { justify-content: center; font-size: 13px; }
+.receive-address-text .transfer-address { text-align: center; }
 .receive-accepts { font-size: 12.5px; line-height: 1.5; color: var(--color-warning-text); }
 .receive-accepts strong { color: var(--text-primary); }
 .receive-hint { font-size: 12.5px; line-height: 1.5; text-align: center; color: var(--text-muted); }
