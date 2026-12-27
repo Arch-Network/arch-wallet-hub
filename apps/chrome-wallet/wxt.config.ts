@@ -106,7 +106,7 @@ export default defineConfig({
       },
     ],
   },
-  runner: {
+  webExt: {
     startUrls: ["https://explorer.arch.network"],
   },
   vite: () => ({

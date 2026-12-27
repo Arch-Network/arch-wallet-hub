@@ -12,17 +12,17 @@ type Props = { children: ReactNode };
 type State = { error: Error | null };
 
 export default class AppErrorBoundary extends Component<Props, State> {
-  state: State = { error: null };
+  override state: State = { error: null };
 
   static getDerivedStateFromError(thrown: unknown): State {
     return { error: thrown instanceof Error ? thrown : new Error(String(thrown)) };
   }
 
-  componentDidCatch(thrown: unknown): void {
+  override componentDidCatch(thrown: unknown): void {
     log.error("Render crash", thrown);
   }
 
-  render(): ReactNode {
+  override render(): ReactNode {
     const { error } = this.state;
     if (!error) return this.props.children;
     return (
