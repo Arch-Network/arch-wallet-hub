@@ -6,7 +6,7 @@ export type SigningRisk =
   | "blind"
   /** An Arch transaction with steps the wallet can't read. */
   | "partial"
-  /** Fully read, and it gives someone else control. */
+  /** Fully read, and it gives someone else funds they aren't plainly being sent, or control of them. */
   | "control"
   /** Fully read, but it may be a Mainnet transaction shown to a Testnet wallet. */
   | "network";
@@ -23,9 +23,9 @@ const COPY: Record<SigningRisk, { title: string; body: string; accept: string }>
     accept: "I understand the wallet can't check every step, and I accept the risk.",
   },
   control: {
-    title: "This gives away control of your funds",
-    body: "Someone else could move them later without asking you. Scams often ask for this. Only continue if you meant to do it.",
-    accept: "I understand this gives someone else control, and I accept the risk.",
+    title: "This gives away your funds, or control of them",
+    body: "Someone else gets them now, or could move them later without asking you. Scams often ask for this. Only continue if you meant to do it.",
+    accept: "I understand this gives someone else my funds or control of them, and I accept the risk.",
   },
   network: {
     title: "This may be a Mainnet transaction",

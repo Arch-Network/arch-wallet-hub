@@ -76,9 +76,10 @@ describe("known-tokens registry", () => {
     ).toBeNull();
   });
 
-  it("gives every known token one of Arch Prime's marks, and ships it", () => {
+  it("gives its main tokens Arch Prime's marks, and ships them", () => {
     for (const network of ["mainnet", "testnet4"] as const) {
-      const tokens = listKnownTokens(network);
+      // The bridged coins have no mark here yet; the wallet draws their initial.
+      const tokens = listKnownTokens(network).filter((t) => t.icon);
       expect(new Set(tokens.map((t) => t.symbol))).toEqual(
         new Set(["aBTC", "aUSD", "primeBTC", "primeUSD"]),
       );
@@ -87,6 +88,17 @@ describe("known-tokens registry", () => {
         expect(existsSync(join(process.cwd(), "public", token.icon!))).toBe(true);
       }
     }
+  });
+
+  it("names the coins bridged to Mainnet without giving them a price", () => {
+    const coins = listKnownTokens("mainnet").filter((t) => !t.icon);
+    expect(coins).toHaveLength(15);
+    expect(new Set(coins.map((t) => t.symbol)).size).toBe(15);
+    for (const coin of coins) {
+      expect(coin).toMatchObject({ engineSymbol: null, shareOf: null });
+      expect(usdPerUnitForMint(coin.mintBase58, "mainnet", { btcUsd: 60_000, shares: {} })).toBeNull();
+    }
+    expect(listKnownTokens("testnet4").every((t) => t.icon)).toBe(true);
   });
 
   it("prices a Prime vault share at its vault's value, never at $1 or 1 BTC", () => {

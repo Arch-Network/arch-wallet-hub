@@ -845,8 +845,12 @@
 .tx-step[data-tone="in"] .tx-step-amount { color: var(--color-positive-text); }
 .tx-step[data-tone="danger"] .tx-step-title { color: var(--color-negative-text); }
 .tx-step[data-tone="unread"] .tx-step-title { color: var(--color-warning-text); }
-.tx-leaving { display: grid; gap: 2px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--hairline); }
-.tx-leaving .tx-step-amount { font-size: 20px; }
+.tx-totals { display: grid; gap: 12px; margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--hairline); }
+.tx-totals:empty { display: none; }
+.tx-total { display: grid; gap: 2px; }
+.tx-total .tx-step-amount { font-size: 20px; }
+.tx-step-amount[data-tone="in"] { color: var(--color-positive-text); }
+.tx-amount-bound { font-weight: 400; color: var(--text-secondary); }
 .tx-step-row { display: grid; gap: 2px; margin-top: 8px; }
 .tx-hash { padding: 0 2px; font-size: 12px; color: var(--text-secondary); }
 .tx-hash summary { padding: 8px 0; cursor: pointer; }

@@ -70,7 +70,7 @@ import { getExternalWalletAdapter } from "../../wallets/external-wallets";
 import { signerInfo, supports } from "../../wallets/capabilities";
 import { signArchMessageHashWithExternalWallet } from "../../utils/external-arch-message-hash";
 import { archMessageMismatch } from "../../prime/arch-message";
-import { networkHasBlock } from "../../utils/arch-tx-network";
+import { networkRuns } from "../../utils/arch-tx-network";
 import { previewArchMessage, type ArchTxPreview } from "../../utils/arch-tx-preview";
 import ArchTxPreviewCard from "../../components/Approve/ArchTxPreviewCard";
 import { extractSchnorrHexFromWalletSignature } from "../../utils/bip322-witness";
@@ -1057,19 +1057,20 @@ export default function Approve() {
   }, [request, selectedAccount?.archAddress, state.network]);
 
   const recentBlockhashHex = archTx.preview?.recentBlockhashHex;
+  const nonceAccount = archTx.preview?.nonceAccount ?? null;
   const [archTxNetwork, setArchTxNetwork] = useState<{ key: string; has: boolean | null } | null>(null);
-  const archTxNetworkKey = `${state.network}:${recentBlockhashHex}`;
+  const archTxNetworkKey = `${state.network}:${nonceAccount}:${recentBlockhashHex}`;
   const onNetwork = archTxNetwork?.key === archTxNetworkKey ? archTxNetwork.has : undefined;
   useEffect(() => {
     if (!recentBlockhashHex) return;
     let cancelled = false;
-    void networkHasBlock(state.network, recentBlockhashHex).then((has) => {
-      if (!cancelled) setArchTxNetwork({ key: `${state.network}:${recentBlockhashHex}`, has });
+    void networkRuns(state.network, { recentBlockhashHex, nonceAccount }).then((has) => {
+      if (!cancelled) setArchTxNetwork({ key: archTxNetworkKey, has });
     });
     return () => {
       cancelled = true;
     };
-  }, [recentBlockhashHex, state.network]);
+  }, [archTxNetworkKey, recentBlockhashHex, nonceAccount, state.network]);
 
   /** Mainnet is already treated as real funds; Testnet waits to learn that this isn't. */
   const networkCheckPending = signsUnread && !!archTx.preview && state.network !== "mainnet" && onNetwork === undefined;

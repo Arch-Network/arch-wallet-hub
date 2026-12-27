@@ -429,7 +429,7 @@ describe("previewing an Arch transaction", () => {
   it("asks before giving away control, even though it can read it", async () => {
     network(found);
     await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(SystemInstruction.assign(ME, FRIEND)));
-    expect(el.textContent).toContain("This gives away control of your funds");
+    expect(el.textContent).toContain("This gives away your funds, or control of them");
     expect(button("Sign anyway")!.disabled).toBe(true);
   });
 
@@ -439,6 +439,41 @@ describe("previewing an Arch transaction", () => {
   ])("warns that it may be a Mainnet transaction when %s", async (_name, reply) => {
     network(reply);
     await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(send));
+    expect(el.textContent).toContain("This may be a Mainnet transaction");
+    expect(button("Sign anyway")!.disabled).toBe(true);
+  });
+
+  /** Arch Prime's own way of sending: the first step moves on a nonce account, whose value stands in for a block. */
+  const NONCE_ACCOUNT = new Uint8Array(32).fill(0x2a);
+  const advance: Instruction = {
+    program_id: new Uint8Array(32),
+    accounts: [
+      { pubkey: NONCE_ACCOUNT, is_signer: false, is_writable: true },
+      { pubkey: ME, is_signer: true, is_writable: false },
+    ],
+    data: Uint8Array.of(9, 0, 0, 0),
+  };
+  const nonceNetwork = (stored: number) =>
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      expect(JSON.parse(init.body)).toMatchObject({ method: "read_account_info", params: Array.from(NONCE_ACCOUNT) });
+      const data = [1, 0, 0, 0, ...ME, ...Array.from({ length: 32 }, () => stored)];
+      return { json: async () => ({ result: { owner: Array.from({ length: 32 }, () => 0), data } }) };
+    });
+
+  it("signs a transaction that runs under a nonce with one click, showing only what it does", async () => {
+    nonceNetwork(0xbb);
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(advance, send));
+    expect(el.querySelectorAll(".tx-step")).toHaveLength(1);
+    expect(anyWarning()).toBeNull();
+    expect(el.textContent).toContain("The transaction is only valid here.");
+    button("Approve")!.click();
+    await settle();
+    expect(h.signed).toBe(1);
+  });
+
+  it("warns that it may be a Mainnet transaction when Testnet's nonce is another", async () => {
+    nonceNetwork(0xcc);
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(advance, send));
     expect(el.textContent).toContain("This may be a Mainnet transaction");
     expect(button("Sign anyway")!.disabled).toBe(true);
   });

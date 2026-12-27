@@ -81,7 +81,7 @@ export const TOKEN_MARKS = {
 interface TokenDisplay {
   symbol: string;
   name: string;
-  icon: string;
+  icon?: string;
 }
 
 const ABTC: TokenDisplay = { symbol: "aBTC", name: "Arch Bitcoin", icon: TOKEN_MARKS.btc };
@@ -127,6 +127,22 @@ const PRIME_TOKENS: Record<NetworkId, Array<TokenDisplay & { decimals: number; m
       symbol: "primeUSD", name: "Prime USD", icon: TOKEN_MARKS.primeUsd, decimals: 6, shareOf: "USDT",
       mint: "a5a8683f428935ac46055c8708e95f3c9c139639419015a9702441b19ed81b04",
     },
+    // Coins and stocks bridged from other chains.
+    { symbol: "aETH", name: "Ethereum", decimals: 9, mint: "6324a86882144d078e27694605059c9b4cc38549394622f0b51cde92c2f09481" },
+    { symbol: "aHYPE", name: "Hyperliquid", decimals: 9, mint: "097b60f32490d480c17e47528d6531d2ab01a1812ef8024036abd37cb33e144c" },
+    { symbol: "aBNB", name: "BNB", decimals: 9, mint: "457fa71ad5266f6cd59c8325e8965cd2f17c7238943241cc767e08dff26e7198" },
+    { symbol: "aLINK", name: "Chainlink", decimals: 9, mint: "897333ef6344699daeb5312b5bed7dff607eae167e555c6bc10333e95cf3767c" },
+    { symbol: "aUNI", name: "Uniswap", decimals: 9, mint: "e68c92dead3cd7a427cace321d9a86528433bd941ef73973d74039df0ca97f20" },
+    { symbol: "aENA", name: "Ethena", decimals: 9, mint: "db7b17aa7c76be49abdc8cb4af1b83e18753f0903a15a8dff93982a605793b7a" },
+    { symbol: "aPEPE", name: "Pepe", decimals: 4, mint: "a30b11f77ff9a33920ea25c8a0e3b4e3acb96be8ce501f03d709877f1f431740" },
+    { symbol: "aQNT", name: "Quant", decimals: 9, mint: "28adef62ddbab26db1975cb1785506e764ca00ec75c2b24fcb73173d94bf352a" },
+    { symbol: "aSHIB", name: "Shiba Inu", decimals: 4, mint: "dce6272e774d2107519b1cdf31f9da1b01ab09b1e228f9a678ef16c05153c898" },
+    { symbol: "aSOL", name: "Solana", decimals: 9, mint: "0cbf07f2cedeb38e97ea4439618b49fadfbb5917df46ac8ede83a2ef24b70feb" },
+    { symbol: "aBONK", name: "Bonk", decimals: 5, mint: "14d647686b9650e95920d9634b13b5c3dc967cfe0af1d2e835caea11aef5d159" },
+    { symbol: "aFARTCOIN", name: "Fartcoin", decimals: 6, mint: "1b2d50cc3a121e973fb871c283b3f40b8e0982d6d744b7a6e23c6117e5ea9032" },
+    { symbol: "aSPX", name: "SPX6900", decimals: 8, mint: "050d47a91010e05a8398923c99dbd5134b4e40eaa0ee7c3da7d5ce1f53857f73" },
+    { symbol: "aPAXG", name: "PAX Gold", decimals: 9, mint: "95bf009268e89e50a2b29faddef6669a69c8e03b5ec5cb5107c9fc95041aed5c" },
+    { symbol: "aSPYx", name: "SP500 xStock", decimals: 8, mint: "1257038e7c42a5b6265d9e0009c66c949c11e5c3d58c99d7cd820a32b260bc43" },
   ],
   testnet4: [
     { ...ABTC, decimals: 8, mint: "8eaa71af851ce2e33e062f648a72f072ea3ff7e4734c898d35213f7f75b2f495" },

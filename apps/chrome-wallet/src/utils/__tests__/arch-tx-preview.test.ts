@@ -1,5 +1,6 @@
 import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
+  COMPUTE_BUDGET_PROGRAM_ID,
   ComputeBudget,
   type Instruction,
   PubkeyUtil,
@@ -100,7 +101,7 @@ describe("what a transaction does", () => {
       {
         title: "Send ARCH",
         tone: "out",
-        amount: { text: "1,234.500000001", symbol: "ARCH", units: 1_234_500_000_001n, decimals: 9 },
+        amount: { text: "1,234.500000001", symbol: "ARCH", asset: "ARCH", units: 1_234_500_000_001n, decimals: 9 },
         rows: [{ label: "To", address: b58(FRIEND) }],
       },
     ]);
@@ -197,11 +198,27 @@ describe("what the wallet can't read", () => {
     ["missing accounts", token([3, ...u64(1n)], [key(20)], [ME, true])],
     ["short data", token([3, 1], [key(20)], [key(21)], [ME, true])],
     ["no data", token([], [ME, true])],
+    // The fee payer would pay for it, though it names no account.
+    ["an unknown compute setting", { program_id: COMPUTE_BUDGET_PROGRAM_ID, accounts: [], data: Uint8Array.of(3, 0, 0, 0, 9, 9, 9, 9) }],
     ["a token account that isn't its owner's", openAccount(ME, ABTC, FRIEND, key(30))],
   ])("treats %s as unreadable", (_name, instruction) => {
     const p = preview([instruction]);
     expect(p.steps[0]!.tone).toBe("unread");
     expect(p.complete).toBe(false);
+  });
+
+  it("reads past a co-signer's step that doesn't name this account, which can't touch it", () => {
+    const theirs = { ...swap, accounts: [{ pubkey: STRANGER, is_signer: true, is_writable: true }] };
+    const p = preview([send, theirs]);
+    expect(p.complete).toBe(true);
+    expect(p.steps[1]).toEqual({
+      title: "A step that doesn't use your account",
+      tone: "neutral",
+      rows: [{ label: "Program", address: b58(PROGRAM) }],
+    });
+    // Naming one of its token accounts is enough to be in doubt.
+    const near = { ...theirs, accounts: [...theirs.accounts, { pubkey: tokenAccount(ABTC, ME), is_signer: false, is_writable: true }] };
+    expect(preview([send, near]).complete).toBe(false);
   });
 
   it("doesn't trust a recipient's name from a malformed account opening", () => {

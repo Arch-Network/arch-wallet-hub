@@ -2,56 +2,61 @@
  * What an Arch transaction a site asks the wallet to sign will do, read
  * from the transaction's own bytes. Nothing the site says about it is used.
  *
- * Only the network's built-in programs are read: System, Token, Associated
- * Token Account and Compute Budget. A step is read only when its data and
- * accounts have exactly the shape that program defines; anything else is
- * reported as unreadable. Any other program can move whatever the signer
- * can, so one unreadable step makes the whole preview incomplete.
+ * Two kinds of program are read: the network's built-in ones (System, Token,
+ * Associated Token Account, Compute Budget) here, and Arch Prime's own in
+ * `arch-prime-steps.ts`. A step is read only when its data and accounts have
+ * exactly the shape that program defines; anything else is reported as
+ * unreadable. Any other program can move whatever the signer can, so one
+ * unreadable step makes the whole preview incomplete.
+ *
+ * The exception is a step that doesn't name this account: a program can only
+ * use the signatures of accounts it was given (arch-network
+ * `runtime/src/invoke_context.rs`, `PrivilegeEscalation`).
  *
  * Instruction layouts: arch-network `program/src/system_instruction.rs` and
  * apl-token 0.14 `src/instruction.rs`.
  */
-import {
-  ASSOCIATED_TOKEN_PROGRAM_ID,
-  COMPUTE_BUDGET_PROGRAM_ID,
-  PubkeyUtil,
-  TOKEN_PROGRAM_ID,
-} from "@arch-network/arch-sdk";
 import bs58 from "bs58";
 import type { ArchMessage } from "../prime/arch-message";
 import type { NetworkId } from "../state/types";
 import { ARCH_DECIMALS, formatBaseUnits } from "./amount-display";
 import { ARCH_BASE_FEE_PER_SIGNATURE, type ArchFee, TOKEN_ACCOUNT_DEPOSIT_LAMPORTS } from "./arch-fee";
+import { isMarketMakerAccount, primeProgramName, readPrimeStep } from "./arch-prime-steps";
+import {
+  amountOf,
+  archAmount,
+  ATA_PROGRAM,
+  COMPUTE_BUDGET_PROGRAM,
+  type Context,
+  type Flow,
+  HOUSEKEEPING,
+  type Instruction,
+  type PreviewAmount,
+  type PreviewStep,
+  type ReadResult,
+  Reader,
+  SYSTEM_PROGRAM,
+  TOKEN_PROGRAM,
+  type TokenAccount,
+  tokenAccountOf,
+  tokenAmount,
+} from "./arch-tx-step";
 import { bytesToHex, hexToBytes } from "./hex";
 import { listKnownTokens, lookupKnownToken } from "./known-tokens";
+import { ADVANCE_NONCE, durableNonceAccount, NONCE_RENT_LAMPORTS, NONCE_SEED, NONCE_SPACE, ownNonceAccount } from "./nonce-account";
 
-export interface PreviewAmount {
-  /** Exact amount, grouped. */
-  text: string;
-  units: bigint;
-  decimals: number;
-  /** Absent when the wallet doesn't know the token. */
-  symbol?: string;
-  /** The token's decimals aren't known, so `text` is in base units. */
-  raw?: boolean;
-}
-
-export interface PreviewStep {
-  title: string;
-  /**
-   * `out` leaves this account, `in` reaches it, `danger` gives control of it
-   * to someone else, `unread` is a step the wallet can't read.
-   */
-  tone: "out" | "in" | "neutral" | "danger" | "unread";
-  amount?: PreviewAmount;
-  rows: { label: string; address: string }[];
-  note?: string;
-}
+export type { PreviewAmount, PreviewStep } from "./arch-tx-step";
 
 export interface ArchTxPreview {
   steps: PreviewStep[];
-  /** What leaves this account over all steps, one entry per asset. */
+  /**
+   * What the steps add up to, one entry per asset. An asset that both leaves
+   * and comes back within the transaction appears once, by the difference.
+   */
   leaving: PreviewAmount[];
+  arriving: PreviewAmount[];
+  /** New debt. */
+  owing: PreviewAmount[];
   /** Every step was read, and this account is one of the signers. */
   complete: boolean;
   /** Why the preview can't be relied on, when it isn't about one step. */
@@ -60,60 +65,11 @@ export interface ArchTxPreview {
   dangerous: boolean;
   fee: ArchFee | null;
   recentBlockhashHex: string;
-}
-
-const SYSTEM_PROGRAM = bs58.encode(new Uint8Array(32));
-const TOKEN_PROGRAM = bs58.encode(TOKEN_PROGRAM_ID);
-const ATA_PROGRAM = bs58.encode(ASSOCIATED_TOKEN_PROGRAM_ID);
-const COMPUTE_BUDGET_PROGRAM = bs58.encode(COMPUTE_BUDGET_PROGRAM_ID);
-
-/** Arch Prime's own programs, so an unreadable step at least says whose it is. From its registry. */
-const PROGRAM_NAMES: Record<NetworkId, Record<string, string>> = {
-  mainnet: {
-    "948fc4f4794c9fff7d249114f90176178c483f219b9f42a5d42ab3eb21d23b05": "Arch Prime swap pool",
-    "4022dec7e57f757682712b45ddf13a8f324710f4637cefc0ebacc6343caab24c": "Arch Prime market maker",
-    "a1ef55dc1509784c6c9228ac602d411f762a4fd857df8855a1813fc303afe690": "Arch Prime swap router",
-    "a1bf14cb9e197c446e0b10a9a732524f89dd2b13bd4c3dbd6b5ddcda242178e5": "Arch Prime vaults",
-    "907f70a9435dd47bb9f351905e1988962f8d6fe3629f9159a205a41e61be7c38": "Arch Prime lending",
-    "e1779558aed6d7b386f2eec68d985042a058c8cbd7660081ed98f34d2c00e266": "Arch Prime perps",
-  },
-  testnet4: {
-    "0e772da22661e26a03badc7d46c4120572c50d579b2ccdf06d65806e60870a53": "Arch Prime swap pool",
-    "2b060c7bf7948c4b94daa7615951816448dd15abb062918aaf887cfad1b7acbd": "Arch Prime market maker",
-    "f914bcdff9bcc7b98a64983bcfe1eab3dcd2c04c9caf24e1d0ee05f6e22d7ede": "Arch Prime swap router",
-    "8f536a09d71acf3456c0b3064457a5d44d3cf1da64e9798c564b93bec180cad3": "Arch Prime vaults",
-    "ecf71b9295529af65c2b14f4820ab174c3812a49bbeda782f1ccecd5e2a13c9f": "Arch Prime perps",
-  },
-};
-
-/** Reads little-endian fields and refuses to run past the end. */
-class Reader {
-  private at = 0;
-  constructor(private readonly bytes: Uint8Array) {}
-
-  take(length: number): Uint8Array {
-    if (this.at + length > this.bytes.length) throw new Error("The transaction is cut short.");
-    this.at += length;
-    return this.bytes.subarray(this.at - length, this.at);
-  }
-  u8(): number {
-    return this.take(1)[0]!;
-  }
-  uint(size: number): bigint {
-    return this.take(size).reduceRight((n, byte) => (n << 8n) | BigInt(byte), 0n);
-  }
-  /** A 32-bit item count. Every item is at least a byte, so a larger one is a lie. */
-  count(): number {
-    const n = Number(this.uint(4));
-    if (n > this.bytes.length - this.at) throw new Error("The transaction is cut short.");
-    return n;
-  }
-  key(): string {
-    return bs58.encode(this.take(32));
-  }
-  done(): boolean {
-    return this.at === this.bytes.length;
-  }
+  /**
+   * The nonce account whose stored value stands in place of a recent block,
+   * for a transaction that runs under one.
+   */
+  nonceAccount: string | null;
 }
 
 /** Inverse of `archMessageBytes`. Throws unless every byte is accounted for. */
@@ -137,37 +93,6 @@ export function parseArchMessage(bytes: Uint8Array): ArchMessage {
   return message;
 }
 
-/** The associated token account of `owner` for `mint`, all base58. */
-function tokenAccountOf(mint: string, owner: string): string {
-  return bs58.encode(
-    PubkeyUtil.getAssociatedTokenAddress(
-      bs58.decode(mint),
-      bs58.decode(owner),
-      true,
-      TOKEN_PROGRAM_ID,
-      ASSOCIATED_TOKEN_PROGRAM_ID,
-    ),
-  );
-}
-
-interface Instruction {
-  program: string;
-  accounts: string[];
-  data: Uint8Array;
-}
-
-/** What is known about a token account from the registry, or from the transaction creating it. */
-interface TokenAccount {
-  mint: string;
-  owner: string;
-}
-
-interface Context {
-  me: string;
-  network: NetworkId;
-  tokenAccounts: Map<string, TokenAccount>;
-}
-
 /** An Associated Token Account "create" the ATA program would accept, or null. */
 function readTokenAccountCreation({ accounts, data }: Instruction): (TokenAccount & { payer: string; address: string }) | null {
   const [payer, address, owner, mint, system, token] = accounts;
@@ -177,37 +102,73 @@ function readTokenAccountCreation({ accounts, data }: Instruction): (TokenAccoun
   return { payer: payer!, address, owner: owner!, mint: mint! };
 }
 
-function amountOf(units: bigint, decimals: number, rest: Pick<PreviewAmount, "symbol" | "raw"> = {}): PreviewAmount {
-  return { text: formatBaseUnits(units, decimals), units, decimals, ...rest };
-}
+const flowsOf = ({ flows, tone, amount, gets }: PreviewStep): Flow[] =>
+  flows ?? [
+    ...(amount && (tone === "out" || tone === "in") ? [{ way: tone, amount }] : []),
+    ...(gets ? [{ way: "in" as const, amount: gets }] : []),
+  ];
 
-function archAmount(lamports: bigint): PreviewAmount {
-  return amountOf(lamports, ARCH_DECIMALS, { symbol: "ARCH" });
-}
-
-/** Only assets the wallet can name are added up: two unknown tokens may not be the same one. */
-function sumLeaving(steps: PreviewStep[]): PreviewAmount[] {
-  const known = new Map<string, PreviewAmount>();
-  const unknown: PreviewAmount[] = [];
-  for (const { tone, amount } of steps) {
-    if (tone !== "out" || !amount) continue;
-    const { symbol, units, decimals } = amount;
-    if (symbol) known.set(symbol, amountOf((known.get(symbol)?.units ?? 0n) + units, decimals, { symbol }));
-    else unknown.push(amount);
+/**
+ * Only assets the wallet can name are added up: two unknown tokens may not be
+ * the same one. An amount the transaction doesn't state can't be subtracted,
+ * so an asset with one is listed as it is, both ways.
+ */
+function addUp(steps: PreviewStep[]): Pick<ArchTxPreview, "leaving" | "arriving" | "owing"> {
+  const leaving: PreviewAmount[] = [];
+  const arriving: PreviewAmount[] = [];
+  const later: PreviewAmount[] = [];
+  const owing = new Map<string, PreviewAmount>();
+  const byAsset = new Map<string, { out: PreviewAmount[]; in: PreviewAmount[] }>();
+  for (const { way, amount } of steps.flatMap(flowsOf)) {
+    if (!amount.asset) {
+      if (way === "out") leaving.push(amount);
+    } else if (way === "debt") {
+      const units = (owing.get(amount.asset)?.units ?? 0n) + amount.units;
+      owing.set(amount.asset, { ...amount, units, text: formatBaseUnits(units, amount.decimals) });
+    } else if (amount.later) {
+      later.push(amount);
+    } else {
+      const both = byAsset.get(amount.asset) ?? { out: [], in: [] };
+      both[way].push(amount);
+      byAsset.set(amount.asset, both);
+    }
   }
-  return [...known.values(), ...unknown];
+  const unknown = leaving.splice(0);
+  const sum = (amounts: PreviewAmount[]) => amounts.reduce((total, { units }) => total + units, 0n);
+  const isLoose = (amounts: PreviewAmount[]) => amounts.some(({ bound }) => bound);
+  for (const both of byAsset.values()) {
+    const put = (to: PreviewAmount[], units: bigint, bound: "min" | "max" | null) => {
+      const { symbol, asset, decimals } = (both.out[0] ?? both.in[0])!;
+      if (units > 0n) to.push(amountOf(units, decimals, { symbol, asset, ...(bound ? { bound } : {}) }));
+    };
+    const open = [...both.out, ...both.in].some((amount) => amount.open);
+    if (open) {
+      for (const way of ["out", "in"] as const) {
+        const [to, bound] = way === "out" ? ([leaving, "max"] as const) : ([arriving, "min"] as const);
+        const stated = both[way].filter((amount) => !amount.open);
+        put(to, sum(stated), isLoose(stated) ? bound : null);
+        to.push(...both[way].filter((amount) => amount.open));
+      }
+      continue;
+    }
+    const net = sum(both.out) - sum(both.in);
+    const loose = isLoose([...both.out, ...both.in]);
+    put(leaving, net, loose ? "max" : null);
+    put(arriving, -net, loose ? "min" : null);
+  }
+  return { leaving: [...leaving, ...unknown], arriving: [...arriving, ...later], owing: [...owing.values()] };
 }
 
-/** `checkedDecimals`: the Token program refuses the step unless they are the mint's. */
-function tokenAmount(raw: bigint, mint: string | undefined, checkedDecimals: number | null, network: NetworkId): PreviewAmount {
-  const known = mint ? lookupKnownToken(mint, network) : null;
-  if (known) return amountOf(raw, known.decimals, { symbol: known.symbol });
-  if (checkedDecimals !== null && checkedDecimals <= 36) return amountOf(raw, checkedDecimals);
-  return amountOf(raw, 0, { raw: true });
+function openNonce(lamports: bigint): PreviewStep {
+  return {
+    title: "Set up your account's transaction counter",
+    tone: "neutral",
+    rows: [],
+    note: `Needed once. It keeps a ${formatBaseUnits(lamports, ARCH_DECIMALS)} ARCH deposit.`,
+  };
 }
 
-/** Null when the step isn't one of the shapes read here. */
-function readSystemStep({ accounts, data }: Instruction, { me }: Context): PreviewStep | null {
+function readSystemStep({ accounts, data }: Instruction, { me }: Context): ReadResult {
   const r = new Reader(data);
   const kind = Number(r.uint(4));
   const [first, second] = accounts;
@@ -247,6 +208,7 @@ function readSystemStep({ accounts, data }: Instruction, { me }: Context): Previ
       const lamports = r.uint(8);
       if (!r.done() || accounts.length !== 2) return null;
       const amount = archAmount(lamports);
+      if (first === me && second === ownNonceAccount(me) && lamports <= NONCE_RENT_LAMPORTS) return openNonce(lamports);
       if (first === me) return { title: "Send ARCH", tone: "out", amount, rows: [{ label: "To", address: second! }] };
       if (second === me) return { title: "Receive ARCH", tone: "in", amount, rows: [{ label: "From", address: first! }] };
       return {
@@ -263,6 +225,27 @@ function readSystemStep({ accounts, data }: Instruction, { me }: Context): Previ
       r.uint(8);
       if (!r.done() || accounts.length !== 1) return null;
       return { title: "Reserve space for an account", tone: "neutral", rows: [{ label: "Account", address: first! }] };
+    }
+    // Opening this account's own nonce account, at the one address only it can open.
+    case 5:
+    case 6: {
+      const create = kind === 5;
+      const base = r.key();
+      const seed = new TextDecoder().decode(r.take(Number(r.uint(8))));
+      const lamports = create ? r.uint(8) : 0n;
+      const space = r.uint(8);
+      const owner = r.key();
+      const [payer, account] = create ? [first, second] : [second, first];
+      if (!r.done() || accounts.length !== 2 || payer !== me || base !== me || account !== ownNonceAccount(me)) return null;
+      if (seed !== NONCE_SEED || space !== NONCE_SPACE || owner !== SYSTEM_PROGRAM || lamports > NONCE_RENT_LAMPORTS) return null;
+      return create ? openNonce(lamports) : HOUSEKEEPING;
+    }
+    // Moving a nonce on keeps a transaction from running twice. Only its authority can.
+    case ADVANCE_NONCE:
+      return r.done() && accounts.length === 2 && second === me ? HOUSEKEEPING : null;
+    case 11: {
+      const authority = r.key();
+      return r.done() && accounts.length === 1 && first === ownNonceAccount(me) && authority === me ? HOUSEKEEPING : null;
     }
     default:
       return null;
@@ -297,7 +280,11 @@ function readTokenStep({ accounts, data }: Instruction, ctx: Context): PreviewSt
       if (authority === me || from?.owner === me) {
         const own = to?.owner === me && from?.owner === me;
         return {
-          title: own ? `Move ${symbol} within your account` : `Send ${symbol}`,
+          title: own
+            ? `Move ${symbol} within your account`
+            : mint && isMarketMakerAccount(network, destination, mint)
+              ? `Pay ${symbol} to Arch Prime's market maker`
+              : `Send ${symbol}`,
           tone: own ? "neutral" : "out",
           amount,
           rows: [...(from?.owner === me ? [] : [fromRow]), ...(own ? [] : [toRow]), ...mintRow(mint)],
@@ -372,7 +359,7 @@ function readTokenStep({ accounts, data }: Instruction, ctx: Context): PreviewSt
   }
 }
 
-function readStep(instruction: Instruction, ctx: Context): PreviewStep | null {
+function readStep(instruction: Instruction, ctx: Context): ReadResult {
   try {
     switch (instruction.program) {
       case SYSTEM_PROGRAM:
@@ -383,6 +370,10 @@ function readStep(instruction: Instruction, ctx: Context): PreviewStep | null {
         const created = readTokenAccountCreation(instruction);
         if (!created) return null;
         const token = lookupKnownToken(created.mint, ctx.network);
+        if (token && created.owner === ctx.me && created.payer === ctx.me) {
+          ctx.openedTokens.add(token.symbol);
+          return HOUSEKEEPING;
+        }
         return {
           title: token ? `Open an account for ${token.symbol}` : "Open a token account",
           tone: "neutral",
@@ -396,8 +387,10 @@ function readStep(instruction: Instruction, ctx: Context): PreviewStep | null {
               : undefined,
         };
       }
+      case COMPUTE_BUDGET_PROGRAM:
+        return isComputeLimit(instruction) ? HOUSEKEEPING : null;
       default:
-        return null;
+        return readPrimeStep(instruction, ctx);
     }
   } catch {
     // Data shorter than its program's shape.
@@ -405,9 +398,9 @@ function readStep(instruction: Instruction, ctx: Context): PreviewStep | null {
   }
 }
 
-/** Compute limits move nothing and cost nothing, so they get no line of their own. */
-function isComputeLimit({ program, accounts, data }: Instruction): boolean {
-  return program === COMPUTE_BUDGET_PROGRAM && accounts.length === 0 && data.length === 8 && data[0]! <= 1 && !data[1] && !data[2] && !data[3];
+/** Compute limits move nothing and cost nothing. */
+function isComputeLimit({ accounts, data }: Instruction): boolean {
+  return accounts.length === 0 && data.length === 8 && data[0]! <= 1 && !data[1] && !data[2] && !data[3];
 }
 
 /**
@@ -435,28 +428,43 @@ export function previewArchMessage(messageHex: string, archAddress: string, netw
     if (created) tokenAccounts.set(created.address, { mint: created.mint, owner: created.owner });
   }
 
-  const ctx: Context = { me: archAddress, network, tokenAccounts };
-  const steps = instructions
-    .filter((instruction) => !isComputeLimit(instruction))
-    .map((instruction): PreviewStep => {
-      const step = readStep(instruction, ctx);
-      if (step) return step;
-      const name = PROGRAM_NAMES[network][bytesToHex(bs58.decode(instruction.program))];
-      return {
-        title: name ? `Use ${name}` : "Use a program the wallet doesn't know",
-        tone: "unread",
-        rows: [{ label: "Program", address: instruction.program }],
-      };
+  const ctx: Context = { me: archAddress, network, tokenAccounts, openedLending: new Set(), registeredNames: new Map(), openedTokens: new Set() };
+  const isMine = (account: string) =>
+    account === archAddress || account === ownNonceAccount(archAddress) || tokenAccounts.get(account)?.owner === archAddress;
+  const steps = instructions.flatMap((instruction): PreviewStep[] => {
+    const read = readStep(instruction, ctx);
+    if (read === HOUSEKEEPING) return [];
+    if (read) return [read];
+    const name = primeProgramName(network, instruction.program);
+    const rows = [{ label: "Program", address: instruction.program }];
+    // The fee payer pays for compute settings without being named by them.
+    if (instruction.program === COMPUTE_BUDGET_PROGRAM || instruction.accounts.some(isMine)) {
+      return [{ title: name ? `Use ${name}` : "Use a program the wallet doesn't know", tone: "unread", rows }];
+    }
+    // Arch Prime's side of a trade, such as issuing the tokens it then sends here.
+    return name ? [] : [{ title: "A step that doesn't use your account", tone: "neutral", rows }];
+  });
+  // Every swap makes sure of these, whether or not they exist, so they share a line under what the swap does.
+  if (ctx.openedTokens.size > 0) {
+    const deposit = formatBaseUnits(TOKEN_ACCOUNT_DEPOSIT_LAMPORTS, ARCH_DECIMALS);
+    const symbols = [...ctx.openedTokens];
+    steps.push({
+      title: `Open ${symbols.length > 1 ? "accounts" : "an account"} for ${new Intl.ListFormat("en").format(symbols)}`,
+      tone: "neutral",
+      rows: [],
+      note: `You pay a ${deposit} ARCH deposit ${symbols.length > 1 ? "for each one that" : "if it"} doesn't exist yet.`,
     });
+  }
 
   const signs = keys.slice(0, signatures).includes(archAddress);
   return {
     steps,
-    leaving: sumLeaving(steps),
+    ...addUp(steps),
     complete: signs && steps.length > 0 && steps.every((step) => step.tone !== "unread"),
     problem: signs ? (steps.length > 0 ? null : "This transaction does nothing the wallet can show.") : "This account isn't one of the transaction's signers.",
     dangerous: steps.some((step) => step.tone === "danger"),
     fee: keys[0] && signatures > 0 ? { feeLamports: ARCH_BASE_FEE_PER_SIGNATURE * BigInt(signatures), feePayer: keys[0] } : null,
     recentBlockhashHex: bytesToHex(message.recent_blockhash),
+    nonceAccount: durableNonceAccount(message),
   };
 }

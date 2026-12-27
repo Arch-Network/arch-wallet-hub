@@ -2,15 +2,30 @@ import type { ArchTxPreview, PreviewAmount, PreviewStep } from "../../utils/arch
 import { AddressText } from "./TransferSummary";
 
 const SIGN: Partial<Record<PreviewStep["tone"], string>> = { out: "\u2212", in: "+" };
+const BOUND = { min: "at least ", max: "up to " };
 
-function Amount({ amount, sign }: { amount: PreviewAmount; sign?: string }) {
+function Amount({ amount, sign, tone }: { amount: PreviewAmount; sign?: string; tone?: "in" }) {
   return (
-    <span className="tx-step-amount">
-      {sign}
+    <span className="tx-step-amount" data-tone={tone}>
+      {amount.bound && <span className="tx-amount-bound">{BOUND[amount.bound]}</span>}
+      {amount.open ? "" : sign}
       {amount.text}
-      {amount.symbol ? ` ${amount.symbol}` : ""}
+      {amount.symbol && !amount.open ? ` ${amount.symbol}` : ""}
+      {amount.later && <span className="tx-amount-bound"> {amount.later}</span>}
       {amount.raw && <span className="transfer-amount-tag">raw units</span>}
     </span>
+  );
+}
+
+function Total({ label, amounts, sign, tone }: { label: string; amounts: PreviewAmount[]; sign?: string; tone?: "in" }) {
+  if (amounts.length === 0) return null;
+  return (
+    <div className="tx-total">
+      <span className="input-label">{label}</span>
+      {amounts.map((amount, i) => (
+        <Amount key={i} amount={amount} sign={sign} tone={tone} />
+      ))}
+    </div>
   );
 }
 
@@ -18,7 +33,7 @@ interface Props {
   preview: ArchTxPreview;
   /** "Testnet" or "Mainnet". */
   networkName: string;
-  /** Whether that network has the block the transaction names; undefined while asking. */
+  /** Whether that network can run the transaction; undefined while asking. */
   onNetwork: boolean | null | undefined;
   fee: { value: string; note?: string };
 }
@@ -26,7 +41,7 @@ interface Props {
 const NETWORK_NOTE = {
   asking: "Checking which network this is for\u2026",
   yes: "The transaction is only valid here.",
-  no: "This network doesn't know the block the transaction names, so it won't run here.",
+  no: "This network can't run it: the transaction was made for another one, or is out of date.",
   unknown: "The wallet couldn't confirm which network this is for.",
 };
 
@@ -40,12 +55,12 @@ export default function ArchTxPreviewCard({ preview, networkName, onNetwork, fee
       </div>
 
       {/* A long list can hide a payment below the fold; this can't. */}
-      {preview.steps.length > 1 && preview.leaving.length > 0 && (
-        <div className="tx-leaving">
-          <span className="input-label">Leaves your wallet{preview.complete ? "" : ", at least"}</span>
-          {preview.leaving.map((amount, i) => (
-            <Amount key={i} amount={amount} sign={SIGN.out} />
-          ))}
+      {preview.steps.length > 1 && (
+        <div className="tx-totals">
+          <Total label={`Leaves your wallet${preview.complete ? "" : ", at least"}`} amounts={preview.leaving} sign={SIGN.out} />
+          {/* A step the wallet can't read could take it away again. */}
+          {preview.complete && <Total label="You get" amounts={preview.arriving} sign={SIGN.in} tone="in" />}
+          <Total label="You will owe" amounts={preview.owing} />
         </div>
       )}
 
@@ -56,6 +71,12 @@ export default function ArchTxPreviewCard({ preview, networkName, onNetwork, fee
               <span className="tx-step-title">{step.title}</span>
               {step.amount && <Amount amount={step.amount} sign={SIGN[step.tone]} />}
             </div>
+            {step.gets && (
+              <div className="tx-step-head">
+                <span className="input-label">You get</span>
+                <Amount amount={step.gets} sign={SIGN.in} tone="in" />
+              </div>
+            )}
             {step.rows.map((row, j) => (
               <div key={j} className="tx-step-row">
                 <span className="input-label">{row.label}</span>
