@@ -5,16 +5,13 @@
 import * as bitcoin from "bitcoinjs-lib";
 import * as ecc from "@bitcoinerlab/secp256k1";
 import { HDKey } from "@scure/bip32";
-import { generateMnemonic, mnemonicToSeedSync } from "@scure/bip39";
+import { generateMnemonic, mnemonicToSeedSync, validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english";
 import type { LocalAccountKey, NetworkId } from "../state/types";
 import { bitcoinTaprootAccount } from "./turnkey-material";
 import { deriveArchAccountAddress } from "../utils/arch-address";
 import { bytesToHex } from "../utils/hex";
-import {
-  normalizeMnemonicPhrase,
-  validateMnemonicPhrase,
-} from "./mnemonic-parse";
+import { normalizeMnemonicPhrase } from "./mnemonic-parse";
 
 export {
   analyzeMnemonicInput,
@@ -31,9 +28,13 @@ export function generateMnemonic12(): string {
   return generateMnemonic(wordlist, 128);
 }
 
+/**
+ * Takes every BIP-39 length, not only the 12 and 24 words import now asks
+ * for: earlier builds imported 15, 18 and 21 too, and those wallets sign here.
+ */
 export function rootFromMnemonic(mnemonic: string, passphrase = ""): HDKey {
   const normalized = normalizeMnemonicPhrase(mnemonic);
-  if (!validateMnemonicPhrase(normalized)) {
+  if (!validateMnemonic(normalized, wordlist)) {
     throw new Error("Invalid recovery phrase");
   }
   return HDKey.fromMasterSeed(mnemonicToSeedSync(normalized, passphrase));
