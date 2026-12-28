@@ -18,6 +18,12 @@ const MAINNET = {
   btcAddress: "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr",
   archAddress: "EmSUqo46H94WWvL6JdLpnAXyQ76Adwo8nZo65mgXMR6t",
 };
+const FIFTEEN_WORDS = `${"abandon ".repeat(14)}address`;
+/** `FIFTEEN_WORDS` at m/86'/1'/0'/0/0. */
+const FIFTEEN_TESTNET = {
+  btcAddress: "tb1pty0qlgg3kzjmmxnwh3q2mjhl7kzu30f9r8z07c0svuz5d6u7p07qsapvlq",
+  archAddress: "2ayhPvSpZAMFxNUMNA5PATzwxbLqmUTb1XeGWcdb8onx",
+};
 /** What earlier versions showed on mainnet: the testnet key written as a mainnet address. */
 const LEGACY_MAINNET_ADDRESS = "bc1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqgga2ca";
 const ARCH_RECIPIENT = "8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR";
@@ -410,5 +416,28 @@ test.describe("Recovery-phrase wallets", () => {
     await popup.locator("button.btn-primary").last().click();
     await expect(popup).toHaveURL(/#\/dashboard/);
     await expectReceive(TESTNET.btcAddress, TESTNET.archAddress);
+  });
+
+  test("a 15-word phrase can be imported", async () => {
+    await startHub();
+    await popup.goto(`${baseUrl}#/dashboard`);
+    await writeKeystore(popup, previousVersionState([EMAIL_ACCOUNT], "testnet4"), true);
+    await popup.reload();
+    await expect(popup.locator(".app-container")).toBeVisible();
+
+    await popup.goto(`${baseUrl}#/add-wallet`);
+    await startSeedOnboarding(popup);
+    await popup.getByRole("button", { name: "Import existing" }).click();
+    const field = popup.locator("#onboarding-seed-import");
+    const submit = popup.locator("button.btn-primary").last();
+    await expect(field).toHaveAccessibleDescription("Usually 12 or 24 words. 15, 18 and 21 words also work.");
+    await field.fill(FIFTEEN_WORDS.split(" ").slice(0, 14).join(" "));
+    await expect(popup.getByText("14 of 15 words")).toBeVisible();
+    await expect(submit).toBeDisabled();
+    await field.fill(FIFTEEN_WORDS);
+    await expect(popup.getByText("Looks good: 15 words")).toBeVisible();
+    await submit.click();
+    await expect(popup).toHaveURL(/#\/dashboard/);
+    await expectReceive(FIFTEEN_TESTNET.btcAddress, FIFTEEN_TESTNET.archAddress);
   });
 });

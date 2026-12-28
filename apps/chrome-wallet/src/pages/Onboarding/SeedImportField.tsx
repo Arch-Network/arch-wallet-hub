@@ -66,7 +66,7 @@ export default function SeedImportField({
     <div className="onboarding-field">
       <div className="seed-import-label-row">
         <label className="onboarding-field-label" htmlFor="onboarding-seed-import">
-          Recovery phrase (12 or 24 words)
+          Recovery phrase
         </label>
         <button type="button" className="btn btn-sm btn-secondary" onClick={() => void pasteFromClipboard()}>
           Paste
@@ -75,6 +75,7 @@ export default function SeedImportField({
       <textarea
         ref={textareaRef}
         id="onboarding-seed-import"
+        aria-describedby="onboarding-seed-import-hint"
         className="input"
         rows={3}
         placeholder="Paste or type your recovery phrase"
@@ -104,6 +105,9 @@ export default function SeedImportField({
         spellCheck={false}
         style={{ fontFamily: "monospace", resize: "vertical" }}
       />
+      <p className="onboarding-field-hint" id="onboarding-seed-import-hint">
+        Usually 12 or 24 words. 15, 18 and 21 words also work.
+      </p>
       {pasteHint && (
         <p className="onboarding-field-hint" role="status">
           {pasteHint}

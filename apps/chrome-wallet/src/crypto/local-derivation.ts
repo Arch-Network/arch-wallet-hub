@@ -28,10 +28,7 @@ export function generateMnemonic12(): string {
   return generateMnemonic(wordlist, 128);
 }
 
-/**
- * Takes every BIP-39 length, not only the 12 and 24 words import now asks
- * for: earlier builds imported 15, 18 and 21 too, and those wallets sign here.
- */
+/** Takes every BIP-39 length: wallets imported from 15, 18 and 21 words sign here too. */
 export function rootFromMnemonic(mnemonic: string, passphrase = ""): HDKey {
   const normalized = normalizeMnemonicPhrase(mnemonic);
   if (!validateMnemonic(normalized, wordlist)) {

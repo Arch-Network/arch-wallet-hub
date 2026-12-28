@@ -15,6 +15,8 @@ const TWELVE =
 const TWENTY_FOUR =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art";
 
+const repeat = (count: number) => Array(count).fill("abandon").join(" ");
+
 describe("parseMnemonicWords", () => {
   it("accepts spaces, newlines, tabs, uppercase, and extra whitespace", () => {
     expect(parseMnemonicWords("  ABANDON\tabandon\n abandon  " + TWELVE.split(" ").slice(3).join(" "))).toEqual(
@@ -51,10 +53,32 @@ describe("validateMnemonicPhrase", () => {
     expect(validateMnemonicPhrase(TWELVE.split(" ").join(", "))).toBe(true);
   });
 
-  it("rejects 15-word phrases even when BIP-39 checksum is valid", () => {
-    const fifteen = generateMnemonic(wordlist, 160);
-    expect(fifteen.split(" ")).toHaveLength(15);
-    expect(validateMnemonicPhrase(fifteen)).toBe(false);
+  it.each([[12, 128], [15, 160], [18, 192], [21, 224], [24, 256]])("accepts a %i-word phrase", (count, bits) => {
+    const phrase = generateMnemonic(wordlist, bits);
+    expect(phrase.split(" ")).toHaveLength(count);
+    expect(validateMnemonicPhrase(phrase)).toBe(true);
+    expect(analyzeMnemonicInput(phrase).status).toBe(`Looks good: ${count} words`);
+  });
+
+  // "abandon" repeated never has a valid checksum at these lengths.
+  it.each([12, 15, 18, 21, 24])("rejects %i words with a bad checksum", (count) => {
+    expect(validateMnemonicPhrase(repeat(count))).toBe(false);
+  });
+
+  it.each([11, 13, 14, 16, 17, 19, 20, 22, 23, 25, 27])("rejects a %i-word phrase", (count) => {
+    expect(analyzeMnemonicInput(repeat(count))).toMatchObject({ complete: false, valid: false });
+  });
+
+  it.each([[1, 12], [11, 12], [13, 15], [16, 18], [20, 21], [23, 24]])("counts %i words toward %i", (count, target) => {
+    const analysis = analyzeMnemonicInput(repeat(count));
+    expect(analysis.target).toBe(target);
+    expect(analysis.status).toBe(`${count} of ${target} words`);
+  });
+
+  it("lets a longer phrase continue past a shorter length, and stops at 24", () => {
+    expect(analyzeMnemonicInput(repeat(15)).status).toContain("keep going if yours is longer");
+    expect(analyzeMnemonicInput(repeat(24)).status).not.toContain("keep going");
+    expect(analyzeMnemonicInput(repeat(25)).status).toBe("25 words is too many. A recovery phrase has 24 at most.");
   });
 
   it("reports live counts and unknown words", () => {
