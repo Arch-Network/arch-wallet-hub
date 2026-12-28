@@ -19,7 +19,6 @@ import { resolveAccountAddresses } from "../../state/account-addresses";
 import { rememberShownError } from "../../utils/hub-error";
 import { hubRetryAfterMs } from "../../utils/hub-rate-limit";
 import { localArchAddress } from "../../utils/account-arch-address";
-import { withStandardLocalKey } from "../../state/local-account-keys";
 import { formatAmountText, formatBtc, formatBtcAmount, timestampToMs, formatBtcUsd, formatUsd } from "../../utils/format";
 import { rawTokenAmountToInput } from "../../utils/send-amounts";
 import { tokenUsdValue, usdPerUnitForMint } from "../../utils/token-usd";
@@ -326,7 +325,9 @@ export default function Dashboard() {
   // null = still loading, [] = no runes (hides the section).
   const [runes, setRunes] = useState<BtcAddressRuneBalance[] | null>(null);
   const [archLamports, setArchLamports] = useState<number | null>(null);
-  const archAddress = activeAccount ? localArchAddress(withStandardLocalKey(activeAccount, state.network)) : "";
+  // The key in use, which is the previous one while the user is viewing
+  // it (LegacyAddressNotice), so Home shows the funds they came to move.
+  const archAddress = activeAccount ? localArchAddress(activeAccount) : "";
   const [hidden, setHidden] = useState(() => {
     try { return window.localStorage?.getItem("arch_hide_balances") === "1"; }
     catch { return false; }
