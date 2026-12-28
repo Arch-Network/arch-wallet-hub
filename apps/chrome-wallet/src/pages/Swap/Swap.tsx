@@ -770,7 +770,7 @@ export default function Swap() {
             {activeAccount && isExternalAccount(activeAccount)
               ? `Review the quote below and confirm. This window stays open while you approve in ${signerInfo(activeAccount).label}.`
               : activeAccount && signerInfo(activeAccount).kind === "passkey"
-                ? "Resumed from the side panel. Review the quote below and confirm to sign — the popup window can show the passkey prompt that the side panel can't."
+                ? "Resumed from the side panel. Review the quote below and confirm to sign. The popup window can show the passkey prompt that the side panel can't."
                 : "Resumed from the side panel. Review the quote below and confirm to sign."}
           </div>
         )}

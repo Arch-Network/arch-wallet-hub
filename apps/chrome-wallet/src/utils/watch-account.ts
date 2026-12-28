@@ -44,12 +44,12 @@ function xOnlyPubkeyFromTaproot(addr: string): Uint8Array {
     decoded = btcAddress.fromBech32(addr);
   } catch {
     throw new InvalidWatchAddressError(
-      "Watch-only currently supports taproot (bc1p… / tb1p…) addresses only.",
+      "Watch-only currently supports Bitcoin addresses that start with bc1p or tb1p.",
     );
   }
   if (decoded.version !== 1 || decoded.data.length !== 32) {
     throw new InvalidWatchAddressError(
-      "Watch-only currently supports taproot (bc1p… / tb1p…) addresses only.",
+      "Watch-only currently supports Bitcoin addresses that start with bc1p or tb1p.",
     );
   }
   return new Uint8Array(decoded.data);

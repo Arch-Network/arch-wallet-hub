@@ -119,7 +119,7 @@ export function formatSwapBalance(
  * a dollar-to-bitcoin rate is 0.0000139171, not "0.000014".
  */
 export function formatSwapRate(rate: number): string {
-  if (!Number.isFinite(rate) || rate <= 0) return "—";
+  if (!Number.isFinite(rate) || rate <= 0) return "-";
   if (rate < 1) return rate.toLocaleString(undefined, { maximumSignificantDigits: 6 });
   const decimals = rate >= 100 ? 2 : 6;
   return rate.toLocaleString(undefined, {

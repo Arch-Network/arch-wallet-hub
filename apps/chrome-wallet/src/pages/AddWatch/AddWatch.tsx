@@ -98,7 +98,7 @@ export default function AddWatch() {
           maxLength={40}
         />
         <div className="input-label" style={{ marginTop: 12 }}>
-          Taproot Address (bc1p… on mainnet, tb1p… on testnet4)
+          Bitcoin address
         </div>
         <textarea
           className="input"
@@ -109,9 +109,7 @@ export default function AddWatch() {
           style={{ fontFamily: "var(--font-mono)", fontSize: 12 }}
         />
         <p style={{ marginTop: 4, fontSize: 11, color: "var(--text-muted)" }}>
-          Only taproot (P2TR) addresses are supported. Legacy address types
-          cannot be added as watch-only because the Arch identity is
-          unrecoverable without the public key.
+          Paste a Bitcoin address that starts with bc1p on mainnet, or tb1p on testnet.
         </p>
       </div>
 

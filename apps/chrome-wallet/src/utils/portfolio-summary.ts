@@ -71,13 +71,13 @@ export function describePortfolio(
   // Unknown tokens are not "no tokens": a token-only wallet must not read as empty.
   const isEmpty = (btcSats ?? 0) === 0 && (archLamports ?? 0) === 0 && snapshot.tokenCount === 0;
   if (isEmpty && notes.length === 0) {
-    return { tone: "empty", primary: formatBtc(0), secondary: "No assets yet", notes };
+    return { tone: "empty", primary: formatBtc(0), secondary: "Add Bitcoin to get started", notes };
   }
 
   if (snapshot.network !== "mainnet") {
     return {
       tone: "test",
-      primary: btcSats === null ? "—" : formatBtc(btcSats),
+      primary: btcSats === null ? "-" : formatBtc(btcSats),
       secondary: "Test assets · no monetary value",
       notes,
     };
@@ -86,7 +86,7 @@ export function describePortfolio(
   if (!valuation || ((btcSats ?? 0) > 0 && !valuation.btcPriced)) {
     return {
       tone: "value",
-      primary: btcSats === null ? "—" : formatBtc(btcSats),
+      primary: btcSats === null ? "-" : formatBtc(btcSats),
       secondary: "USD price unavailable",
       notes,
     };

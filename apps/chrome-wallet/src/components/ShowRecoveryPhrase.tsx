@@ -4,8 +4,9 @@ import { walletStore } from "../state/wallet-store";
 import { keepWalletWindowOpen } from "../utils/wallet-autoclose";
 import ErrorBanner from "./ErrorBanner";
 import RecoveryPhraseGrid from "./RecoveryPhraseGrid";
+import PasswordInput from "./PasswordInput";
 
-type View = { step: "closed" } | { step: "password" } | { step: "phrase"; phrase: string };
+type View = { step: "closed" } | { step: "password" } | { step: "phrase"; phrase: string; passphrase: string | null };
 
 /**
  * Shows a seed wallet's recovery phrase after the password is entered
@@ -35,7 +36,8 @@ export default function ShowRecoveryPhrase({ accountId }: { accountId: string })
     try {
       const phrase = await walletStore.getLocalSeed(accountId, password);
       if (!phrase) throw new Error("No recovery phrase is stored for this wallet.");
-      setView({ step: "phrase", phrase });
+      const passphrase = await walletStore.getLocalPassphrase(accountId, password);
+      setView({ step: "phrase", phrase, passphrase });
     } catch (err) {
       setError(
         err instanceof WrongPasswordError
@@ -73,17 +75,15 @@ export default function ShowRecoveryPhrase({ accountId }: { accountId: string })
         <label className="input-label" htmlFor="show-phrase-password">
           Wallet password
         </label>
-        <input
+        <PasswordInput
           id="show-phrase-password"
-          className="input"
-          type="password"
           autoComplete="current-password"
           autoFocus
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? "show-phrase-error" : undefined}
-          style={{ width: "100%", boxSizing: "border-box", marginBottom: 8 }}
+          style={{ marginBottom: 8 }}
         />
         <div style={{ display: "flex", gap: 8 }}>
           <button type="button" className="btn btn-sm btn-secondary" style={{ flex: 1 }} disabled={checking} onClick={close}>
@@ -106,6 +106,11 @@ export default function ShowRecoveryPhrase({ accountId }: { accountId: string })
     <div style={{ marginTop: 12 }}>
       <div className="input-label">Recovery phrase</div>
       <RecoveryPhraseGrid phrase={view.phrase} />
+      {view.passphrase && (
+        <p style={{ fontSize: 12, margin: "8px 0" }}>
+          Extra passphrase: <code>{view.passphrase}</code>
+        </p>
+      )}
       <p style={{ fontSize: 11, color: "var(--text-muted)", margin: "0 0 8px" }}>
         Write these words down in order and keep them offline. Never share them or type them into a website.
       </p>

@@ -719,7 +719,7 @@ function PsbtSummaryCard({
 
       {!summary.exactFee && (
         <div className="approve-risk approve-risk-warn" style={{ marginTop: 8 }}>
-          Some inputs are missing prevout amounts. Fee is unknown — proceed with caution.
+          Some inputs are missing prevout amounts. Fee is unknown. Proceed with caution.
         </div>
       )}
     </TransferSummary>
@@ -1324,7 +1324,7 @@ export default function Approve() {
     // directly. Refuse here too so a UI bug can't produce a confusing
     // session error from deeper in the signing path.
     if (isWatchAccount(selectedAccount)) {
-      setError("Watch-only wallet — cannot sign or send transactions.");
+      setError("Watch-only wallet. Cannot sign or send transactions.");
       return;
     }
     if (blindSign && !blindSignAck) {
@@ -1541,7 +1541,7 @@ export default function Approve() {
             : `${formatArch(request.payload.lamports)} ARCH sent via ${hostnameFromOrigin(request.origin) || "dapp"}`;
         void notifyTxBroadcast({
           title: notifTitle,
-          message: confirmed ? notifMessage : `${notifMessage} — confirming`,
+          message: confirmed ? notifMessage : `${notifMessage}. Confirming`,
           ...(outcome.txid || confirmed
             ? { explorerUrl: buildExplorerUrl({ kind: "arch", txid, network: submitNetwork }) }
             : {}),
@@ -1786,7 +1786,7 @@ export default function Approve() {
     selectedAccount && isWatchAccount(selectedAccount)
       ? {
           level: "warn" as const,
-          label: "Watch-only wallet — cannot sign or send transactions. Switch accounts to approve.",
+          label: "Watch-only wallet. Cannot sign or send transactions. Switch accounts to approve.",
         }
       : undefined;
   const psbtSupport =

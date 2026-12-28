@@ -75,7 +75,7 @@ export async function followPendingSwap(
 export function pendingSwapCopy(p: PendingSwap): { title: string; detail: string } {
   if (p.phase === "confirming") {
     return {
-      title: "Swap submitted — waiting for confirmation",
+      title: "Swap submitted. Waiting for confirmation",
       detail: "Balances update when it confirms. Don't submit it again.",
     };
   }
@@ -85,7 +85,7 @@ export function pendingSwapCopy(p: PendingSwap): { title: string; detail: string
         detail: "It may still go through. Check the explorer and your balances before swapping again.",
       }
     : {
-        title: "Swap sent — status unknown",
+        title: "Swap sent. Status unknown",
         detail: "The swap server didn't answer, so it may have gone through. Check your balances before swapping again.",
       };
 }

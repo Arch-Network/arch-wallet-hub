@@ -33,6 +33,7 @@ describe("local-seed", () => {
     expect(validateMnemonicPhrase("")).toBe(false);
     expect(validateMnemonicPhrase("not a valid mnemonic phrase at all")).toBe(false);
     expect(validateMnemonicPhrase("abandon abandon abandon")).toBe(false);
+    expect(validateMnemonicPhrase(TEST_MNEMONIC.split(" ").join(", "))).toBe(true);
   });
 
   it("derives canonical BIP-86 mainnet Taproot address (BIP-86 vector)", () => {

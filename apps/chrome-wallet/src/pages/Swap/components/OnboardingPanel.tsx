@@ -102,11 +102,11 @@ function approvalHint(r: SwapAccountReadiness | null, signer: SignerInfo): strin
 
   if (signer.kind === "passkey") {
     if (!r) return "You may be asked to sign with your passkey up to two times.";
-    if (count === 0) return "Quick verification — no passkey prompt expected.";
+    if (count === 0) return "Quick verification. No passkey prompt expected.";
     if (count === 1) return "You'll be asked to sign with your passkey once.";
     return "You'll be asked to sign with your passkey twice (account, then token accounts).";
   }
-  if (r && count === 0) return "Quick verification — nothing to approve.";
+  if (r && count === 0) return "Quick verification. Nothing to approve.";
   // One emailed code opens a signing session that covers both steps.
   if (signer.kind === "email") return "You may be asked for a code sent to your email.";
   if (!r) return `You may be asked to approve up to two times in ${signer.label}.`;
