@@ -27,19 +27,12 @@ import { runeRowLabel, formatRuneDelta } from "../../utils/rune-history";
 import { ActivityRow, type ActivityRowTx } from "../../components/ActivityRow";
 import CopyButton from "../../components/CopyButton";
 import ArchIcon from "../../components/ArchIcon";
+import BackBar from "../../components/BackBar";
 
 function settle<T>(p: Promise<T>): Promise<PromiseSettledResult<T>> {
   return p.then(
     (value) => ({ status: "fulfilled", value }) as const,
     (reason: unknown) => ({ status: "rejected", reason }) as const,
-  );
-}
-
-function BackArrow() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <polyline points="15 18 9 12 15 6" />
-    </svg>
   );
 }
 
@@ -192,18 +185,11 @@ export default function RuneDetail() {
   }, [navigate, runeId]);
 
   const handleReceive = useCallback(() => {
-    navigate("/receive");
+    navigate("/receive?asset=ordinals");
   }, [navigate]);
 
   const header = (title: string) => (
-    <div className="token-list-header">
-      <button className="back-link" onClick={goBack}>
-        <BackArrow />
-        <span>Back</span>
-      </button>
-      <div className="section-title" style={{ margin: 0 }}>{title}</div>
-      <div style={{ width: 60 }} />
-    </div>
+    <BackBar onBack={goBack} title={title} />
   );
 
   if (loading) {
@@ -222,7 +208,7 @@ export default function RuneDetail() {
       <>
         {header("Rune")}
         <div className="empty-state">
-          <div className="empty-state-icon"><ArchIcon size={32} color="var(--color-usd)" /></div>
+          <div className="empty-state-icon"><ArchIcon size={32} color="var(--color-brand)" /></div>
           <div>{error || "Rune not found"}</div>
           {error && (
             <button className="btn btn-secondary btn-sm" onClick={() => setReloadKey((k) => k + 1)}>
@@ -248,15 +234,7 @@ export default function RuneDetail() {
       <div className="token-detail-grid">
         <div className="token-detail-summary">
           <div className="token-detail-hero">
-            <div
-              className="token-detail-icon"
-              style={{
-                background: "color-mix(in srgb, var(--color-primary) 10%, transparent)",
-                border: "1px solid color-mix(in srgb, var(--color-primary) 18%, transparent)",
-                color: "var(--color-primary-text)",
-                fontSize: 24,
-              }}
-            >
+            <div className="token-detail-icon rune">
               {view.symbol || "\u16A0"}
             </div>
             <div className="token-detail-name">{view.spacedName}</div>
@@ -297,14 +275,14 @@ export default function RuneDetail() {
         </div>
 
         <div className="token-detail-activity">
-          <div className="section-title" style={{ marginTop: 0 }}>Recent Activity</div>
-          <div className="card">
+          <div className="section-head"><h2>Recent activity</h2></div>
+          <div>
             {loadingTxs ? (
               <div className="spinner-center" style={{ padding: 12 }}>
                 <div className="spinner" />
               </div>
             ) : txsError ? (
-              <div style={{ padding: 12, textAlign: "center", color: "var(--text-muted)", fontSize: 12 }}>
+              <div className="section-empty">
                 <div>{txsError}</div>
                 <button
                   className="btn btn-secondary btn-sm"
@@ -315,12 +293,12 @@ export default function RuneDetail() {
                 </button>
               </div>
             ) : transactions.length === 0 ? (
-              <div style={{ padding: 12, textAlign: "center", color: "var(--text-muted)", fontSize: 12 }}>
+              <div className="section-empty">
                 {ordinalsAddress ? "No rune activity yet" : "No address on this network"}
               </div>
             ) : (
               transactions.map((tx) => (
-                <ActivityRow key={tx.txid} tx={tx} variant="compact" />
+                <ActivityRow key={tx.txid} tx={tx} />
               ))
             )}
           </div>

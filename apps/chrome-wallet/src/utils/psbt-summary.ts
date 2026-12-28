@@ -161,9 +161,7 @@ export function summarizePsbt(
 
 export function formatSats(value: number): string {
   if (!Number.isFinite(value)) return "?";
-  const btc = value / 1e8;
-  if (Math.abs(btc) >= 0.001) return `${btc.toFixed(8).replace(/0+$/, "").replace(/\.$/, "")} BTC`;
-  return `${value.toLocaleString()} sats`;
+  return `${(value / 1e8).toFixed(8).replace(/\.?0+$/, "")} BTC`;
 }
 
 /**
@@ -232,9 +230,9 @@ export function evaluatePsbtGate(summary: PsbtSummary): PsbtGate {
     return {
       block: {
         reason:
-          `This PSBT is missing prevout amounts for some inputs, so the network fee is unknown. ` +
-          `The wallet refuses to sign outflows over ${formatSats(PSBT_UNKNOWN_FEE_BLOCK_OUTFLOW_SATS)} ` +
-          `without complete fee accounting. Ask the dapp to supply a fully-funded PSBT.`,
+          `The site left out some of the amounts, so the network fee is unknown. ` +
+          `The wallet won't sign more than ${formatSats(PSBT_UNKNOWN_FEE_BLOCK_OUTFLOW_SATS)} ` +
+          `without knowing the fee. Ask the site for a complete transaction.`,
       },
       requireConfirm: null,
     };
@@ -245,8 +243,8 @@ export function evaluatePsbtGate(summary: PsbtSummary): PsbtGate {
       block: null,
       requireConfirm: {
         reason:
-          `Large outflow (${formatSats(outflowSats)}). ` +
-          `Confirm you trust this site and reviewed every input and output above.`,
+          `This moves ${formatSats(outflowSats)} out of your wallet. ` +
+          `I trust this site and checked every address and amount above.`,
       },
     };
   }

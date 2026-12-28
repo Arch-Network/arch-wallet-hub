@@ -117,19 +117,22 @@ export interface NavItem {
 }
 
 /**
- * The popup (and narrow side panel) shows a bottom tab bar fixed to a
- * 400px-wide column. Send and Receive are actions on the dashboard,
- * while Prime, Swap, NFTs (Collectibles), Activity, and Settings sit
- * beside Home on one line.
+ * The popup (and narrow side panel) shows a bottom tab bar. Send and
+ * Receive are actions on Home, and collectibles are a tab of Home's
+ * asset list. Every other screen is a flow: it takes the whole popup and
+ * brings its own title bar (see `isTabRoute`).
  */
 export const POPUP_NAV_ITEMS: NavItem[] = [
   { path: "/dashboard", label: "Home", Icon: IconHome },
   { path: "/prime", label: "Prime", Icon: IconPrime },
   { path: "/swap", label: "Swap", Icon: IconSwap },
-  { path: "/collectibles", label: "NFTs", Icon: IconCollectibles },
   { path: "/history", label: "Activity", Icon: IconHistory },
   { path: "/settings", label: "Settings", Icon: IconSettings },
 ];
+
+export function isTabRoute(pathname: string): boolean {
+  return pathname === "/" || POPUP_NAV_ITEMS.some((item) => item.path === pathname);
+}
 
 /**
  * The wide side panel (>=560px) has a persistent left sidebar with

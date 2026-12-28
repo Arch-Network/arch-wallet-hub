@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { type Instruction, SanitizedMessageUtil, SystemInstruction } from "@arch-network/arch-sdk";
+import bs58 from "bs58";
 import { KeystoreLockedError, WrongPasswordError } from "../../../crypto/keystore-public";
 
 const h = vi.hoisted(() => {
@@ -106,7 +108,7 @@ const ACCOUNT = {
   label: "Wallet A",
   btcAddress: "tb1prmkx3hvhttcga8z0n28jalzca0wemn8fp5gaj5lncw6cy4lcrnnszpve2m",
   publicKeyHex: "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
-  archAddress: "11111111111111111111111111111111",
+  archAddress: bs58.encode(new Uint8Array(32).fill(7)),
 };
 
 let root: Root | null = null;
@@ -181,6 +183,27 @@ describe("connecting a site", () => {
 
     expect(el.textContent).toContain("Approved");
     expect(sentTypes()).not.toContain("APPROVE_REQUEST");
+  });
+
+  it("says the wallet will switch, only while another account is chosen", async () => {
+    await open("CONNECT");
+    const other = { ...ACCOUNT, id: "other", label: "Savings" };
+    h.wallet = { ...h.wallet, state: { ...h.wallet.state, accounts: [ACCOUNT, other] } };
+    render();
+    await settle();
+    const choose = async (id: string) => {
+      const select = el.querySelector("select")!;
+      select.value = id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      await settle();
+    };
+    expect(el.textContent).not.toContain("will switch");
+
+    await choose("other");
+    expect(el.textContent).toContain("Your wallet will switch to Savings.");
+
+    await choose(ACCOUNT.id);
+    expect(el.textContent).not.toContain("will switch");
   });
 
   it.each([
@@ -349,6 +372,142 @@ describe("blind signing", () => {
   });
 });
 
+const ME = bs58.decode(ACCOUNT.archAddress);
+const FRIEND = new Uint8Array(32).fill(8);
+const unknown = {
+  program_id: new Uint8Array(32).fill(9),
+  accounts: [{ pubkey: ME, is_signer: true, is_writable: true }],
+  data: Uint8Array.of(1),
+};
+const payloadBy = (payer: Uint8Array, ...instructions: Instruction[]) => {
+  const message = SanitizedMessageUtil.createSanitizedMessage(instructions, payer, new Uint8Array(32).fill(0xbb));
+  if (typeof message === "string") throw new Error(message);
+  return {
+    messageHashHex: new TextDecoder().decode(SanitizedMessageUtil.hash(message)),
+    messageHex: Buffer.from(SanitizedMessageUtil.serialize(message)).toString("hex"),
+  };
+};
+const payloadOf = (...instructions: Instruction[]) => payloadBy(ME, ...instructions);
+const send = SystemInstruction.transfer(ME, FRIEND, 2_500_000_000n);
+/** What the network says when asked for the transaction's block. */
+const network = (reply: () => unknown) =>
+  vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+    expect(JSON.parse(init.body)).toMatchObject({ method: "get_block", params: "bb".repeat(32) });
+    return { json: async () => reply() };
+  });
+const found = () => ({ result: {} });
+const missing = () => ({ error: { code: 404, message: "NOT FOUND" } });
+const anyWarning = () => el.querySelector('[aria-label$="igning warning"]');
+
+describe("previewing an Arch transaction", () => {
+  it("shows who signs and who else pays the fee in full", async () => {
+    network(found);
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadBy(FRIEND, send));
+    expect(el.querySelector(".approve-signer")!.textContent).toContain(ACCOUNT.archAddress);
+    expect(el.textContent).toContain(`Paid by ${bs58.encode(FRIEND)}`);
+  });
+
+  it("shows a fully read transaction and signs it with one click", async () => {
+    network(found);
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(send));
+    expect(el.querySelector(".tx-step")!.textContent).toContain("Send ARCH\u22122.5 ARCH");
+    expect(el.textContent).toContain(bs58.encode(FRIEND));
+    expect(anyWarning()).toBeNull();
+    button("Approve")!.click();
+    await settle();
+    expect(h.signed).toBe(1);
+  });
+
+  it("refuses a transaction that isn't the one behind the hash", async () => {
+    network(found);
+    await open("SIGN_ARCH_MESSAGE_HASH", { ...payloadOf(send), messageHashHex: "ab".repeat(32) });
+    expect(el.textContent).toContain("doesn't match the hash to sign");
+    expect(el.querySelector(".tx-step")).toBeNull();
+    for (const name of ["Approve", "Sign anyway"]) expect(button(name)?.disabled ?? true).toBe(true);
+  });
+
+  it("still warns when any step can't be read", async () => {
+    network(found);
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(send, unknown));
+    expect(el.textContent).toContain("The wallet can't read all of this transaction");
+    expect(el.querySelectorAll(".tx-step")).toHaveLength(2);
+    expect(button("Sign anyway")!.disabled).toBe(true);
+  });
+
+  it("asks before giving away control, even though it can read it", async () => {
+    network(found);
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(SystemInstruction.assign(ME, FRIEND)));
+    expect(el.textContent).toContain("This gives away your funds, or control of them");
+    expect(button("Sign anyway")!.disabled).toBe(true);
+  });
+
+  it.each([
+    ["Testnet doesn't have its block", missing],
+    ["Testnet can't be asked", () => { throw new Error("offline"); }],
+  ])("warns that it may be a Mainnet transaction when %s", async (_name, reply) => {
+    network(reply);
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(send));
+    expect(el.textContent).toContain("This may be a Mainnet transaction");
+    expect(button("Sign anyway")!.disabled).toBe(true);
+  });
+
+  /** Arch Prime's own way of sending: the first step moves on a nonce account, whose value stands in for a block. */
+  const NONCE_ACCOUNT = new Uint8Array(32).fill(0x2a);
+  const advance: Instruction = {
+    program_id: new Uint8Array(32),
+    accounts: [
+      { pubkey: NONCE_ACCOUNT, is_signer: false, is_writable: true },
+      { pubkey: ME, is_signer: true, is_writable: false },
+    ],
+    data: Uint8Array.of(9, 0, 0, 0),
+  };
+  const nonceNetwork = (stored: number) =>
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      expect(JSON.parse(init.body)).toMatchObject({ method: "read_account_info", params: Array.from(NONCE_ACCOUNT) });
+      const data = [1, 0, 0, 0, ...ME, ...Array.from({ length: 32 }, () => stored)];
+      return { json: async () => ({ result: { owner: Array.from({ length: 32 }, () => 0), data } }) };
+    });
+
+  it("signs a transaction that runs under a nonce with one click, showing only what it does", async () => {
+    nonceNetwork(0xbb);
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(advance, send));
+    expect(el.querySelectorAll(".tx-step")).toHaveLength(1);
+    expect(anyWarning()).toBeNull();
+    expect(el.textContent).toContain("The transaction is only valid here.");
+    button("Approve")!.click();
+    await settle();
+    expect(h.signed).toBe(1);
+  });
+
+  it("warns that it may be a Mainnet transaction when Testnet's nonce is another", async () => {
+    nonceNetwork(0xcc);
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(advance, send));
+    expect(el.textContent).toContain("This may be a Mainnet transaction");
+    expect(button("Sign anyway")!.disabled).toBe(true);
+  });
+
+  it("says a transaction it can't read may be for Mainnet, unless Testnet has its block", async () => {
+    network(missing);
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(send, unknown));
+    expect(anyWarning()!.textContent).toContain("may also be valid on Mainnet");
+    root!.unmount();
+    root = createRoot(el);
+    network(found);
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(send, unknown));
+    expect(anyWarning()!.textContent).not.toContain("Mainnet");
+  });
+
+  it("waits for Testnet's answer, and doesn't make Mainnet wait", async () => {
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(send));
+    expect(anyWarning()).toBeNull();
+    expect(button("Approve")!.disabled).toBe(true);
+
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(send), { network: "mainnet" });
+    expect(button("Approve")!.disabled).toBe(false);
+  });
+});
+
 describe("Arch Prime's blind-signing exemption", () => {
   const BLIND = [
     ["SIGN_ARCH_MESSAGE_HASH", { messageHashHex: "ab".repeat(32) }],
@@ -369,6 +528,37 @@ describe("Arch Prime's blind-signing exemption", () => {
     await settle();
     expect(h.signed).toBe(1);
     expect(sentTypes()).toContain("APPROVE_REQUEST");
+  });
+
+  const PRIME = { origin: "https://app.arch.network" };
+  it.each([
+    ["has a step the wallet can't read", () => payloadOf(send, unknown), "can't read all of this transaction"],
+    ["gives away control", () => payloadOf(SystemInstruction.assign(ME, FRIEND)), "This gives away your funds, or control of them"],
+  ])("doesn't cover a transaction it sent along that %s", async (_name, payload, warning) => {
+    network(found);
+    await open("SIGN_ARCH_MESSAGE_HASH", payload(), PRIME);
+    expect(el.textContent).toContain(warning);
+    expect(button("Approve")).toBeUndefined();
+    expect(button("Sign anyway")!.disabled).toBe(true);
+  });
+
+  it("doesn't cover a transaction that may be for Mainnet, and waits for Testnet's answer", async () => {
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(send), PRIME);
+    expect(button("Approve")!.disabled).toBe(true);
+    root!.unmount();
+    root = createRoot(el);
+    network(missing);
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(send), PRIME);
+    expect(el.textContent).toContain("This may be a Mainnet transaction");
+    expect(button("Sign anyway")!.disabled).toBe(true);
+  });
+
+  it("isn't needed for a fully read transaction", async () => {
+    network(found);
+    await open("SIGN_ARCH_MESSAGE_HASH", payloadOf(send), PRIME);
+    expect(anyWarning()).toBeNull();
+    expect(button("Approve")!.disabled).toBe(false);
   });
 
   it.each([

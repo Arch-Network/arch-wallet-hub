@@ -37,12 +37,18 @@ function readSessionKey(): Promise<{ publicKeyHex: unknown; privateKey: unknown 
   });
 }
 
-async function openSessionKey(accountId: string): Promise<{ publicKeyHex: string; privateKey: CryptoKey }> {
+/** The account's signing session, if it has more than `spareMs` left. */
+export async function liveSession(accountId: string, spareMs = 0): Promise<{ publicKeyHex: unknown } | null> {
   const snapshot = (await chrome.storage.session.get(SHARED_SESSION_KEY))[SHARED_SESSION_KEY];
-  const live = snapshot?.accountId === accountId && snapshot.expiresAt - SESSION_EXPIRY_SLACK_SECONDS * 1000 > Date.now();
-  const key = live ? await readSessionKey().catch(() => null) : null;
+  const left = snapshot?.accountId === accountId ? snapshot.expiresAt - SESSION_EXPIRY_SLACK_SECONDS * 1000 - Date.now() : 0;
+  return left > spareMs ? snapshot : null;
+}
+
+async function openSessionKey(accountId: string): Promise<{ publicKeyHex: string; privateKey: CryptoKey }> {
+  const snapshot = await liveSession(accountId);
+  const key = snapshot ? await readSessionKey().catch(() => null) : null;
   // Another window may have replaced the key since this session was opened.
-  if (!key?.privateKey || typeof key.publicKeyHex !== "string" || key.publicKeyHex !== snapshot.publicKeyHex) {
+  if (!snapshot || !key?.privateKey || typeof key.publicKeyHex !== "string" || key.publicKeyHex !== snapshot.publicKeyHex) {
     throw new FundingError("session_needed");
   }
   return { publicKeyHex: key.publicKeyHex, privateKey: key.privateKey as CryptoKey };

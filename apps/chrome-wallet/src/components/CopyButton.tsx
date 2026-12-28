@@ -21,9 +21,11 @@ interface CopyButtonProps {
   text: string;
   className?: string;
   label?: string;
+  /** Show only the icon; `label` becomes the accessible name. */
+  iconOnly?: boolean;
 }
 
-export default function CopyButton({ text, className = "", label }: CopyButtonProps) {
+export default function CopyButton({ text, className = "", label, iconOnly }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = useCallback(async () => {
@@ -41,11 +43,11 @@ export default function CopyButton({ text, className = "", label }: CopyButtonPr
       <button
         className={`copy-btn${className ? ` ${className}` : ""}`}
         onClick={handleCopy}
-        title={copied ? "Copied" : "Copy"}
-        aria-label={label ? undefined : "Copy"}
+        title={copied ? "Copied" : iconOnly && label ? label : "Copy"}
+        aria-label={iconOnly || !label ? label ?? "Copy" : undefined}
       >
         {copied ? <CheckIcon /> : <CopyIcon />}
-        {label && <span className="copy-btn-label">{copied ? "Copied" : label}</span>}
+        {label && !iconOnly && <span className="copy-btn-label">{copied ? "Copied" : label}</span>}
       </button>
       <span className="sr-only" role="status" aria-live="polite">
         {copied ? "Copied" : ""}

@@ -1,16 +1,14 @@
 import type { ReactNode } from "react";
-import { groupAddress } from "../../utils/amount-display";
+import { splitAddressEnds } from "../../utils/amount-display";
 
-/** Full address in 4-character groups; first and last 6 characters bold. */
+/** Full address as one unbroken string; first and last 6 characters bold. */
 export function AddressText({ address }: { address: string }) {
+  const { start, middle, end } = splitAddressEnds(address);
   return (
     <span className="transfer-address">
-      <span className="sr-only">{address}</span>
-      {groupAddress(address).map((runs, i) => (
-        <span key={i} className="transfer-address-group" aria-hidden="true">
-          {runs.map((run, j) => (run.strong ? <strong key={j}>{run.text}</strong> : <span key={j}>{run.text}</span>))}
-        </span>
-      ))}
+      <strong>{start}</strong>
+      {middle}
+      {end && <strong>{end}</strong>}
     </span>
   );
 }

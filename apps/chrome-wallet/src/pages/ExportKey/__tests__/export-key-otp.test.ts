@@ -128,7 +128,7 @@ describe("ExportKey post-OTP reveal", () => {
     await settle();
 
     const showButton = [...el.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Show seed phrase"),
+      b.textContent?.includes("Show recovery phrase"),
     )!;
     showButton.click();
     await settle();

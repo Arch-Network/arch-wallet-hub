@@ -22,7 +22,7 @@ const h = vi.hoisted(() => {
   };
   (globalThis as any).chrome = { storage: { session: noopArea, local: noopArea } };
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = false;
-  return { mode: "ok" as Mode, n: 0 };
+  return { mode: "ok" as Mode, n: 0, account: {} as Record<string, unknown>, archReads: [] as string[], lamports: {} as Record<string, number> };
 });
 
 const BTC_SATS = 150_000;
@@ -46,6 +46,7 @@ vi.mock("../../../state/wallet-store", async () => {
             btcAddress: `tb1pdashboard${h.n}`,
             archAddress: `ArchDashboard${h.n}`,
             publicKeyHex: "",
+            ...h.account,
           },
         ],
       }),
@@ -77,14 +78,18 @@ vi.mock("../../../utils/indexer", async (importOriginal) => {
     if (h.mode === "error") throw new Error("Hub indexer error 503");
     return value;
   };
+  const readArch = <T>(address: string, value: T) => {
+    h.archReads.push(address);
+    return read(value);
+  };
   const fakeIndexer = {
     network: "testnet",
-    getAccountSummary: () => read({ address: "arch", lamports_balance: 2_000_000_000 }),
+    getAccountSummary: (address: string) => readArch(address, { address: "arch", lamports_balance: h.lamports[address] ?? 2_000_000_000 }),
     getBtcAddressSummary: () =>
       read({ chain_stats: { funded_txo_sum: BTC_SATS, spent_txo_sum: 0 } }),
-    getAccountTransactionsV2: () => read({ transactions: [] }),
-    getAccountTransactions: () => read({ transactions: [] }),
-    getAccountTokens: () => read({ tokens: [] }),
+    getAccountTransactionsV2: (address: string) => readArch(address, { transactions: [] }),
+    getAccountTransactions: (address: string) => readArch(address, { transactions: [] }),
+    getAccountTokens: (address: string) => readArch(address, { tokens: [] }),
     getBtcAddressRunes: () => read({ balances: [] }),
     getBtcAddressInscriptions: () => read({ inscriptions: [] }),
     getBtcAddressTxs: () => read([]),
@@ -96,7 +101,9 @@ vi.mock("../../../utils/indexer", async (importOriginal) => {
 });
 
 const { default: Dashboard } = await import("../Dashboard");
-const { formatBtcAmount } = await import("../../../utils/format");
+const { formatAmountText, formatBtcAmount } = await import("../../../utils/format");
+/** A BTC amount as a Home row shows it. */
+const btcText = (sats: number) => formatAmountText(formatBtcAmount(sats));
 
 let root: Root | null = null;
 const settle = (ms = 150) => new Promise((r) => setTimeout(r, ms));
@@ -116,6 +123,8 @@ const assetBalances = (el: HTMLElement) =>
 describe("Dashboard balances on a failed overview", () => {
   beforeEach(() => {
     h.n += 1;
+    h.account = {};
+    h.archReads.length = 0;
     // Price lookups (CoinGecko) are not under test and must not hit the network.
     vi.stubGlobal("fetch", async () => {
       throw new Error("network disabled in tests");
@@ -135,7 +144,7 @@ describe("Dashboard balances on a failed overview", () => {
 
     expect(el.querySelector(".skeleton-balance")).not.toBeNull();
     expect(assetBalances(el)).toEqual([]);
-    expect(el.textContent).not.toContain(formatBtcAmount(0));
+    expect(assetBalances(el)).not.toContain(btcText(0));
     expect(el.querySelector(".warning-banner")?.textContent).toMatch(/Busy right now\. Retrying in 2\ds/);
     expect(el.querySelector(".error-banner")).toBeNull();
   });
@@ -143,14 +152,46 @@ describe("Dashboard balances on a failed overview", () => {
   it("a failed refresh keeps the last good balance", async () => {
     h.mode = "ok";
     const el = await renderDashboard();
-    expect(assetBalances(el)).toContain(formatBtcAmount(BTC_SATS));
+    expect(assetBalances(el)).toContain(btcText(BTC_SATS));
 
     h.mode = "error";
     el.querySelector<HTMLButtonElement>('[aria-label="Refresh balances"]')!.click();
     await settle();
 
-    expect(assetBalances(el)).toContain(formatBtcAmount(BTC_SATS));
-    expect(assetBalances(el)).not.toContain(formatBtcAmount(0));
+    expect(assetBalances(el)).toContain(btcText(BTC_SATS));
+    expect(assetBalances(el)).not.toContain(btcText(0));
     expect(el.querySelector(".error-banner")?.textContent).toContain("Couldn't load your balances");
+  });
+
+  it.each([
+    ["previous", true],
+    ["current", false],
+  ])("a seed wallet viewing its %s address shows that address's ARCH, tokens and activity", async (_, viewing) => {
+    h.mode = "ok";
+    const key = (name: string) => ({
+      btcAddress: `tb1p${name}${h.n}`,
+      publicKeyHex: "",
+      archAddress: `Arch${name}${h.n}`,
+    });
+    const current = key("current");
+    const previous = { ...key("previous"), network: "testnet4" };
+    // As the store leaves it: the top-level fields are the key in use.
+    h.account = {
+      kind: "local",
+      ...(viewing ? key("previous") : current),
+      localKeys: { testnet4: current, mainnet: key("mainnet") },
+      legacyLocalKey: previous,
+      viewLegacyLocalKey: viewing,
+    };
+    h.lamports = { [previous.archAddress]: 7_000_000_000, [current.archAddress]: 3_000_000_000 };
+    const el = await renderDashboard();
+
+    expect(assetBalances(el)).toContain(viewing ? "7" : "3");
+    expect(assetBalances(el)).not.toContain(viewing ? "3" : "7");
+    // Tokens and activity too. While on the current address, Home also
+    // reads the previous one, to say if it still holds anything.
+    const shown = viewing ? previous.archAddress : current.archAddress;
+    expect(h.archReads.filter((address) => address === shown).length).toBeGreaterThanOrEqual(3);
+    if (viewing) expect(h.archReads).not.toContain(current.archAddress);
   });
 });

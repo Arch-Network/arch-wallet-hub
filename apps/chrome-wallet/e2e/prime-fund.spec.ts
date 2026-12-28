@@ -82,9 +82,9 @@ test.describe("Arch Prime funding", () => {
   const amount = () => popup.getByLabel("Amount", { exact: true });
   const button = (name: string | RegExp) => popup.getByRole("button", { name });
 
-  test("opens from the Dashboard card", async () => {
+  test("opens from Home", async () => {
     await open("/dashboard");
-    await popup.getByTestId("prime-summary-fund").click();
+    await button("Fund Prime").click();
     await expect(amount()).toBeVisible();
     await button("Back").click();
     await expect(popup.getByTestId("prime-empty-state")).toBeVisible();
@@ -202,11 +202,14 @@ test.describe("Arch Prime funding", () => {
   test("holds Back and the navigation while a send is in flight", async () => {
     let answer!: () => void;
     prime.admitReply = new Promise((resolve) => (answer = resolve));
+    // The popup has no navigation here; a wide side panel keeps its sidebar.
+    await popup.setViewportSize({ width: 900, height: 700 });
+    baseUrl = baseUrl.replace("popup.html", "sidepanel.html");
     await open("/prime/fund?tab=withdraw");
     await amount().fill("0.02");
     await popup.getByLabel("Bitcoin address").fill(DESTINATION);
     await button("Review withdrawal").click();
-    const nav = popup.locator("nav").getByRole("button");
+    const nav = popup.locator(".app-sidebar").getByRole("button");
     await expect(nav.first()).toBeEnabled();
 
     await button("Confirm and sign").click();

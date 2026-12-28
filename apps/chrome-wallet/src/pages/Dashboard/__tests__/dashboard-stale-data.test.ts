@@ -213,14 +213,14 @@ describe("Dashboard stale data and failed sections", () => {
     const el = await renderDashboard();
 
     expect(el.textContent).toContain("Couldn't load tokens");
-    expect(el.textContent).not.toContain("Add Bitcoin to get started");
+    expect(el.textContent).not.toContain("Add funds to get started");
     expect(el.textContent).toContain("Token balances couldn't be loaded");
 
     h.tokensFail = false;
     findButton(el, "Retry")!.click();
     await settle();
     expect(el.textContent).not.toContain("Couldn't load tokens");
-    expect(el.textContent).toContain("Add Bitcoin to get started");
+    expect(el.textContent).toContain("Add funds to get started");
   });
 
   it("a failed load offers a retry for recent activity instead of a skeleton", async () => {

@@ -45,6 +45,7 @@ import { isDollarPegged, usdPerUnitForSymbol } from "../../utils/token-usd";
 import { isInSidePanel, openWalletPopup, survivesFocusLoss } from "../../utils/runtime-context";
 import { deriveArchAccountAddress } from "../../utils/sdk";
 import { useBtcUsdPrice } from "../../hooks/useBtcUsdPrice";
+import { ARCH_PRIME_APP_URL } from "../../prime/types";
 import {
   configureSwapEngineFromAppState,
   getEngineNetworkConfig,
@@ -62,7 +63,7 @@ import {
 
 import { DirectionToggle } from "./components/DirectionToggle";
 import { FaucetPanel } from "./components/FaucetPanel";
-import { OnboardingPanel } from "./components/OnboardingPanel";
+import { needsArchPrime, OnboardingPanel } from "./components/OnboardingPanel";
 import { QuoteDetails } from "./components/QuoteDetails";
 import { ReceiveAmountCard } from "./components/ReceiveAmountCard";
 import { SellAmountCard } from "./components/SellAmountCard";
@@ -90,10 +91,10 @@ type PickerState = { direction: Direction } | null;
 function handoffMessage(account: WalletAccount | null, action: string): string {
   const signer = account ? signerInfo(account) : null;
   if (signer?.external) {
-    return `Continue in the popup window to ${action}. You'll approve in ${signer.label} there.`;
+    return `Continue in the wallet tab to ${action}. You'll approve in ${signer.label} there.`;
   }
-  if (signer?.kind === "email") return `Continue in the popup window to ${action}.`;
-  return `Continue in the popup window to ${action}. The side panel can't show passkey prompts.`;
+  if (signer?.kind === "email") return `Continue in the wallet tab to ${action}.`;
+  return `Continue in the wallet tab to ${action}. The side panel can't show passkey prompts.`;
 }
 
 function pickTokens(
@@ -101,14 +102,11 @@ function pickTokens(
   sell: TokenSymbol,
   buy: TokenSymbol,
 ): { sell: TokenSymbol; buy: TokenSymbol } {
-  const fallback = symbols[0] ?? "BTC";
-  const other = symbols.find((s) => s !== fallback) ?? fallback;
-  const sellOk = symbols.includes(sell);
-  const buyOk = symbols.includes(buy) && buy !== sell;
-  return {
-    sell: sellOk ? sell : fallback,
-    buy: buyOk ? buy : sellOk ? other : fallback,
-  };
+  const sellToken = symbols.includes(sell) ? sell : symbols[0] ?? sell;
+  const buyToken = symbols.includes(buy) && buy !== sellToken
+    ? buy
+    : symbols.find((symbol) => symbol !== sellToken) ?? buy;
+  return { sell: sellToken, buy: buyToken };
 }
 
 export default function Swap() {
@@ -130,7 +128,7 @@ export default function Swap() {
   }, [state]);
 
   const [pair, setPair] = useState<{ sell: TokenSymbol; buy: TokenSymbol }>(
-    () => pickTokens(availableSymbols, "BTC", "USDC"),
+    () => pickTokens(availableSymbols, "USDC", "BTC"),
   );
 
   useEffect(() => {
@@ -148,7 +146,7 @@ export default function Swap() {
     () =>
       sellToken
         ? applyDisplayOverridesByMintHex(
-            { symbol: sellToken.symbol as string, name: sellToken.name },
+            { symbol: sellToken.symbol as string, name: sellToken.name, icon: sellToken.icon },
             sellToken.mint,
           )
         : null,
@@ -158,7 +156,7 @@ export default function Swap() {
     () =>
       buyToken
         ? applyDisplayOverridesByMintHex(
-            { symbol: buyToken.symbol as string, name: buyToken.name },
+            { symbol: buyToken.symbol as string, name: buyToken.name, icon: buyToken.icon },
             buyToken.mint,
           )
         : null,
@@ -212,7 +210,7 @@ export default function Swap() {
   // passkey prompts (the prompt is anchored to a top-level browser
   // window and silently no-ops from the side panel iframe). We detect
   // the surface once at mount and, on Confirm Swap, defer to a fresh
-  // popup window — passing the in-flight intent (`?sell=&buy=&amount=
+  // wallet tab — passing the in-flight intent (`?sell=&buy=&amount=
   // &resume=1`) through the URL so the popup reconstructs the exact
   // same form the user just saw. The popup signs, broadcasts, and
   // surfaces success the normal way.
@@ -433,11 +431,19 @@ export default function Swap() {
     if (!activeAccount) return { kind: "no-account" };
     if (isWatchAccount(activeAccount)) return { kind: "watch-only" };
     if (activePendingSwap) return { kind: "swap-pending" };
-    // Block swap submission until the on-chain account + ATAs exist.
-    // The OnboardingPanel above gives the user the path to fix this; the
-    // submit button label points them at it so the page is self-documenting.
-    if (onboarding.status === "needs-onboarding" || onboarding.status === "error") {
-      return { kind: "needs-onboarding" };
+    // No swap can work until the on-chain account and its token accounts
+    // exist, so the main button offers to create them first.
+    if (onboarding.isInitializing || onboarding.status === "needs-onboarding" || onboarding.status === "error") {
+      return {
+        kind: "needs-onboarding",
+        via: needsArchPrime(onboarding.readiness, state.network)
+          ? "prime"
+          : onboarding.status === "error" && !onboarding.readiness
+            ? "check"
+            : "wallet",
+        running: onboarding.isInitializing,
+        failed: onboarding.status === "error",
+      };
     }
     if (sellAmount <= 0) return { kind: "empty" };
     if (sellBalance === null) return { kind: balancesError ? "balance-unavailable" : "balance-loading" };
@@ -456,6 +462,9 @@ export default function Swap() {
     activeAccount,
     activePendingSwap,
     onboarding.status,
+    onboarding.isInitializing,
+    onboarding.readiness,
+    state.network,
     sellAmount,
     sellBalance,
     balancesError,
@@ -517,7 +526,7 @@ export default function Swap() {
   );
 
   const handleInitialize = useCallback(async () => {
-    if (!sidePanelMode) {
+    if (activeAccount?.authMethod !== "passkey" || (!sidePanelMode && await survivesFocusLoss())) {
       await onboarding.initialize();
       return;
     }
@@ -544,6 +553,12 @@ export default function Swap() {
   }, [sidePanelMode, onboarding.initialize, pair.sell, pair.buy, rawInput, activeAccount]);
 
   const handleSubmit = useCallback(async () => {
+    if (validation.kind === "needs-onboarding") {
+      if (validation.via === "prime") window.open(ARCH_PRIME_APP_URL, "_blank", "noopener,noreferrer");
+      else if (validation.via === "check") await onboarding.refresh();
+      else await handleInitialize();
+      return;
+    }
     if (validation.kind === "quote-failed") {
       refreshQuote();
       return;
@@ -551,12 +566,13 @@ export default function Swap() {
     if (validation.kind !== "valid") return;
     if (!activeAccount || !quote || activePendingSwap) return;
 
-    // Side panel → defer signing to a fresh popup window where
+    // Side panel → defer signing to a fresh wallet tab where
     // WebAuthn actually works. We hand off the current intent via URL
     // params so the popup reconstructs the form the user just confirmed.
     // A linked wallet in the toolbar popup hands off too: its signing
     // window takes focus, which closes the toolbar popup.
-    if (sidePanelMode || (isExternalAccount(activeAccount) && !(await survivesFocusLoss()))) {
+    if ((sidePanelMode && activeAccount.authMethod === "passkey") ||
+        ((isExternalAccount(activeAccount) || activeAccount.authMethod === "passkey" || activeAccount.authMethod === "wallet") && !(await survivesFocusLoss()))) {
       setError(null);
       setSuccessTxid(null);
       try {
@@ -618,6 +634,8 @@ export default function Swap() {
       setIsSubmitting(false);
     }
   }, [
+    handleInitialize,
+    onboarding.refresh,
     validation,
     activeAccount,
     activePendingSwap,
@@ -681,10 +699,10 @@ export default function Swap() {
           const t = config.tokens[s];
           if (!t) return null;
           const display = applyDisplayOverridesByMintHex(
-            { symbol: t.symbol as string, name: t.name },
+            { symbol: t.symbol as string, name: t.name, icon: t.icon },
             t.mint,
           );
-          return { ...t, displaySymbol: display.symbol, displayName: display.name };
+          return { ...t, icon: display.icon, displaySymbol: display.symbol, displayName: display.name };
         })
         .filter(
           (
@@ -702,9 +720,7 @@ export default function Swap() {
   if (!sellToken || !buyToken) {
     return (
       <>
-        <div className="page-header" style={{ marginBottom: 18 }}>
-          <h2 className="page-title">Swap</h2>
-        </div>
+        <h2 className="tab-title">Swap</h2>
         <div className="card" style={{ padding: 16 }}>
           <p style={{ margin: 0, color: "var(--text-muted)" }}>
             No swappable tokens on the current network.
@@ -716,18 +732,16 @@ export default function Swap() {
 
   return (
     <>
-      <div className="page-header swap-page-header" style={{ marginBottom: 14 }}>
-        <div className="swap-page-header__text">
-          <h2 className="page-title">Swap</h2>
-          <div className="page-subtitle">
-            Trade between Bitcoin and Arch-native tokens.
-          </div>
-        </div>
+      <div className="tab-head">
+        <h2 className="tab-title">Swap</h2>
         {activeAccount && (
           <button
             type="button"
             className="swap-refresh-btn"
-            onClick={refreshBalances}
+            onClick={() => {
+              refreshBalances();
+              if (validation.kind === "needs-onboarding" && !validation.running) void onboarding.refresh();
+            }}
             disabled={balancesLoading}
             aria-label="Refresh balances"
             title="Refresh balances"
@@ -751,26 +765,12 @@ export default function Swap() {
       </div>
 
       <div className="swap-shell">
-        {/* Without an account there is nothing to probe, so nothing to set up. */}
-        {activeAccount && (
-          <OnboardingPanel
-            status={onboarding.status}
-            readiness={onboarding.readiness}
-            phase={onboarding.phase}
-            error={onboarding.error}
-            isInitializing={onboarding.isInitializing}
-            network={state.network}
-            signer={signerInfo(activeAccount)}
-            onInitialize={handleInitialize}
-          />
-        )}
-
         {resumedFromSidePanel && (
           <div className="swap-resume-notice" role="status">
             {activeAccount && isExternalAccount(activeAccount)
               ? `Review the quote below and confirm. This window stays open while you approve in ${signerInfo(activeAccount).label}.`
               : activeAccount && signerInfo(activeAccount).kind === "passkey"
-                ? "Resumed from the side panel. Review the quote below and confirm to sign. The popup window can show the passkey prompt that the side panel can't."
+                ? "Resumed from the side panel. Review the quote below and confirm to sign. The wallet tab can show the passkey prompt that the side panel can't."
                 : "Resumed from the side panel. Review the quote below and confirm to sign."}
           </div>
         )}
@@ -779,7 +779,7 @@ export default function Swap() {
           value={rawInput}
           symbol={sellDisplay?.symbol ?? pair.sell}
           decimals={sellPrecision.display}
-          iconPath={sellToken.icon}
+          iconPath={sellDisplay?.icon}
           usdValue={sellUsdValue}
           walletConnected={!!activeAccount}
           balance={sellBalance}
@@ -798,7 +798,7 @@ export default function Swap() {
           amount={buyAmount}
           symbol={buyDisplay?.symbol ?? pair.buy}
           decimals={buyPrecision.display}
-          iconPath={buyToken.icon}
+          iconPath={buyDisplay?.icon}
           usdValue={buyUsdValue}
           showUsd={showUsdBuy}
           isRefreshing={isQuoteRefreshing && sellAmount > 0}
@@ -892,6 +892,18 @@ export default function Swap() {
             status={onboarding.faucet}
             onRequest={onboarding.requestFunds}
             hint="Your account is ready, but you have no testnet tokens to swap yet."
+          />
+        )}
+
+        {activeAccount && !isWatchAccount(activeAccount) && (
+          <OnboardingPanel
+            status={onboarding.status}
+            readiness={onboarding.readiness}
+            phase={onboarding.phase}
+            error={onboarding.error}
+            isInitializing={onboarding.isInitializing}
+            network={state.network}
+            signer={signerInfo(activeAccount)}
           />
         )}
 

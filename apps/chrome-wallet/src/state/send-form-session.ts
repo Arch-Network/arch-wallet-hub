@@ -13,8 +13,8 @@
  *
  *   - recipient and amount (the typed strings, not parsed)
  *   - which asset / rune they were sending
- *   - which step they were on (capped at the data-entry step --
- *     never restore to a "Review" with a stale PSBT)
+ *   - whether the review was open (BTC/ARCH/APL). The page then reviews
+ *     again from the form, so it never shows a stale PSBT
  *
  * We deliberately do NOT persist:
  *   - signing state (mid-flight Turnkey activities, external
@@ -69,6 +69,10 @@ export interface BtcArchAplFormState {
   amount: string;
   /** BTC MAX: send every spendable UTXO, fee deducted from the amount. */
   sendAll?: boolean;
+  /** The review was open. Not set once Confirm is pressed: that send may have gone out. */
+  review?: boolean;
+  /** Fee choice on a BTC review. */
+  feeTier?: string;
 }
 
 /** What we restore for the SendRune.tsx flow. */

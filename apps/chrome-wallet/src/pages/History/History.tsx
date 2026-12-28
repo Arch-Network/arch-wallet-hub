@@ -13,11 +13,10 @@ import {
 } from "../../utils/indexer";
 import { resolveAccountAddresses } from "../../state/account-addresses";
 import { deriveArchAccountAddress } from "../../utils/sdk";
-import { formatArchId, truncateAddress, timestampToMs } from "../../utils/format";
+import { timestampToMs } from "../../utils/format";
 import { summarizeArchTx } from "../../utils/arch-tx-summary";
 import { enrichIndexerTokens, type EnrichedToken } from "../../utils/enrich-token";
 import { normalizeArchStatus } from "../../utils/tx-status";
-import ArchIcon from "../../components/ArchIcon";
 import SegmentedControl from "../../components/SegmentedControl";
 import { ActivityRow, type ActivityRowTx } from "../../components/ActivityRow";
 import { loadBtcHistory, loadInscriptionContext, loadRuneContext, type TxItem } from "./btc-history";
@@ -40,6 +39,32 @@ type FetchBanner =
   | { kind: "auth"; chain: "btc" | "arch" }
   | { kind: "other"; chain: "btc" | "arch"; message: string };
 
+/** Pending first (they have no day yet), then one group per calendar day. `items` is already newest first. */
+function groupByDay(items: TxItem[]): { label: string; items: TxItem[] }[] {
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const labelOf = (tx: TxItem): string => {
+    if (tx.status === "pending" || tx.status === "unconfirmed") return "Pending";
+    const ms = timestampToMs(tx.timestamp);
+    if (ms === null) return "Date unavailable";
+    const date = new Date(ms);
+    if (date.toDateString() === today.toDateString()) return "Today";
+    if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+    return date.toLocaleDateString(undefined, {
+      month: "long",
+      day: "numeric",
+      year: date.getFullYear() === today.getFullYear() ? undefined : "numeric",
+    });
+  };
+  const groups = new Map<string, TxItem[]>();
+  for (const tx of items) {
+    const label = labelOf(tx);
+    groups.set(label, [...(groups.get(label) ?? []), tx]);
+  }
+  return [...groups].map(([label, group]) => ({ label, items: group }));
+}
+
 export default function History() {
   const { activeAccount, state } = useWallet();
   const { price: btcUsd } = useBtcUsdPrice();
@@ -50,9 +75,7 @@ export default function History() {
   const [hasMoreArch, setHasMoreArch] = useState(false);
   // Captured indexer error so we can render an inline banner rather
   // than the misleading "No transactions yet" empty state when the
-  // fetch actually failed. We prefer BTC errors when both chains
-  // error in the same fetch, because the empty BTC list is the
-  // user-visible outcome and worth explaining.
+  // fetch actually failed.
   const [banner, setBanner] = useState<FetchBanner>({ kind: "none" });
 
   const isTestnet = state.network === "testnet4";
@@ -222,7 +245,6 @@ export default function History() {
           );
           pageItems.push({
             txid: tx.txid,
-            displayTxid: truncateAddress(formatArchId(tx.txid), 8),
             type: kind,
             direction:
               summary.direction === "in" ? "in"
@@ -292,7 +314,6 @@ export default function History() {
             );
             items.push({
               txid: tx.txid,
-              displayTxid: truncateAddress(formatArchId(tx.txid), 8),
               type: "apl",
               direction:
                 summary.direction === "in" ? "in"
@@ -333,11 +354,7 @@ export default function History() {
         }
       }
 
-      // Pick one banner. BTC errors win on tie because the empty
-      // BTC list is what the user came here to see (and we already
-      // know from the bug report that silent BTC failures are the
-      // worst UX). 404 from the indexer is "no history yet", which
-      // is not an error -- skip it.
+      // Show Arch first when both fail. A 404 means no history yet.
       const decideBanner = (
         err: unknown,
         chain: "btc" | "arch",
@@ -356,7 +373,7 @@ export default function History() {
       };
       if (!isCurrent()) return;
       const nextBanner =
-        decideBanner(btcError, "btc") ?? decideBanner(archError, "arch");
+        decideBanner(archError, "arch") ?? decideBanner(btcError, "btc");
       if (nextBanner) setBanner(nextBanner);
 
       items.sort((a, b) => {
@@ -409,6 +426,7 @@ export default function History() {
 
   return (
     <>
+      <h2 className="tab-title">Activity</h2>
       <SegmentedControl<Tab>
         label="Filter activity by chain"
         className="history-filter"
@@ -416,16 +434,8 @@ export default function History() {
         onSelect={setTab}
         options={[
           { id: "all", label: "All" },
-          {
-            id: "arch",
-            label: (
-              <span className="history-filter-option">
-                <ArchIcon size={12} color={tab === "arch" ? "var(--color-brand)" : "var(--text-muted)"} />
-                <span>Arch</span>
-              </span>
-            ),
-          },
-          { id: "btc", label: "₿ Bitcoin" },
+          { id: "arch", label: "Arch" },
+          { id: "btc", label: "Bitcoin" },
         ]}
       />
 
@@ -497,7 +507,7 @@ export default function History() {
         tabFailed ? null : transactions.length === 0 ? (
           <div className="empty-state">
             <EmptyStateArt kind="activity" />
-            <div>No transactions yet</div>
+            <div className="empty-state-title">No transactions yet</div>
           </div>
         ) : (
           // The wallet has activity, just none on the chain being filtered.
@@ -510,16 +520,14 @@ export default function History() {
           </div>
         )
       ) : (
-        <div className="card">
-          {filtered.map((tx) => (
-            <ActivityRow
-              key={`${tx.type}-${tx.txid}`}
-              tx={tx}
-              variant="activity"
-              btcUsd={btcUsd}
-            />
-          ))}
-        </div>
+        groupByDay(filtered).map((group) => (
+          <section className="activity-day" key={group.label}>
+            <h3>{group.label}</h3>
+            {group.items.map((tx) => (
+              <ActivityRow key={`${tx.type}-${tx.txid}`} tx={tx} btcUsd={btcUsd} timeOnly />
+            ))}
+          </section>
+        ))
       )}
 
       {hasMoreArch && tab !== "btc" && (

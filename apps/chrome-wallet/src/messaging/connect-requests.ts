@@ -6,15 +6,15 @@ export interface ConnectRequestDeps {
     list(): Promise<PendingRequest[]>;
     update(id: string, patch: Partial<Omit<PendingRequest, "id">>): Promise<PendingRequest | null>;
   };
-  /** Store the request and open its Approve window. */
+  /** Store the request and open its Approve surface. */
   openApproval(req: PendingRequest): Promise<void>;
-  /** Bring a window to the front; false when it no longer exists. */
-  focusWindow(windowId: number): Promise<boolean>;
+  /** Bring a surface to the front; false when it no longer exists. */
+  focusTab(tabId: number): Promise<boolean>;
 }
 
 /**
- * One Approve window per origin for `connect()`. A call made while that
- * origin's window is open joins its request instead of opening another,
+ * One Approve surface per origin for `connect()`. A call made while that
+ * origin's surface is open joins its request instead of opening another,
  * and every joined caller gets the one answer.
  */
 export function createConnectRequests(deps: ConnectRequestDeps) {
@@ -25,16 +25,16 @@ export function createConnectRequests(deps: ConnectRequestDeps) {
       (r) =>
         r.type === "CONNECT" &&
         r.origin === req.origin &&
-        typeof r.windowId === "number" &&
+        (r.approvalTabId !== undefined || r.toolbarWindowId !== undefined) &&
         req.createdAt - r.createdAt <= PENDING_REQUEST_TTL_MS,
     );
-    if (!open || !(await deps.focusWindow(open.windowId!))) return null;
+    if (!open || (open.approvalTabId !== undefined && !await deps.focusTab(open.approvalTabId))) return null;
 
     const tabIds = new Set(open.joinedTabIds);
     if (typeof req.sourceTabId === "number" && req.sourceTabId !== open.sourceTabId) {
       tabIds.add(req.sourceTabId);
     }
-    // Null once it has been answered: this caller then needs its own window.
+    // Null once it has been answered: this caller then needs its own surface.
     const joined = await deps.store.update(open.id, { joinedTabIds: [...tabIds] });
     return joined ? open.id : null;
   }
@@ -51,7 +51,7 @@ export function createConnectRequests(deps: ConnectRequestDeps) {
     request(req: PendingRequest): Promise<string> {
       const { origin } = req;
       const run = () => joinOrOpen(req);
-      // One at a time per origin, so a burst can't all miss the first window.
+      // One at a time per origin, so a burst can't all miss the first surface.
       const next = (lastByOrigin.get(origin) ?? Promise.resolve()).then(run, run);
       lastByOrigin.set(origin, next);
       const forget = () => {

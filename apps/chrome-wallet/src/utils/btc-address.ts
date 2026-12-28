@@ -14,8 +14,8 @@ function ensureEccLib() {
 }
 
 /**
- * Drop whitespace, including the groups of four the receive screen
- * inserts for display. A pasted `bc1p qwer ...` is the same address
+ * Drop whitespace, including the groups of four some wallets
+ * insert for display. A pasted `bc1p qwer ...` is the same address
  * as `bc1pqwer...`; bitcoinjs will not decode the spaced form.
  */
 export function normalizeBtcAddress(input: string): string {

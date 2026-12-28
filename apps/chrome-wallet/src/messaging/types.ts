@@ -72,7 +72,15 @@ export interface SignArchMessageHashMessage extends BaseMessage {
    * Validated server-side; non-hex / wrong-length rejects before the
    * popup opens.
    */
-  payload: { messageHashHex: string };
+  payload: {
+    messageHashHex: string;
+    /**
+     * Lowercase hex of `SanitizedMessageUtil.serialize(message)`, so the
+     * wallet can show what the transaction does. Refused unless it hashes
+     * to `messageHashHex`; without it the user is asked to sign blind.
+     */
+    messageHex?: string;
+  };
 }
 
 export interface SignPsbtMessage extends BaseMessage {
@@ -137,8 +145,10 @@ export interface PendingRequest {
   sourceTabId?: number;
   /** Other tabs whose `connect()` joined this request; they get the same answer. */
   joinedTabIds?: number[];
-  /** Popup window id created for this request; used by onRemoved auto-reject. */
-  windowId?: number;
+  /** A dedicated extension tab, or the action document in the source window. */
+  approvalTabId?: number;
+  toolbarWindowId?: number;
+  toolbarBound?: boolean;
   /** True when the user has previously granted blanket auto-approval for this method. */
   autoApproveAllowed?: boolean;
   /**

@@ -35,6 +35,29 @@ export function formatArchAmount(lamports: number | string): string {
   return (n / 1e9).toFixed(4);
 }
 
+/**
+ * A decimal amount for reading at a glance: grouped thousands, no
+ * trailing zeros, at most `maxFraction` places. Works on the digits, so
+ * nothing passes through a float, and it cuts rather than rounds: a
+ * balance never reads as more than it is. Text that isn't a plain
+ * number comes back unchanged.
+ *
+ *   formatAmountText("1250.0000")        → "1,250"
+ *   formatAmountText("0.24850000")       → "0.2485"
+ *   formatAmountText("0.000000001", 6)   → "<0.000001"
+ */
+export function formatAmountText(text: string, maxFraction = 8): string {
+  const match = /^([+-]?)(\d[\d,]*)(?:\.(\d*))?$/.exec(text.trim());
+  if (!match) return text;
+  const [, sign = "", whole = "", fraction = ""] = match;
+  const digits = whole.replace(/,/g, "").replace(/^0+(?=\d)/, "");
+  const shown = fraction.slice(0, maxFraction).replace(/0+$/, "");
+  if (digits === "0" && !shown && /[1-9]/.test(fraction)) {
+    return `<${maxFraction > 0 ? `0.${"0".repeat(maxFraction - 1)}` : ""}1`;
+  }
+  return `${sign}${digits.replace(/\B(?=(\d{3})+$)/g, ",")}${shown ? `.${shown}` : ""}`;
+}
+
 export function formatTokenAmount(amount: number, decimals: number): string {
   return (amount / Math.pow(10, decimals)).toLocaleString(undefined, {
     minimumFractionDigits: 0,

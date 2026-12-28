@@ -5,6 +5,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "../popup/App";
 import "../../src/styles/global.css";
+import "../../src/styles/wallet.css";
 import AppErrorBoundary from "../../src/components/AppErrorBoundary";
 import { applySystemThemeImmediately, bootstrapTheme } from "../../src/utils/theme";
 

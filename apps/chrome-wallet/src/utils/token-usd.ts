@@ -8,6 +8,11 @@
  * $1. The peg is read off the engine's canonical symbol rather than
  * the wallet's display symbol, because the display layer renames
  * BTC -> aBTC while the engine keeps "BTC" as the routing key.
+ * primeBTC and primeUSD are vault shares: their asset's price times what
+ * Arch Prime says one share is worth.
+ *
+ * ARCH has no market price. The wallet shows its balance and leaves it out
+ * of every total.
  *
  * Mints outside the registry return `null` — "we don't know what this
  * is worth" — which callers must keep distinct from a $0 valuation so
@@ -50,22 +55,22 @@ export function usdPerUnitForSymbol(
   return null;
 }
 
-/** The engine's canonical symbol for a mint, in hex or base58 form. */
-export function engineSymbolForMint(
-  mint: string,
-  network: NetworkId,
-): TokenSymbol | null {
-  return lookupKnownToken(mint, network)?.engineSymbol ?? null;
+/** The prices an account's holdings are valued with. */
+export interface UsdPrices {
+  /** Null while loading, when the feed is down, and on testnet. */
+  btcUsd: number | null;
+  /** Value of one vault share in its asset, by lowercase hex mint. */
+  shares: Record<string, number>;
 }
 
 /** USD value of one whole token of a known mint; null if unpriceable. */
-export function usdPerUnitForMint(
-  mint: string,
-  network: NetworkId,
-  btcUsd: number | null | undefined,
-): number | null {
-  const symbol = engineSymbolForMint(mint, network);
-  return symbol ? usdPerUnitForSymbol(symbol, btcUsd) : null;
+export function usdPerUnitForMint(mint: string, network: NetworkId, { btcUsd, shares }: UsdPrices): number | null {
+  const token = lookupKnownToken(mint, network);
+  if (!token) return null;
+  if (token.engineSymbol) return usdPerUnitForSymbol(token.engineSymbol, btcUsd);
+  const share = shares[token.mintHex];
+  const asset = token.shareOf && usdPerUnitForSymbol(token.shareOf, btcUsd);
+  return share && asset ? share * asset : null;
 }
 
 /**

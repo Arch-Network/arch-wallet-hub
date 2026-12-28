@@ -4,12 +4,9 @@ import {
   formatBaseUnits,
   formatSatsAsBtc,
   formatTokenAmountDisplay,
-  groupAddress,
+  splitAddressEnds,
 } from "../amount-display";
 import { U64_MAX } from "../u64-amount";
-
-const flat = (groups: ReturnType<typeof groupAddress>) =>
-  groups.map((runs) => runs.map((r) => (r.strong ? `[${r.text}]` : r.text)).join(""));
 
 describe("formatBaseUnits", () => {
   it("scales without rounding and trims trailing zeros", () => {
@@ -81,37 +78,24 @@ describe("formatTokenAmountDisplay", () => {
   });
 });
 
-describe("groupAddress", () => {
-  it("groups in fours and marks the first and last six characters", () => {
-    expect(flat(groupAddress("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"))).toEqual([
-      "[tb1q]",
-      "[w5]08",
-      "d6qe",
-      "jxtd",
-      "g4y5",
-      "r3za",
-      "rvar",
-      "y0c5",
-      "xw7k",
-      "[xpjz]",
-      "[sx]",
-    ]);
+describe("splitAddressEnds", () => {
+  it("separates the first and last six characters", () => {
+    expect(splitAddressEnds("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx")).toEqual({
+      start: "tb1qw5",
+      middle: "08d6qejxtdg4y5r3zarvary0c5xw7k",
+      end: "xpjzsx",
+    });
   });
 
-  it("round-trips the address exactly", () => {
-    const address = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
-    const joined = groupAddress(address)
-      .flat()
-      .map((r) => r.text)
-      .join("");
-    expect(joined).toBe(address);
-  });
+  it.each(["9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin", "abcdefghijklm", "abcdefghijkl", "abc", ""])(
+    "joins back to %j exactly",
+    (address) => {
+      const { start, middle, end } = splitAddressEnds(address);
+      expect(start + middle + end).toBe(address);
+    },
+  );
 
-  it("marks everything strong when the address is shorter than both ends", () => {
-    expect(flat(groupAddress("abcdefghij"))).toEqual(["[abcd]", "[efgh]", "[ij]"]);
-  });
-
-  it("returns no groups for an empty address", () => {
-    expect(groupAddress("")).toEqual([]);
+  it("keeps an address with no middle in one piece", () => {
+    expect(splitAddressEnds("abcdefghij")).toEqual({ start: "abcdefghij", middle: "", end: "" });
   });
 });

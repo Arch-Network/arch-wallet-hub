@@ -17,6 +17,7 @@ import { writeHubToken } from "../../utils/hub-session-store";
 import { generateRecoveryKeypair } from "../../crypto/turnkey-bundle";
 import {
   isInSidePanel,
+  isInToolbarPopup,
   isInStandalonePopupWindow,
   openWalletPopup,
 } from "../../utils/runtime-context";
@@ -40,6 +41,7 @@ import { passkeyUserName } from "../../session/passkey-webauthn";
 import RecoveryDisclosure from "../../components/RecoveryDisclosure";
 import RecoveryPhraseGrid from "../../components/RecoveryPhraseGrid";
 import { keepWalletWindowOpen } from "../../utils/wallet-autoclose";
+import BackBar from "../../components/BackBar";
 import ArchLogoAnimated from "../../components/ArchLogoAnimated";
 import SignalFieldCanvas from "../../components/motion/SignalFieldCanvas";
 import { usePointerGlow } from "../../components/motion/usePointerGlow";
@@ -455,10 +457,10 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           },
         });
         setError(
-          "Continue in the popup window to create a passkey. The side panel can't show passkey prompts.",
+          "Continue in the wallet tab to create a passkey. The side panel can't show passkey prompts.",
         );
       } catch (e: any) {
-        setError(e?.message || "Could not open the wallet popup");
+        setError(e?.message || "Could not open the wallet tab");
       }
       return;
     }
@@ -744,7 +746,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
     // opened with `focused: true`, so kicking the flow off from the
     // toolbar popup kills the popup's JS context mid-stream and
     // strands the user with no UI to land on after the wallet hub
-    // verifies. Rehost into a standalone Chrome popup window (same
+    // verifies. Rehost into a standalone Chrome wallet tab (same
     // pattern createNonCustodialWallet uses to escape the side panel
     // for passkey ceremonies) so the flow survives focus loss and
     // lands on /dashboard when it completes.
@@ -760,7 +762,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
             email: "",
             externalProvider,
             // password is intentionally omitted (see OnboardingHandoff
-            // comment); user re-types it in the popup window.
+            // comment); user re-types it in the wallet tab.
             wizardStep: lastWizardStep,
           } satisfies OnboardingHandoff,
         });
@@ -769,10 +771,10 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           query: { resumeOnboarding: handoffId },
         });
         setError(
-          "Continue in the popup window to finish connecting your wallet.",
+          "Continue in the wallet tab to finish connecting your wallet.",
         );
       } catch (e: any) {
-        setError(e?.message || "Could not open the wallet popup");
+        setError(e?.message || "Could not open the wallet tab");
       }
       return;
     }
@@ -953,10 +955,25 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   // double-prompt for the same decision.
 
   const chooseMethod = useCallback((method: "passkey" | "email" | "external" | "wallet" | "seed") => {
+    if (isInToolbarPopup() || (isInSidePanel() && method === "passkey")) {
+      void openWalletPopup({ path: addMode ? "/add-wallet" : "/", query: { setup: method } })
+        .catch(() => setError("Couldn't open the setup tab. Try again."));
+      return;
+    }
     setWizardMethod(method);
     setError(null);
     setWizardStep(1);
-  }, []);
+  }, [addMode]);
+
+  useEffect(() => {
+    const method = searchParams.get("setup");
+    if (secureLegacyState || isInToolbarPopup() || !method) return;
+    if (method !== "external" && method !== "passkey" && method !== "wallet" && method !== "email" && method !== "seed") return;
+    setWizardMethod(method);
+    setCreateChoice(method !== "external");
+    setWizardStep(1);
+    setSearchParams({}, { replace: true });
+  }, [secureLegacyState, searchParams, setSearchParams]);
 
   const goNext = useCallback(() => {
     setError(null);
@@ -990,10 +1007,10 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
           query: { resumeOnboarding: handoffId },
         });
         setError(
-          "Continue in the popup window to finish connecting your wallet.",
+          "Continue in the wallet tab to finish connecting your wallet.",
         );
       } catch (e: any) {
-        setError(e?.message || "Could not open the wallet popup");
+        setError(e?.message || "Could not open the wallet tab");
       }
       return;
     }
@@ -1433,7 +1450,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
       if (createChoice) return "Choose how you'll approve transactions from this wallet.";
       return addMode
         ? "Create a new wallet or connect one you already use."
-        : "Use Arch with the Bitcoin wallet you already trust, or create a new one.";
+        : "Manage ARCH, Arch tokens and Bitcoin in one place.";
     }
     if (wizardStep === 1) {
       if (wizardMethod === "external") return "Pick the wallet you already use.";
@@ -1451,6 +1468,8 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
   return (
     <div className="onboarding">
       {!onSeedStep && <SignalFieldCanvas />}
+      {/* Later steps have their own Back. */}
+      {addMode && wizardStep === 0 && !createChoice && <BackBar onBack={() => navigate("/settings/wallets")} />}
       <div className="onboarding-logo">
         <ArchLogoAnimated />
       </div>

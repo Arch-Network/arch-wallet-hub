@@ -132,7 +132,7 @@ async function renderHistory() {
 }
 
 const shownTxids = (el: HTMLElement) =>
-  [...el.querySelectorAll(".tx-activity-ref")].map((n) => n.textContent);
+  [...el.querySelectorAll<HTMLAnchorElement>("a.tx-row")].map((n) => n.href.split("/").pop());
 
 const button = (el: HTMLElement, text: string) =>
   [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
@@ -283,7 +283,7 @@ describe("History loading", () => {
     h.archFeed = async () => feedOf("tx-a-1");
 
     const el = await renderHistory();
-    button(el, "₿ Bitcoin")!.click();
+    button(el, "Bitcoin")!.click();
     await settle(20);
 
     expect(el.querySelector(".empty-state")?.textContent).toContain("No Bitcoin transactions");

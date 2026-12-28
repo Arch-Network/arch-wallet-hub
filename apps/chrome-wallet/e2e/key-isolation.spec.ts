@@ -162,14 +162,14 @@ test.describe("The key and recovery phrases stay in the service worker", () => {
     await popup.getByRole("button", { name: "Switch", exact: true }).click();
     await popup.getByRole("button", { name: "View previous address" }).click();
     await popup.goto(`${baseUrl}#/send`);
-    await popup.getByRole("button", { name: /bitcoin/i }).click();
+    await popup.locator(".send-asset-card", { hasText: "Bitcoin" }).click();
     await popup.getByPlaceholder(/^(bc|tb)1p…$/).fill(LEGACY_MAINNET_ADDRESS);
     await popup.getByPlaceholder("0.00").fill("0.0005");
     await popup.getByRole("button", { name: "Review" }).click();
     await popup.locator("button.btn-primary").last().click();
     await expect.poll(() => hub.broadcasts.length).toBe(1);
 
-    await popup.goto(`${baseUrl}#/settings`);
+    await popup.goto(`${baseUrl}#/settings/security`);
     await popup.getByRole("button", { name: "Show recovery phrase" }).click();
     await popup.locator("#show-phrase-password").fill("wrong-password");
     await popup.getByRole("button", { name: "Show phrase" }).click();
@@ -183,6 +183,7 @@ test.describe("The key and recovery phrases stay in the service worker", () => {
     await expect(popup.getByRole("group", { name: "Recovery phrase" })).toContainText("about");
     await popup.getByRole("button", { name: "Hide recovery phrase" }).click();
 
+    await popup.goto(`${baseUrl}#/dashboard`);
     await popup.locator(".header-lock-btn").click();
     await expect(popup.locator("#unlock-password")).toBeVisible();
     expect(await sessionStorage()).toEqual({});
@@ -225,8 +226,9 @@ test.describe("The key and recovery phrases stay in the service worker", () => {
     });
 
     await stopServiceWorker(context, popup);
-    // The approval's click is what wakes the new worker.
-    await approval.getByRole("button", { name: "Approve" }).click();
+    // The approval's click wakes the new worker, unless a page's own check got
+    // there first and has already put the unlock screen in the button's place.
+    await approval.getByRole("button", { name: "Approve" }).click({ timeout: 5_000 }).catch(() => undefined);
     await expect(approval.locator("#unlock-password")).toBeVisible();
     await expect(popup.locator("#unlock-password")).toBeVisible();
     expect(await sessionStorage()).not.toHaveProperty("arch_wallet_unlocked");

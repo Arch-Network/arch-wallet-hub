@@ -527,11 +527,14 @@ export const walletVault = {
   },
 
   /**
-   * Record an approved connect. Keeps the origin's spending caps, also
-   * from before a disconnect, and without explicit `site.permissions` its
-   * other permissions too.
+   * Record an approved connect, and make the account it was approved for
+   * the active one: a site can't sign with any other. Keeps the origin's
+   * spending caps, also from before a disconnect, and without explicit
+   * `site.permissions` its other permissions too. Resolves with whether
+   * the active account changed.
    */
-  async connectSite(origin: string, site: ConnectedSite): Promise<void> {
+  async connectSite(origin: string, site: ConnectedSite): Promise<boolean> {
+    let switched = false;
     await updateState((state) => {
       const permissions = permissionsForConnect({
         supplied: site.permissions,
@@ -539,8 +542,14 @@ export const walletVault = {
         retainedCaps: state.disconnectedSiteCaps?.[origin],
       });
       state.connectedSites[origin] = { ...site, permissions };
+      // One write, so the site never hears that its account isn't active.
+      if (state.activeAccountId !== site.accountId && state.accounts.some((a) => a.id === site.accountId)) {
+        state.activeAccountId = site.accountId;
+        switched = true;
+      }
       if (state.disconnectedSiteCaps) delete state.disconnectedSiteCaps[origin];
     });
+    return switched;
   },
 
   /** Everything but the spending caps, which need the password: `setSiteSpendingCaps`. */

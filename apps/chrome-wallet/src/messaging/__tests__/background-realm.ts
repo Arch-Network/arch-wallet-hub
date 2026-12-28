@@ -15,11 +15,13 @@ const event = () => {
 export async function bootBackground(state: StoredState, tabs: object[] = []) {
   const onMessage = event();
   const onAlarm = event();
-  const onWindowRemoved = event();
+  const onTabRemoved = event();
   const onIdleState = event();
   const alarms = new Map<string, { name: string; scheduledTime: number }>();
   const sendToTab = vi.fn(async (_tabId: number, _message: any): Promise<unknown> => undefined);
   let windows = 0;
+  // Give each approval tab its own test window with a distinct browser ID.
+  const opened = new Map<number, { url: string; windowId: number }>();
   Object.assign(chrome, {
     action: { onClicked: event(), setPopup: async () => {} },
     alarms: {
@@ -34,6 +36,7 @@ export async function bootBackground(state: StoredState, tabs: object[] = []) {
       id: "ext",
       getURL: (path: string) => `chrome-extension://ext${path}`,
       onMessage,
+      onConnect: event(),
       onInstalled: event(),
       getPlatformInfo: async () => ({}),
     },
@@ -43,11 +46,20 @@ export async function bootBackground(state: StoredState, tabs: object[] = []) {
       get: async () => ({}),
       update: async () => ({}),
       remove: async () => {},
-      onRemoved: onWindowRemoved,
+      onRemoved: event(),
     },
     tabs: {
       query: async () => tabs,
-      get: async (id: number) => ({ id, status: "complete" }),
+      create: async ({ url }: { url: string }) => {
+        const id = ++windows;
+        const tab = { id, url, windowId: 1000 + id };
+        opened.set(id, tab);
+        return tab;
+      },
+      onRemoved: onTabRemoved,
+      remove: async (id: number) => opened.delete(id),
+      update: async (id: number) => ({ id }),
+      get: async (id: number) => ({ id, status: "complete", ...opened.get(id) }),
       onUpdated: { addListener() {}, removeListener() {} },
       sendMessage: sendToTab,
     },
@@ -62,12 +74,12 @@ export async function bootBackground(state: StoredState, tabs: object[] = []) {
 
   const send = (message: object, sender: object) =>
     new Promise<any>((resolve) => onMessage.listeners[0](message, sender, resolve));
-  /** From a wallet page: the toolbar popup, or the window `windowId`. */
-  const fromApprove = (message: object, windowId?: number) =>
+  /** From the toolbar popup or a dedicated approval tab. */
+  const fromApprove = (message: object, approvalTabId?: number) =>
     send(message, {
       id: "ext",
       url: "chrome-extension://ext/popup.html",
-      ...(windowId !== undefined && { tab: { id: 900 + windowId, windowId } }),
+      ...(approvalTabId !== undefined && { tab: { id: approvalTabId, windowId: opened.get(approvalTabId)?.windowId } }),
     });
   /** The answer the worker pushed to the tab for `requestId`. */
   const answerTo = async (requestId: string) => {
@@ -89,6 +101,12 @@ export async function bootBackground(state: StoredState, tabs: object[] = []) {
     /** The computer going idle, locking its screen, or coming back. */
     idleState: (state: "idle" | "locked" | "active") => onIdleState.listeners[0](state),
     runAlarm: (name: string) => onAlarm.listeners[0]({ name }),
-    closeWindow: (windowId: number) => onWindowRemoved.listeners[0](windowId),
+    closeWindow: async (windowId: number) => {
+      for (const [id, tab] of opened) {
+        if (tab.windowId !== windowId) continue;
+        opened.delete(id);
+        await onTabRemoved.listeners[0](id, { windowId, isWindowClosing: true });
+      }
+    },
   };
 }

@@ -51,7 +51,7 @@
   --color-primary: #e8590c;
   --color-primary-hover: #cf4f0a;
   --color-primary-tint: #fcefe7; /* MAX tag / accent fill on light */
-  --color-positive: #147538;
+  --color-positive: #0c8447;
   --color-negative: #dc2626;
   --color-warning: #e6a817; /* icons, borders, tints only; never text */
   --color-btc: #f7931a;
@@ -68,7 +68,7 @@
   --color-primary-chip-text: #9a3408; /* on primary tints */
 
   /* ---- Primary CTA ink + disabled controls (light) ---- */
-  --color-cta: #16161a;
+  --color-cta: #141414;
   --color-cta-hover: #27272d;
   --color-on-cta: #ffffff;
   --color-disabled-bg: #e4e4e7;
@@ -76,9 +76,9 @@
   --color-disabled-border: #d6d6da;
 
   /* ---- Surfaces (light) ---- */
-  --surface-app: #f2f2f2;
+  --surface-app: #f7f7f8;
   --surface-card: #ffffff;
-  --surface-header: #ffffff;
+  --surface-header: #f7f7f8;
   --surface-subtle: #e8e8ec;
   --surface-input: #f4f4f6;
 
@@ -88,8 +88,8 @@
   --segment-thumb-border: rgba(22, 22, 26, 0.08);
 
   /* ---- Text (light) ---- */
-  --text-primary: #16161a;
-  --text-secondary: #5c5c64;
+  --text-primary: #141414;
+  --text-secondary: #555556;
   --text-muted: #67676f;
   --text-placeholder: #b0b0b8;
   --text-disabled: #c4c4cb;
@@ -152,7 +152,7 @@
   --color-primary: #f2640f; /* warmed accent per handoff dark mockups */
   --color-primary-hover: #ff7a2e;
   --color-primary-tint: #2a1a10;
-  --color-positive: #16a34a;
+  --color-positive: #34d17c;
 
   --color-primary-text: #f2640f;
   --color-warning-text: #e6a817;
@@ -163,7 +163,7 @@
   --color-btc-text: #f7931a;
   --color-primary-chip-text: #ff7a2e;
 
-  --color-cta: #f3f2ee;
+  --color-cta: #f3f3f3;
   --color-cta-hover: #dedcd6;
   --color-on-cta: #16161a;
   --color-disabled-bg: #222226;
@@ -174,14 +174,14 @@
   --segment-thumb: #2e2e34;
   --segment-thumb-border: #3c3c44;
 
-  --surface-app: #0d0d0f;
-  --surface-card: #16161a;
-  --surface-header: #121214;
+  --surface-app: #070708;
+  --surface-card: #181819;
+  --surface-header: #070708;
   --surface-subtle: #1c1c20;
   --surface-input: #1c1c20;
 
-  --text-primary: #f3f2ee;
-  --text-secondary: #a1a1a9;
+  --text-primary: #f3f3f3;
+  --text-secondary: #a7a7a8;
   --text-muted: #85858e;
   --text-placeholder: #6e6e76;
   --text-disabled: #4a4a52;
@@ -213,15 +213,7 @@
 
 html, body, #root {
   width: 400px;
-  /* Chrome extension popups have a per-OS height cap, often ~580-600px.
-     Declaring 640px gets clipped on macOS / older Chrome and chops off
-     the bottom NavBar. 600px sits safely under every supported cap.
-     The standalone approve windows we open via chrome.windows.create()
-     still pass 640 explicitly because those are real OS windows. */
   height: 600px;
-  /* Phase 2.8: allow long content to scroll instead of being clipped.
-     The fixed height is preserved (Chrome popups won't grow regardless),
-     but anything taller than 600px is now reachable. */
   overflow: hidden;
   font-family: var(--font-body);
   background: var(--bg-primary);
@@ -243,18 +235,14 @@ html, body, #root {
   -webkit-overflow-scrolling: touch;
 }
 
-/* Fluid surfaces fill their container: the side panel, and the popup
-   window opened from the toolbar. The 400×600 rule above is only the
-   fallback when this attribute is absent. */
+/* Wallet tabs and side panels fill the available space. */
 html[data-layout="fluid"],
 html[data-layout="fluid"] body,
 html[data-layout="fluid"] #root {
   width: 100%;
   min-width: 320px;
   max-width: 100%;
-  /* 100% of the window, not 100vh. A viewport-height page makes Chrome
-     grow a popup window to fit the document, which fights dragging. */
-  height: 100%;
+  height: 100vh;
   overflow: hidden;
 }
 
@@ -318,77 +306,6 @@ a {
   position: relative;
 }
 
-.sidepanel-default-toast {
-  position: absolute;
-  bottom: 72px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 80;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  width: min(680px, calc(100% - 32px));
-  padding: 12px 14px;
-  border: 1px solid var(--border-card);
-  border-radius: var(--radius-chip);
-  background: var(--surface-card);
-  box-shadow: var(--shadow-pop);
-  color: var(--text-primary);
-}
-
-.sidepanel-default-toast-icon {
-  flex: 0 0 18px;
-  width: 18px;
-  height: 18px;
-  border: 2px solid currentColor;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1;
-  margin-top: 2px;
-}
-
-.sidepanel-default-toast-copy {
-  flex: 1;
-  font-size: 14px;
-  line-height: 1.45;
-}
-
-.sidepanel-default-toast-copy button {
-  padding: 0;
-  border: 0;
-  border-bottom: 1px solid currentColor;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-decoration: none;
-}
-
-.sidepanel-default-toast-copy button:disabled {
-  opacity: 0.65;
-  cursor: wait;
-}
-
-.sidepanel-default-toast-close {
-  flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 24px;
-  line-height: 20px;
-}
-
-.sidepanel-default-toast-close:hover {
-  background: var(--surface-subtle);
-  color: var(--text-primary);
-}
-
 /* A passkey ceremony is open in its own window (PasskeyWaitBanner). */
 .passkey-wait {
   position: fixed;
@@ -448,10 +365,6 @@ a {
     overflow-y: auto;
   }
 
-  html[data-layout="fluid"] .app-nav {
-    display: none;
-  }
-
   /* Body breathing room: the side panel can be much taller and wider than
      the popup, so let content use it. Horizontal padding slimmed from 24
      to 16 -- the cards inside provide their own visual containment. */
@@ -499,99 +412,8 @@ a {
     font-size: 15px;
   }
 
-  html[data-layout="fluid"] .section-title {
-    font-size: 14px;
-    margin-bottom: 14px;
-    letter-spacing: 0.1em;
-  }
-
   html[data-layout="fluid"] .section {
     margin-bottom: 28px;
-  }
-
-  /* Hero balance card -- spans the full main column width because
-     .app-body-full (Dashboard route) has zero padding/max-width.
-     Other routes still get -20/-24 break-out margins from the popup
-     defaults further down the file, which compose correctly here. */
-  html[data-layout="fluid"] .balance-hero {
-    margin: 0 0 24px;
-    padding: 56px 48px 48px;
-    border-radius: 0;
-  }
-
-  html[data-layout="fluid"] .balance-amount {
-    font-size: 52px;
-    margin-bottom: 10px;
-    letter-spacing: -0.02em;
-  }
-
-  html[data-layout="fluid"] .balance-label {
-    font-size: 15px;
-    gap: 8px;
-  }
-
-  /* Inner content cap on dashboard. Wider than other routes (920px)
-     so the 2-col grid below has plenty of room to breathe. Slimmer
-     horizontal gutter so rows fill more of the column. */
-  html[data-layout="fluid"] .dashboard-shell {
-    max-width: 920px;
-    margin: 0 auto;
-    padding: 0 16px 32px;
-    width: 100%;
-  }
-
-  html[data-layout="fluid"] .action-bar {
-    gap: 12px;
-    padding: 0 0 20px;
-  }
-
-  html[data-layout="fluid"] .action-btn {
-    padding: 16px 14px 14px;
-    font-size: 14px;
-  }
-
-  /* Portfolio asset rows (Dashboard). The Send asset picker reuses
-     .asset-row inside its own cards, so we scope out .send-asset-row
-     to keep those picker rows compact. */
-  html[data-layout="fluid"] .asset-row:not(.send-asset-row) {
-    padding: 18px 4px;
-    gap: 18px;
-  }
-
-  /* BTC row stacks vertically; the head supplies its own gap and the
-     breakdown its own margin, so cancel the row-level gap here. */
-  html[data-layout="fluid"] .asset-row.btc-row {
-    gap: 0;
-  }
-
-  html[data-layout="fluid"] .btc-row-head {
-    gap: 18px;
-  }
-
-  html[data-layout="fluid"] .send-asset-row {
-    gap: 14px;
-  }
-
-  html[data-layout="fluid"] .asset-icon {
-    width: 48px;
-    height: 48px;
-    font-size: 21px;
-  }
-
-  html[data-layout="fluid"] .asset-name {
-    font-size: 17px;
-  }
-
-  html[data-layout="fluid"] .asset-sub {
-    font-size: 13px;
-  }
-
-  html[data-layout="fluid"] .asset-balance {
-    font-size: 18px;
-  }
-
-  html[data-layout="fluid"] .asset-balance-usd {
-    font-size: 13px;
   }
 
   html[data-layout="fluid"] .btc-breakdown-label {
@@ -600,19 +422,6 @@ a {
 
   html[data-layout="fluid"] .btc-breakdown-value {
     font-size: 13px;
-  }
-
-  /* Activity rows in the recent activity card */
-  html[data-layout="fluid"] .tx-activity-label {
-    font-size: 15px;
-  }
-
-  html[data-layout="fluid"] .tx-activity-meta {
-    font-size: 12px;
-  }
-
-  html[data-layout="fluid"] .tx-activity-amount {
-    font-size: 15px;
   }
 }
 
@@ -702,25 +511,6 @@ a {
   text-align: center;
 }
 
-.app-header {
-  flex-shrink: 0;
-  padding: 0;
-  background: var(--surface-header);
-  border-bottom: 1px solid var(--border-divider);
-  position: relative;
-  /* No overflow:hidden here — popovers (e.g. the network switcher dropdown)
-     anchor to elements inside the header and need to render below it. */
-  z-index: 20;
-}
-
-.header-inner {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 14px 14px;
-}
-
 .header-brand {
   display: flex;
   align-items: center;
@@ -760,74 +550,6 @@ a {
   }
 }
 
-.header-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  min-width: 0;
-}
-
-.header-lock-btn {
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  border-radius: 10px;
-  background: var(--surface-card);
-  border: 1px solid var(--border-card);
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
-  flex-shrink: 0;
-}
-
-.header-lock-btn:hover {
-  background: var(--surface-subtle);
-  border-color: var(--border-field);
-}
-
-/* Header account switcher: names the active wallet and its signer. */
-.account-switcher {
-  display: inline-flex;
-  min-width: 0;
-}
-
-.account-switcher-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 34px;
-  padding: 4px 8px 4px 10px;
-  border-radius: var(--radius-pill);
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-card);
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.account-switcher-btn:hover,
-.account-switcher-btn[aria-expanded="true"] {
-  border-color: var(--border-field);
-}
-
-.account-switcher-label {
-  min-width: 0;
-  max-width: 96px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-html[data-layout="fluid"] .account-switcher-label {
-  max-width: 200px;
-}
-
 /* Below the 400px popup width only the side panel renders, and Chrome's
    side panel header already names the extension. Give the room to the
    network and account controls. */
@@ -835,11 +557,6 @@ html[data-layout="fluid"] .account-switcher-label {
   .header-brand {
     display: none;
   }
-}
-
-.account-switcher-caret {
-  flex-shrink: 0;
-  opacity: 0.7;
 }
 
 .signer-badge {
@@ -871,50 +588,6 @@ html[data-layout="fluid"] .account-switcher-label {
   color: var(--text-secondary);
 }
 
-.account-menu {
-  min-width: 280px;
-  max-height: 440px;
-  overflow-y: auto;
-}
-
-.account-menu-current {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  padding: 8px 10px 10px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid var(--border-divider);
-}
-
-.account-menu-current-label {
-  width: 100%;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-}
-
-.account-menu-current-value {
-  font-size: 12px;
-  color: var(--text-primary);
-}
-
-.account-menu-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.account-menu-actions {
-  display: flex;
-  justify-content: space-between;
-  padding: 6px 10px 2px;
-  margin-top: 4px;
-  border-top: 1px solid var(--border-divider);
-}
-
 .app-body {
   flex: 1;
   overflow-y: auto;
@@ -924,74 +597,6 @@ html[data-layout="fluid"] .account-switcher-label {
 }
 
 /* ═══════════════════ Bottom Nav ═══════════════════ */
-
-.app-nav {
-  display: flex;
-  background: var(--bg-secondary);
-  border-top: 1px solid var(--border-primary);
-  flex-shrink: 0;
-  padding: 8px 0 6px;
-}
-
-.app-nav button {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 4px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  transition: color 0.2s;
-  position: relative;
-}
-
-.app-nav button.active {
-  color: var(--text-primary);
-  font-weight: 700;
-}
-
-@media (max-width: 380px) {
-  .app-nav button {
-    font-size: 11px;
-    letter-spacing: 0;
-    padding-inline: 2px;
-  }
-}
-
-.app-nav button.active::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 22px;
-  height: 3px;
-  border-radius: 0 0 2px 2px;
-  background: var(--color-brand);
-}
-
-.app-nav button:hover {
-  color: var(--text-primary);
-}
-
-.nav-icon {
-  font-size: 24px;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 26px;
-  transition: transform 0.15s ease;
-}
-
-.app-nav button:active .nav-icon {
-  transform: scale(0.9);
-}
 
 /* ═══════════════════ Cards ═══════════════════ */
 
@@ -1157,22 +762,13 @@ html[data-layout="fluid"] .account-switcher-label {
 
 /* ═══════════════════ Inputs ═══════════════════ */
 
-.input-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 12px;
-}
-
 .input-label {
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 550;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
 }
 
-.input, .input-field {
+.input {
   padding: 11px 14px;
   background: var(--surface-card);
   border: 1px solid var(--border-input);
@@ -1183,79 +779,16 @@ html[data-layout="fluid"] .account-switcher-label {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
-.input:focus, .input-field:focus {
+.input:focus {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 3px var(--color-primary-tint);
 }
 
-.input::placeholder, .input-field::placeholder {
+.input::placeholder {
   color: var(--text-placeholder);
 }
 
 /* ═══════════════════ Balance Hero ═══════════════════ */
-
-.balance-hero {
-  text-align: center;
-  padding: 18px 16px 16px;
-  margin: -14px -14px 10px;
-  position: relative;
-  overflow: hidden;
-  background: var(--hero-band-bg);
-}
-
-.balance-hero > * {
-  position: relative;
-  z-index: 1;
-}
-
-/* Balance figure is Hanken Grotesk (not the display serif): heavy weight,
-   tight tracking, tabular numerics so digits don't jitter on refresh. */
-.balance-amount {
-  font-family: var(--font-body);
-  font-size: 40px;
-  font-weight: 800;
-  color: var(--text-primary);
-  margin-bottom: 6px;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
-.balance-label {
-  font-size: 12px;
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-/* BTC amounts and status text run longer than a dollar figure. */
-.balance-hero[data-unit="text"] .balance-amount {
-  font-size: 30px;
-}
-
-.balance-hero[data-tone="unavailable"] .balance-amount {
-  font-size: 22px;
-  color: var(--text-secondary);
-}
-
-.balance-hero[data-tone="test"] .balance-label {
-  color: var(--color-warning-text);
-}
-
-.balance-notes {
-  list-style: none;
-  margin: 6px 0 0;
-  font-size: 11px;
-  color: var(--text-muted);
-  line-height: 1.5;
-}
-
-.balance-retry {
-  margin-top: 10px;
-}
 
 .refresh-btn {
   background: none;
@@ -1288,88 +821,6 @@ html[data-layout="fluid"] .account-switcher-label {
 }
 
 /* ═══════════════════ Action Bar ═══════════════════ */
-
-.action-bar {
-  display: flex;
-  gap: 8px;
-  padding: 0 0 12px;
-}
-
-.action-btn {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 6px 10px;
-  background: var(--surface-card);
-  border: 1px solid var(--border-card);
-  border-radius: var(--radius-tile);
-  box-shadow: var(--surface-machined-shadow);
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 600;
-  transition: border-color 0.15s, box-shadow 0.2s;
-}
-
-.action-btn:hover:not(:disabled) {
-  border-color: var(--border-field);
-  box-shadow: var(--surface-machined-shadow-hover);
-}
-
-.action-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.action-btn-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--surface-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.action-btn-icon svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 2;
-}
-
-/* One solid brand badge per screen: Receive, as on app.arch.network. */
-.action-btn-primary .action-btn-icon {
-  background: var(--color-brand);
-  color: #ffffff;
-}
-
-/* Secondary destinations (test funding, names, token list) kept out of
-   the primary Send / Receive / Swap row. */
-.dashboard-links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin: 0 0 14px;
-}
-
-.dashboard-links .link-btn {
-  min-height: 28px;
-  padding: 0 12px;
-  background: var(--surface-card);
-  border: 1px solid var(--border-card);
-  border-radius: 999px;
-  color: var(--text-secondary);
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
-}
-
-.dashboard-links .link-btn:hover:not(:disabled) {
-  text-decoration: none;
-  border-color: var(--border-field);
-  background: var(--surface-subtle);
-  color: var(--text-primary);
-}
 
 .link-btn {
   background: none;
@@ -1418,121 +869,6 @@ html[data-layout="fluid"] .account-switcher-label {
 }
 
 /* ═══════════════════ Asset Rows ═══════════════════ */
-
-.asset-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border-divider);
-}
-
-.asset-row:last-child {
-  border-bottom: none;
-}
-
-/* Clickable asset rows (runes today; deep-link into a send/detail
-   flow). Subtle hover so the affordance reads without being noisy. */
-.asset-row.clickable {
-  cursor: pointer;
-}
-
-/* Hover surface for tappable rows. It bleeds past the text into the
-   card padding, and sits behind the row so nothing reflows. */
-.asset-row.clickable,
-.tx-row-link {
-  position: relative;
-  isolation: isolate;
-}
-
-.asset-row.clickable::before,
-.tx-row-link::before {
-  content: "";
-  position: absolute;
-  inset: 3px -8px 4px;
-  z-index: -1;
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text-primary) 5%, transparent);
-  opacity: 0;
-  transition: opacity 0.16s ease, background 0.1s ease;
-}
-
-.asset-row.clickable:hover::before,
-.tx-row-link:hover::before {
-  opacity: 1;
-}
-
-.asset-row.clickable:active::before,
-.tx-row-link:active::before {
-  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-}
-
-/* Unified holdings list -- reuses the base .card chrome; every child
-   is a shared .asset-row (or .token-more-row) so the dashboard reads
-   as one continuous list rather than a stack of per-asset boxes. The
-   rows supply the vertical rhythm, so the card adds little of its own. */
-.card.holdings {
-  padding: 2px 14px;
-}
-
-/* Keep the collectibles thumbnail strip clear of the trailing chevron. */
-.card.holdings .collectibles-row .inscription-gallery-thumbs {
-  margin-right: 2px;
-}
-
-/* ── Inscription gallery (Ordinals section) ── */
-.inscription-gallery-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.inscription-gallery-meta {
-  flex: 1;
-  min-width: 0;
-}
-
-.inscription-gallery-thumbs {
-  display: flex;
-  gap: 6px;
-  flex-shrink: 0;
-  flex-wrap: nowrap;
-}
-
-.inscription-gallery-more {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-chip);
-  background: var(--surface-card);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-/* Dashboard Ordinals row is a tap-through into the Collectibles
-   page. The chevron telegraphs that; hover tints like other
-   clickable asset rows. */
-.inscription-gallery-row.clickable {
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-  transition: background 0.15s;
-}
-
-.inscription-gallery-row.clickable:hover {
-  background: color-mix(in srgb, var(--color-primary) 6%, transparent);
-}
-
-.inscription-gallery-chevron {
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
 
 /* ═══════════════════ Collectibles page ═══════════════════ */
 
@@ -1716,12 +1052,6 @@ html[data-layout="fluid"] .account-switcher-label {
   font-family: var(--font-mono);
 }
 
-.collectible-detail-hint {
-  font-size: 11px;
-  color: var(--text-muted);
-  text-align: center;
-}
-
 .empty-state-title {
   font-size: 14px;
   font-weight: 600;
@@ -1731,114 +1061,6 @@ html[data-layout="fluid"] .account-switcher-label {
 .empty-state-sub {
   font-size: 12px;
   color: var(--text-muted);
-}
-
-.asset-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 17px;
-  font-weight: 700;
-  flex-shrink: 0;
-}
-
-.asset-icon.btc {
-  background: rgba(247, 147, 26, 0.15);
-  color: var(--color-btc-text);
-  border: 1px solid rgba(247, 147, 26, 0.2);
-}
-
-.asset-icon.arch {
-  background: color-mix(in srgb, var(--color-brand) 12%, transparent);
-  color: var(--color-brand);
-  border: 1px solid color-mix(in srgb, var(--color-brand) 20%, transparent);
-}
-
-.asset-icon.apl {
-  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
-  color: var(--color-primary-text);
-  border: 1px solid color-mix(in srgb, var(--color-primary) 20%, transparent);
-}
-
-/* Rune leading icon. Renders the rune symbol glyph; shares the gold
-   token palette but with a slightly cooler tint so runes read as a
-   distinct asset class from APL tokens in the unified list. */
-.asset-icon.rune {
-  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
-  color: var(--color-primary-text);
-  border: 1px solid color-mix(in srgb, var(--color-primary) 18%, transparent);
-  font-size: 14px;
-}
-
-/* Collectibles leading icon (stacked-squares glyph). Aligns the
-   Ordinals summary row to the same 36px icon column as every other
-   holdings row. */
-.asset-icon.collectibles {
-  background: rgba(126, 184, 218, 0.1);
-  color: var(--arch-blue);
-  border: 1px solid rgba(126, 184, 218, 0.18);
-}
-
-.asset-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.asset-name {
-  font-weight: 600;
-  font-size: 14px;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.asset-sub {
-  font-size: 11px;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.asset-balance-group {
-  text-align: right;
-  flex-shrink: 0;
-  max-width: 45%;
-  min-width: 0;
-}
-
-.asset-balance {
-  font-weight: 600;
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 14px;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/*
- * Bitcoin asset row. Unlike the other (single-line) asset rows, BTC
- * carries a confirmed / pending / locked breakdown. To keep that
- * legible we stack a headline row over a labeled breakdown block,
- * separated by a hairline. Scoped to .btc-row so the shared
- * .asset-* rows (Arch, runes, tokens) keep their compact layout.
- */
-.asset-row.btc-row {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
-}
-
-.btc-row-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
 }
 
 .btc-breakdown {
@@ -1884,134 +1106,21 @@ html[data-layout="fluid"] .account-switcher-label {
   color: var(--color-warning-text);
 }
 
-/*
- * Locked sats (inscriptions / rune balances). Muted, with a help
- * cursor on the row to surface the tooltip explaining why these
- * outputs are excluded from BTC sends.
- */
-.btc-breakdown-row.is-locked {
-  cursor: help;
-}
-
-.btc-breakdown-row.is-locked .btc-breakdown-value {
-  color: var(--text-muted);
-  font-weight: 400;
-}
-
 .btc-breakdown-note {
   font-size: 11px;
   line-height: 1.4;
   color: var(--text-muted);
 }
 
-.asset-balance.is-unavailable {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-muted);
-}
-
 /* ═══════════════════ Send Asset Picker ═══════════════════ */
-
-.send-asset-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-/* Form steps (2 = compose, 3 = review, 4 = result) self-cap so inputs
-   don't stretch awkwardly when the Send route runs at app-body-wide. */
-.send-form-shell {
-  max-width: 560px;
-  margin: 0 auto;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
 
 /* ═══════════════════ Shared Page Header ═══════════════════ */
 
-.page-header {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 4px;
-}
-
-.page-title {
-  font-family: var(--font-display);
-  font-size: 28px;
-  font-weight: 500;
-  margin: 0;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-}
-
 .page-subtitle {
+  margin-bottom: 12px;
   font-size: 13px;
   color: var(--text-muted);
   line-height: 1.45;
-}
-
-.back-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px 4px 4px;
-  margin-left: -4px;
-  border-radius: var(--radius-chip);
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  align-self: flex-start;
-  transition: color 0.18s ease, background 0.18s ease;
-}
-
-.back-link:hover {
-  color: var(--color-primary-text);
-  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
-}
-
-.back-link svg {
-  width: 14px;
-  height: 14px;
-}
-
-.back-link:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-/* Sticky back affordance. Shared by the back-only bar (BackBar) and
-   the back + centered-title header on the token pages, so both pin to
-   the top of the scrolling content while long lists scroll under them.
-   Negative margins cancel the .app-body gutter (14px top / 10px sides)
-   so the bar reads as a full-width strip with a hairline divider. */
-.back-bar,
-.token-list-header {
-  position: sticky;
-  /* Sticky offsets start inside the scroller's padding; without this the bar
-     stops a gutter short and content shows above it. */
-  top: calc(-1 * var(--body-gutter-y, 14px));
-  z-index: 30;
-  margin: calc(-1 * var(--body-gutter-y, 14px)) calc(-1 * var(--body-gutter-x, 10px)) 10px;
-  padding: 8px var(--body-gutter-x, 10px);
-  background: var(--surface-app);
-  border-bottom: 1px solid var(--border-primary);
-  isolation: isolate;
-}
-
-.back-bar {
-  display: flex;
-  align-items: center;
-}
-
-.back-bar.has-title {
-  min-height: 42px;
 }
 
 .back-bar-title {
@@ -2028,90 +1137,13 @@ html[data-layout="fluid"] .account-switcher-label {
   pointer-events: none;
 }
 
-.back-bar + .page-header {
-  padding-top: 12px;
-}
-
 @media (min-width: 720px) {
-  html[data-layout="fluid"] .page-title {
-    font-size: 26px;
-  }
   html[data-layout="fluid"] .page-subtitle {
     font-size: 14px;
   }
 }
 
 /* ═══════════════════ Send: Asset Summary Chip ═══════════════════ */
-
-.asset-summary-chip {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  background: var(--surface-card);
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-field);
-}
-
-.asset-summary-chip .asset-icon {
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-}
-
-.asset-summary-chip-info {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-}
-
-.asset-summary-chip-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-  line-height: 1.2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.asset-summary-chip-sub {
-  font-size: 11px;
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.asset-summary-chip-balance {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
-  min-width: 0;
-  max-width: 50%;
-}
-
-.asset-summary-chip-balance-label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--color-primary-text);
-}
-
-.asset-summary-chip-balance-value {
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-primary);
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 /* ═══════════════════ Send: Form Fields ═══════════════════ */
 
@@ -2129,11 +1161,9 @@ html[data-layout="fluid"] .account-switcher-label {
 }
 
 .form-field-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--color-primary-text);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .form-field-meta {
@@ -2367,59 +1397,6 @@ html[data-layout="fluid"] .account-switcher-label {
 
 /* ═══════════════════ Send: Review Card ═══════════════════ */
 
-.review-card {
-  display: flex;
-  flex-direction: column;
-  background: var(--surface-card);
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-card);
-  overflow: hidden;
-}
-
-.review-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--color-primary) 8%, transparent);
-}
-
-.review-row:last-child {
-  border-bottom: none;
-}
-
-.review-row-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-muted);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  flex-shrink: 0;
-  padding-top: 2px;
-}
-
-.review-row-value {
-  text-align: right;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
-}
-
-.review-row-primary {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-  word-break: break-all;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-variant-numeric: tabular-nums;
-}
-
 /* Compact inline icon used in the Send review row + anywhere a token
  * label needs a tiny visual mark without the full 36px asset-icon
  * circle. Mirrors the colour tokens used by `.asset-icon` so BTC stays
@@ -2446,81 +1423,6 @@ html[data-layout="fluid"] .account-switcher-label {
   background: color-mix(in srgb, var(--color-brand) 12%, transparent);
   color: var(--color-brand);
   border: 1px solid color-mix(in srgb, var(--color-brand) 20%, transparent);
-}
-
-.review-row-mono {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-primary);
-  word-break: break-all;
-}
-
-.review-row-sub {
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-}
-
-.review-section {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 16px;
-  background: var(--surface-subtle);
-  border-bottom: 1px solid color-mix(in srgb, var(--color-primary) 8%, transparent);
-}
-
-.review-section-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--color-primary-text);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  margin-bottom: 4px;
-}
-
-.review-section-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-}
-
-.review-section-row .label {
-  color: var(--text-muted);
-}
-
-.review-section-row .value {
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
-}
-
-.review-total-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 16px;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--color-primary) 12%, transparent) 0%, color-mix(in srgb, var(--color-primary) 8%, transparent) 100%);
-  border-top: 1px solid color-mix(in srgb, var(--color-primary) 18%, transparent);
-}
-
-.review-total-row .label {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-primary-text);
-}
-
-.review-total-row .value {
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--color-primary-text);
 }
 
 /* ═══════════════════ Send: Success Result ═══════════════════ */
@@ -2584,114 +1486,6 @@ html[data-layout="fluid"] .account-switcher-label {
   max-width: 100%;
 }
 
-@media (min-width: 720px) {
-  html[data-layout="fluid"] .send-asset-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 14px;
-  }
-  html[data-layout="fluid"] .send-asset-card {
-    min-height: 92px;
-  }
-  /* Inside a 2-col grid each card is ~280-310px wide; relax the right-side
-     balance column so the asset name has room to breathe. */
-  html[data-layout="fluid"] .send-asset-balance-wrap {
-    min-width: 0;
-    max-width: none;
-  }
-  html[data-layout="fluid"] .send-asset-balance {
-    font-size: 16px;
-  }
-}
-
-.send-asset-card {
-  width: 100%;
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease;
-}
-
-.send-asset-card:hover {
-  border-color: color-mix(in srgb, var(--color-primary) 42%, transparent);
-  background: var(--surface-card);
-  transform: translateY(-1px);
-}
-
-.send-asset-card-disabled,
-.send-asset-card:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.send-asset-card-disabled:hover,
-.send-asset-card:disabled:hover {
-  border-color: var(--border-primary);
-  background: var(--bg-card);
-  transform: none;
-}
-
-.send-asset-row {
-  border: none;
-  padding: 0;
-  align-items: center;
-}
-
-.send-asset-balance-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 2px;
-  min-width: 128px;
-  max-width: 158px;
-  margin-left: auto;
-  text-align: right;
-}
-
-.send-asset-balance-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--color-primary-text);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.send-asset-balance {
-  width: 100%;
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.15;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.send-asset-pending {
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.send-asset-pending.incoming {
-  color: var(--success);
-}
-
-.send-asset-pending.outgoing {
-  color: var(--color-warning-text);
-}
-
-.send-asset-usd {
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-
 @keyframes pulse-pending {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.5; }
@@ -2699,235 +1493,13 @@ html[data-layout="fluid"] .account-switcher-label {
 
 /* ═══════════════════ Page Width Helpers ═══════════════════ */
 
-/* Forms and dense content shouldn't sprawl across a wide side panel even
-   though the shell allows up to 880px. These helpers cap individual pages
-   without touching the dashboard's wider grid. */
-.page-narrow {
-  max-width: 520px;
-  margin: 0 auto;
-  width: 100%;
-}
-
-.page-medium {
-  max-width: 640px;
-  margin: 0 auto;
-  width: 100%;
-}
-
 /* ═══════════════════ Dashboard Grid ═══════════════════ */
-
-.dashboard-grid {
-  display: contents;
-}
-
-/* The asset column groups the per-class sections (Bitcoin / Arch /
-   Runes / Ordinals) so they stack as one unit. In the popup it's a
-   plain block; in the wide side panel it becomes the left grid
-   column (see below). */
-.dashboard-assets-col {
-  display: flex;
-  flex-direction: column;
-}
 
 /* Two-column layout once we have real space: the asset column on the
    left, Recent Activity on the right. The toolbar popup stays 400px
    and never reaches this; a resized popup window or side panel does. */
-@media (min-width: 880px) {
-  html[data-layout="fluid"] .dashboard-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 18px;
-    align-items: start;
-  }
-
-  html[data-layout="fluid"] .dashboard-grid > .section,
-  html[data-layout="fluid"] .dashboard-grid > .dashboard-assets-col {
-    margin-bottom: 0;
-  }
-}
-
-/* USD subtitle next to fiat-priced balances (BTC only today) */
-.asset-balance-usd {
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-top: 2px;
-}
 
 /* ═══════════════════ Transaction Rows ═══════════════════ */
-
-.tx-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--color-primary) 8%, transparent);
-}
-
-.tx-row:last-child {
-  border-bottom: none;
-}
-
-.tx-dir {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-}
-
-.tx-dir.outbound {
-  background: rgba(220, 38, 38, 0.12);
-  color: var(--color-negative-text);
-  border: 1px solid rgba(220, 38, 38, 0.15);
-}
-
-.tx-dir.inbound {
-  background: color-mix(in srgb, var(--color-positive) 12%, transparent);
-  color: var(--success);
-  border: 1px solid color-mix(in srgb, var(--color-positive) 15%, transparent);
-}
-
-.tx-dir.neutral {
-  background: rgba(247, 147, 26, 0.12);
-  color: var(--btc-orange);
-  border: 1px solid rgba(247, 147, 26, 0.18);
-}
-
-.tx-dir.arch {
-  background: color-mix(in srgb, var(--color-brand) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-brand) 20%, transparent);
-}
-
-.tx-dir.apl {
-  background: color-mix(in srgb, var(--color-usd) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-usd) 20%, transparent);
-}
-
-.tx-info {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.tx-direction-tag {
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.tx-amount-inline {
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.tx-amount-inline.inbound { color: var(--success); }
-.tx-amount-inline.outbound { color: var(--color-negative-text); }
-
-.tx-label {
-  font-size: 13px;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tx-time {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.tx-amount {
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  font-weight: 500;
-  text-align: right;
-}
-
-.tx-amount.outbound { color: var(--color-negative-text); }
-.tx-amount.inbound { color: var(--success); }
-
-/* Refreshed activity row used on the Dashboard */
-.tx-row-activity {
-  padding: 11px 0;
-}
-
-.tx-row-activity .tx-info {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.tx-activity-title {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-}
-
-.tx-activity-label {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tx-activity-amount {
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  font-weight: 600;
-  flex-shrink: 1;
-  min-width: 0;
-  max-width: 48%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tx-activity-amount.inbound { color: var(--success); }
-.tx-activity-amount.outbound { color: var(--color-negative-text); }
-
-.tx-activity-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.tx-activity-meta .tx-time {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.tx-activity-usd {
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.tx-activity-usd::before {
-  content: "\00b7";  /* middle dot */
-  margin-right: 6px;
-  opacity: 0.6;
-}
-
-.tx-activity-ref {
-  margin-left: auto;
-}
 
 /* ═══════════════════ Badges ═══════════════════ */
 
@@ -3071,10 +1643,8 @@ html[data-layout="fluid"] .account-switcher-label {
 
 .network-menu-header {
   padding: 6px 10px 4px;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-muted);
 }
 
@@ -3147,43 +1717,7 @@ html[data-layout="fluid"] .account-switcher-label {
 
 /* ═══════════════════ QR Container ═══════════════════ */
 
-.qr-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 20px;
-  background: #fff;
-  border-radius: var(--radius-md);
-}
-
 /* ═══════════════════ Receive Page (Redesigned) ═══════════════════ */
-
-.receive-page {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.receive-header {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.receive-title {
-  font-size: 22px;
-  font-weight: 600;
-  margin: 0;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
-}
-
-.receive-subtitle {
-  font-size: 13px;
-  color: var(--text-muted);
-  line-height: 1.45;
-}
 
 /* Asset selection: surface styles live under Segmented Control. */
 .receive-segmented {
@@ -3198,250 +1732,9 @@ html[data-layout="fluid"] .account-switcher-label {
   padding: 6px 14px;
 }
 
-.receive-segment-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-/* Main card holding QR + address */
-.receive-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 16px;
-  background: var(--surface-card);
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-popup);
-  position: relative;
-  overflow: hidden;
-}
-
-.receive-card::before {
-  /* Subtle accent halo behind the QR */
-  content: "";
-  position: absolute;
-  top: -40px;
-  left: 50%;
-  width: 280px;
-  height: 280px;
-  transform: translateX(-50%);
-  background: radial-gradient(circle at center, color-mix(in srgb, var(--color-primary) 16%, transparent) 0%, transparent 60%);
-  pointer-events: none;
-}
-
-.receive-qr-frame {
-  position: relative;
-  padding: 10px;
-  background: #ffffff;
-  border-radius: var(--radius-card);
-  box-shadow: var(--qr-bezel-shadow);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.receive-qr-frame svg {
-  display: block;
-}
-
-.receive-qr-skeleton {
-  width: 156px;
-  height: 156px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.06);
-  border-radius: var(--radius-chip);
-}
-
-.receive-meta {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  text-align: center;
-}
-
-.receive-meta-label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--color-primary-text);
-}
-
-.receive-meta-network {
-  font-size: 12px;
-  color: var(--text-muted);
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-.receive-address-card {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  background: var(--surface-subtle);
-  border: 1px solid color-mix(in srgb, var(--color-primary) 18%, transparent);
-  border-radius: var(--radius-input);
-  cursor: default;
-}
-
-.receive-address-text {
-  flex: 1;
-  min-width: 0;
-  word-break: break-all;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--text-primary);
-  letter-spacing: 0.02em;
-}
-
-.receive-address-copy {
-  flex-shrink: 0;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-primary) 28%, transparent);
-  color: var(--color-primary-text);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  transition: background 0.18s ease, border-color 0.18s ease;
-}
-
-.receive-address-copy:hover {
-  background: color-mix(in srgb, var(--color-primary) 20%, transparent);
-  border-color: color-mix(in srgb, var(--color-primary) 50%, transparent);
-  color: var(--color-primary-text);
-}
-
 .copy-btn-label {
   font-size: 12px;
   font-weight: 600;
-}
-
-.receive-price {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 6px 12px;
-  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
-  border-radius: var(--radius-pill);
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.receive-price-label {
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.receive-price-sep {
-  color: var(--text-muted);
-}
-
-.receive-price-value {
-  color: var(--color-primary-text);
-  font-weight: 700;
-}
-
-.receive-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  color: var(--text-muted);
-  font-size: 12px;
-  text-align: center;
-}
-
-.receive-warning {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: var(--radius-input);
-  font-size: 12px;
-  line-height: 1.5;
-  border: 1px solid color-mix(in srgb, var(--color-warning) 18%, transparent);
-  background: color-mix(in srgb, var(--color-warning) 6%, transparent);
-  color: var(--color-warning-text);
-}
-
-.receive-warning strong {
-  color: var(--text-primary);
-  font-weight: 700;
-}
-
-.receive-warning-icon {
-  flex-shrink: 0;
-  width: 18px;
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: color-mix(in srgb, var(--color-warning) 22%, transparent);
-  color: var(--color-warning-text);
-  border-radius: 50%;
-  font-weight: 800;
-  font-size: 11px;
-  line-height: 1;
-}
-
-.receive-hint {
-  font-size: 12px;
-  color: var(--text-muted);
-  line-height: 1.5;
-  padding: 0 4px;
-}
-
-.receive-card > .receive-address-text {
-  flex: none;
-  width: 100%;
-  text-align: center;
-}
-
-.copy-btn.receive-copy-full {
-  width: 100%;
-  min-height: 44px;
-  justify-content: center;
-  gap: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--color-cta);
-  color: var(--color-on-cta);
-}
-
-.copy-btn.receive-copy-full:hover {
-  background: var(--color-cta-hover);
-  color: var(--color-on-cta);
-}
-
-/* The green "copied" tick is too dim on the ink fill. */
-.copy-btn.receive-copy-full svg {
-  stroke: currentColor;
-}
-
-.receive-accepts {
-  font-size: 12px;
-  line-height: 1.5;
-  text-align: center;
-  color: var(--color-warning-text);
-}
-
-.receive-accepts strong {
-  color: var(--text-primary);
 }
 
 .receive-missing {
@@ -3453,21 +1746,6 @@ html[data-layout="fluid"] .account-switcher-label {
 }
 
 /* Wide-mode polish: larger title + a touch more breathing room on the card */
-@media (min-width: 720px) {
-  html[data-layout="fluid"] .receive-title {
-    font-size: 26px;
-  }
-  html[data-layout="fluid"] .receive-subtitle {
-    font-size: 14px;
-  }
-  html[data-layout="fluid"] .receive-card {
-    padding: 18px 20px;
-    gap: 12px;
-  }
-  html[data-layout="fluid"] .receive-address-text {
-    font-size: 13px;
-  }
-}
 
 /* ═══════════════════ Spinner ═══════════════════ */
 
@@ -3591,11 +1869,9 @@ html[data-layout="fluid"] .account-switcher-label {
 }
 
 .section-title {
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
   margin-bottom: 8px;
 }
 
@@ -3673,46 +1949,12 @@ html[data-layout="fluid"] .account-switcher-label {
   gap: 6px;
   padding: 5px 10px;
   background: var(--surface-subtle);
-  border: 1px solid color-mix(in srgb, var(--color-primary) 12%, transparent);
-  border-radius: 20px;
+  border-radius: var(--radius-input);
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-secondary);
   letter-spacing: 0.02em;
   white-space: nowrap;
-}
-
-button.address-chip-link {
-  cursor: pointer;
-  font: inherit;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--color-primary-text);
-  /* A .arch name has no length cap worth trusting in the header, and the
-     chip is `nowrap`, so an unbounded name widens the whole 400px popup
-     header. Ellipsize instead; the full name is in the title attribute. */
-  display: inline-block;
-  max-width: 110px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-button.address-chip-link:hover {
-  border-color: color-mix(in srgb, var(--color-primary) 35%, transparent);
-  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
-}
-
-.receive-meta-link {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  color: var(--color-primary-text);
-  cursor: pointer;
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  max-width: 100%;
-  overflow-wrap: anywhere;
 }
 
 .address-chip-wrap {
@@ -3742,18 +1984,12 @@ button.address-chip-link:hover {
     font-size: 12px;
     gap: 8px;
   }
-  html[data-layout="fluid"] button.address-chip-link {
-    max-width: 180px;
-  }
 }
 
 @media (min-width: 1000px) {
   html[data-layout="fluid"] .address-chip {
     padding: 8px 16px;
     font-size: 13px;
-  }
-  html[data-layout="fluid"] button.address-chip-link {
-    max-width: 260px;
   }
 }
 
@@ -3910,16 +2146,6 @@ button.address-chip-link:hover {
   box-shadow: var(--surface-machined-shadow);
 }
 
-.onboarding-section-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--color-primary-text);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  text-align: left;
-  margin: 2px 0 -4px;
-}
-
 .onboarding-field {
   display: flex;
   flex-direction: column;
@@ -3972,35 +2198,6 @@ button.address-chip-link:hover {
   flex-direction: column;
   gap: 8px;
   width: 100%;
-}
-
-/* Auth-method tip strip lives directly under the two CTAs.
-   Two columns of brief, parallel copy -- no full sentences --
-   so the eye can compare passkey vs email at a glance. */
-.onboarding-method-tip {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.onboarding-method-tip > div {
-  font-size: 11px;
-  color: var(--text-muted);
-  line-height: 1.45;
-  text-align: left;
-  padding: 8px 10px;
-  border-radius: var(--radius-chip);
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid var(--border-primary);
-}
-
-.onboarding-method-tip strong {
-  display: block;
-  color: var(--text-secondary);
-  font-weight: 600;
-  font-size: 11px;
-  margin-bottom: 2px;
 }
 
 .onboarding-fineprint {
@@ -4179,24 +2376,6 @@ button.address-chip-link:hover {
   flex: 1;
 }
 
-/* Skip link under the email step for passkey wallets. Visible
-   but quiet -- the user shouldn't accidentally click it, but it
-   shouldn't feel hidden either. */
-.onboarding-skip {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 12px;
-  cursor: pointer;
-  padding: 6px 4px;
-  text-decoration: underline;
-  align-self: center;
-}
-
-.onboarding-skip:hover {
-  color: var(--text-secondary);
-}
-
 /* ═══════════════════ Recovery phrase ═══════════════════ */
 
 .recovery-grid {
@@ -4235,18 +2414,6 @@ button.address-chip-link:hover {
   display: flex;
   flex-direction: column;
   height: 100%;
-}
-
-.approve-header {
-  padding: 16px;
-  text-align: center;
-  border-bottom: 1px solid var(--border-primary);
-}
-
-.approve-origin {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-top: 4px;
 }
 
 .approve-body {
@@ -4303,13 +2470,6 @@ button.address-chip-link:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-}
-
-.history-filter-option {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
 }
 
 /* ═══════════════════ Skeleton Loading ═══════════════════ */
@@ -4468,8 +2628,7 @@ button.address-chip-link:hover {
 /* Banners relay upstream error text, which routinely embeds addresses,
    txids and URLs with no break opportunity. */
 .error-banner,
-.warning-banner,
-.success-banner {
+.warning-banner {
   overflow-wrap: anywhere;
 }
 
@@ -4529,71 +2688,7 @@ button.address-chip-link:hover {
   margin-bottom: 12px;
 }
 
-.success-banner {
-  padding: 8px 12px;
-  background: color-mix(in srgb, var(--color-positive) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-positive) 20%, transparent);
-  border-radius: var(--radius-sm);
-  color: var(--color-positive-text);
-  font-size: 12px;
-  margin-bottom: 12px;
-}
-
 /* ═══════════════════ Token List ═══════════════════ */
-
-/* Layout only -- the sticky / full-bleed / divider treatment is shared
-   with .back-bar (defined near .back-link). The centered title keeps a
-   matching-width spacer on the right so it stays optically centered. */
-.token-list-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.token-list-header .section-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.token-more-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 0;
-  cursor: pointer;
-  transition: background 0.15s;
-  color: var(--text-muted);
-  border-bottom: 1px solid var(--border-divider);
-}
-
-.token-more-row:last-child {
-  border-bottom: none;
-}
-
-.token-more-row:hover {
-  background: var(--bg-hover);
-  color: var(--text-secondary);
-}
-
-.token-more-row svg {
-  flex-shrink: 0;
-  stroke: var(--text-muted);
-  transition: stroke 0.15s;
-}
-
-.token-more-row:hover svg {
-  stroke: var(--accent);
-}
-
-.token-more-label {
-  flex: 1;
-  font-size: 13px;
-  font-weight: 500;
-}
 
 .token-search-wrap {
   position: relative;
@@ -4660,59 +2755,6 @@ button.address-chip-link:hover {
 .token-search-clear:hover {
   background: color-mix(in srgb, var(--color-primary) 20%, transparent);
   color: var(--text-primary);
-}
-
-.token-count {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-bottom: 8px;
-  font-variant-numeric: tabular-nums;
-}
-
-.token-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--color-primary) 8%, transparent);
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.token-row:last-child {
-  border-bottom: none;
-}
-
-.token-row:hover {
-  background: var(--bg-hover);
-}
-
-.token-row-chevron {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  transition: transform 0.25s ease, color 0.15s;
-}
-
-.token-row-chevron.expanded {
-  transform: rotate(90deg);
-  color: var(--color-primary-text);
-}
-
-.token-detail-panel {
-  max-height: 0;
-  overflow: hidden;
-  opacity: 0;
-  transition: max-height 0.3s ease, opacity 0.25s ease, padding 0.25s ease;
-  padding: 0 0 0 48px;
-  border-bottom: 1px solid color-mix(in srgb, var(--color-primary) 8%, transparent);
-}
-
-.token-detail-panel.open {
-  max-height: 200px;
-  opacity: 1;
-  padding: 6px 0 12px 48px;
 }
 
 .token-detail-row {
@@ -4952,13 +2994,6 @@ button.address-chip-link:hover {
   overflow-wrap: anywhere;
 }
 
-.token-detail-sub {
-  font-size: 11px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
 .token-detail-balance {
   font-family: var(--font-body);
   font-variant-numeric: tabular-nums;
@@ -4975,6 +3010,12 @@ button.address-chip-link:hover {
   color: var(--text-muted);
   margin-left: 2px;
   font-weight: 500;
+}
+
+.token-detail-usd {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--text-secondary);
 }
 
 .token-detail-actions {
@@ -5000,42 +3041,6 @@ button.address-chip-link:hover {
 
 /* ═══════════════════ Token Detail: Activity Rows ═══════════════════ */
 
-.tx-row-link {
-  text-decoration: none;
-  color: inherit;
-  display: block;
-}
-
-.tx-row-compact {
-  padding: 8px 0;
-  cursor: pointer;
-}
-
-.tx-amount-cell {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  flex-shrink: 1;
-  min-width: 0;
-  max-width: 48%;
-}
-
-.tx-amount-big {
-  font-family: var(--font-body);
-  font-variant-numeric: tabular-nums;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tx-amount-big.inbound { color: var(--success); }
-.tx-amount-big.outbound { color: var(--color-negative-text); }
-
 /* ═══════════════════ Token Detail: Collapsible Details ═══════════════════ */
 
 .token-detail-toggle {
@@ -5046,17 +3051,15 @@ button.address-chip-link:hover {
   background: none;
   border: none;
   padding: 14px 4px 8px;
-  color: var(--color-primary-text);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
   transition: color 0.15s;
 }
 
 .token-detail-toggle:hover {
-  color: var(--accent-hover);
+  color: var(--text-primary);
 }
 
 .token-detail-toggle-chevron {
@@ -5097,11 +3100,6 @@ button.address-chip-link:hover {
   border-bottom-left-radius: 6px;
   pointer-events: none;
   z-index: 100;
-}
-
-/* Drop the header row below the corner tag without changing the header's height. */
-.app-container[data-network="testnet4"] .header-inner {
-  padding-block: 18px 10px;
 }
 
 /* Approvals name the network on mainnet too. The corner tag is the same as
@@ -5238,11 +3236,6 @@ button.address-chip-link:hover {
   overflow-wrap: anywhere;
 }
 
-.approve-risk-info {
-  background: rgba(126, 184, 218, 0.12);
-  color: var(--color-info-text);
-}
-
 .approve-risk-warn {
   background: rgba(230, 168, 23, 0.12);
   color: var(--color-warning-text);
@@ -5318,62 +3311,21 @@ button.address-chip-link:hover {
 }
 
 .transfer-address {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 6px;
-  row-gap: 2px;
+  display: block;
   font-family: var(--font-mono);
   font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  word-break: break-all;
+  text-wrap: balance;
+}
+
+.transfer-address strong {
+  font-weight: 700;
   color: var(--text-primary);
 }
 
-.transfer-address-group strong {
-  font-weight: 700;
-}
-
-.transfer-address-group span {
-  font-weight: 400;
-  color: var(--text-secondary);
-}
-
 /* ─── Phase 4.2 swap layout (legacy, kept for any consumers) ──────────── */
-
-.swap-row + .swap-arrow + .swap-row {
-  margin-top: 0;
-}
-
-.swap-row {
-  margin-bottom: 12px;
-}
-
-.swap-row-label {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-}
-
-.swap-row-input {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.swap-row-input .input {
-  flex: 1;
-}
-
-.swap-row-asset {
-  font-weight: 700;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.swap-arrow {
-  display: flex;
-  justify-content: center;
-  margin: -6px 0;
-  color: var(--text-muted);
-}
 
 /* ─── Native swap surface (engine-driven) ─────────────────────────────── */
 
@@ -5405,10 +3357,8 @@ button.address-chip-link:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
 .swap-card-label {
@@ -5436,21 +3386,16 @@ button.address-chip-link:hover {
 }
 
 .swap-card-max {
-  background: transparent;
-  border: 1px solid var(--border-primary);
-  color: var(--color-primary-text);
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 6px;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 650;
 }
 
 .swap-card-max:hover {
-  background: var(--accent-glow);
-  border-color: var(--border-accent);
+  background: var(--border-field);
 }
 
 .swap-card-row {
@@ -5524,20 +3469,6 @@ button.address-chip-link:hover {
 
 .swap-token-symbol {
   letter-spacing: 0.02em;
-}
-
-.swap-token-img {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--bg-secondary);
-  object-fit: cover;
-}
-
-.swap-token-chip .asset-icon {
-  width: 22px;
-  height: 22px;
-  font-size: 11px;
 }
 
 /* Flip direction button. Pulled into the negative space so the two
@@ -5892,41 +3823,20 @@ button.address-chip-link:hover {
 
 /* ---------- Swap page header refresh control ---------- */
 
-/* Override the global .page-header which sets flex-direction: column.
- * The swap header is a row: title block on the left, refresh on the right. */
-.swap-page-header {
-  display: flex;
-  flex-direction: row;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.swap-page-header__text {
-  flex: 1;
-  min-width: 0;
-}
-
 .swap-refresh-btn {
+  display: grid;
+  place-items: center;
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-chip);
-  background: var(--bg-card);
-  border: 1px solid var(--border-primary);
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: transparent;
   color: var(--text-secondary);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
-  margin-top: 2px;
 }
 
 .swap-refresh-btn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: var(--accent);
-  color: var(--color-primary-text);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
 }
 
 .swap-refresh-btn:disabled {
@@ -5936,120 +3846,6 @@ button.address-chip-link:hover {
 
 .swap-refresh-icon.spinning {
   animation: spin 0.9s linear infinite;
-}
-
-/* ---------- Swap onboarding panel (on the Swap page) ---------- */
-
-.onboarding-panel {
-  background: var(--bg-card);
-  border: 1px solid var(--accent-glow);
-  border-radius: var(--radius-md);
-  padding: 14px 14px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.onboarding-panel[data-status="error"] {
-  border-color: rgba(214, 90, 90, 0.45);
-}
-
-.onboarding-panel__header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.onboarding-panel__pill {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--color-primary-text);
-  background: var(--accent-glow);
-  border: 1px solid var(--accent-glow);
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-}
-
-.onboarding-panel__title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.onboarding-panel__copy {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-secondary);
-}
-
-.onboarding-panel__stepper {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 4px 0 2px;
-  padding: 10px 12px;
-  background: var(--bg-input);
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-sm);
-}
-
-.onboarding-panel__step {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-.onboarding-panel__step[data-state="active"] {
-  color: var(--text-primary);
-  font-weight: 500;
-}
-
-.onboarding-panel__step[data-state="done"] {
-  color: var(--text-secondary);
-}
-
-.onboarding-panel__bullet {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--border-primary);
-  flex-shrink: 0;
-}
-
-.onboarding-panel__step[data-state="active"] .onboarding-panel__bullet {
-  background: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-glow);
-  animation: onboarding-pulse 1.4s ease-in-out infinite;
-}
-
-.onboarding-panel__step[data-state="done"] .onboarding-panel__bullet {
-  background: var(--color-positive);
-}
-
-@keyframes onboarding-pulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.25); }
-}
-
-.onboarding-panel__step-label {
-  flex: 1;
-  line-height: 1.3;
-}
-
-.onboarding-panel__error {
-  margin: 0;
-}
-
-.onboarding-panel__fineprint {
-  margin: 4px 0 0;
-  font-size: 11px;
-  color: var(--text-muted);
-  text-align: center;
 }
 
 /* ---------- Faucet panel (Swap page, testnet) ---------- */
@@ -6240,7 +4036,6 @@ button.address-chip-link:hover {
 /* One indicator per control that travels to the active item. Browsers
    without anchor scoping keep the per-item styles above. */
 @supports (anchor-scope: --active-item) {
-  .app-nav,
   .app-sidebar,
   .segmented,
   .receive-segmented {
@@ -6248,7 +4043,6 @@ button.address-chip-link:hover {
     anchor-scope: --active-item;
   }
 
-  .app-nav button.active,
   .side-nav-item.active,
   .segmented button.active,
   .receive-segment.active {
@@ -6261,10 +4055,6 @@ button.address-chip-link:hover {
     position: relative;
   }
 
-  .app-nav button.active::before {
-    content: none;
-  }
-
   .side-nav-item.active,
   .segmented button.active,
   .receive-segment.active {
@@ -6273,7 +4063,6 @@ button.address-chip-link:hover {
     box-shadow: none;
   }
 
-  .app-nav:has(button.active)::before,
   .app-sidebar:has(.side-nav-item.active)::before,
   .segmented:has(button.active)::before,
   .receive-segmented:has(.receive-segment.active)::before {
@@ -6285,14 +4074,6 @@ button.address-chip-link:hover {
     width: anchor-size(width);
     height: anchor-size(height);
     pointer-events: none;
-  }
-
-  .app-nav:has(button.active)::before {
-    left: calc(anchor(center) - 11px);
-    width: 22px;
-    height: 3px;
-    border-radius: 0 0 2px 2px;
-    background: var(--color-brand);
   }
 
   .app-sidebar:has(.side-nav-item.active)::before {
@@ -6310,7 +4091,6 @@ button.address-chip-link:hover {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .app-nav::before,
   .app-sidebar::before,
   .segmented::before,
   .receive-segmented::before {
@@ -6322,10 +4102,6 @@ button.address-chip-link:hover {
   .onboarding .segmented::before,
   .onboarding:has(.segmented) .onboarding-progress-dot {
     transition: none;
-  }
-
-  .nav-icon {
-    transition: transform 0.24s var(--ease-spring);
   }
 
   /* ── Hero mark ── */
@@ -6361,90 +4137,6 @@ button.address-chip-link:hover {
 
   .arch-logo-animated .onboarding-wordmark {
     animation: rise-in 0.36s var(--ease-settle) 0.5s backwards;
-  }
-
-  /* ── Home entrance ── */
-
-  .action-bar > .action-btn,
-  .dashboard-links > .link-btn,
-  .holdings > .asset-row:not(:has(> .skeleton)),
-  .holdings > .token-more-row,
-  .dashboard-grid .tx-row-link {
-    animation: rise-in 0.2s var(--ease-settle) backwards;
-  }
-
-  .action-bar > :nth-child(2),
-  .dashboard-links > :nth-child(2),
-  .holdings > :nth-child(2),
-  .dashboard-grid .tx-row-link:nth-child(2) { animation-delay: 30ms; }
-
-  .action-bar > :nth-child(3),
-  .dashboard-links > :nth-child(3),
-  .holdings > :nth-child(3),
-  .dashboard-grid .tx-row-link:nth-child(3) { animation-delay: 60ms; }
-
-  .holdings > :nth-child(4),
-  .dashboard-grid .tx-row-link:nth-child(4) { animation-delay: 90ms; }
-
-  .holdings > :nth-child(n + 5),
-  .dashboard-grid .tx-row-link:nth-child(n + 5) { animation-delay: 120ms; }
-
-  /* ── Quick actions and chips ── */
-
-  .action-btn {
-    position: relative;
-    transition: transform 0.36s var(--ease-spring-snappy), border-color 0.15s, box-shadow 0.2s;
-  }
-
-  .action-btn-icon svg {
-    transition: transform 0.38s var(--ease-spring-snappy);
-  }
-
-  .dashboard-links .link-btn {
-    transition: transform 0.32s var(--ease-spring-gentle), border-color 0.15s, background 0.15s, color 0.15s;
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    .action-btn:hover:not(:disabled) {
-      transform: translateY(-2px);
-    }
-
-    /* Keeps the pointer inside a lifted tile when it rests on the bottom edge. */
-    .action-btn:hover:not(:disabled)::after {
-      content: "";
-      position: absolute;
-      inset: 100% 0 -4px;
-    }
-
-    .dashboard-links .link-btn:hover:not(:disabled) {
-      transform: translateY(-1px);
-    }
-
-    .action-btn:hover:not(:disabled):nth-child(1) .action-btn-icon svg {
-      transform: translate(2px, -2px);
-    }
-
-    .action-btn:hover:not(:disabled):nth-child(2) .action-btn-icon svg {
-      transform: translateY(2px);
-    }
-
-    .action-btn:hover:not(:disabled):nth-child(3) .action-btn-icon svg {
-      transform: rotate(180deg);
-    }
-
-    .asset-row.clickable:hover .inscription-gallery-chevron {
-      transform: translateX(2px);
-    }
-  }
-
-  .action-btn:active:not(:disabled),
-  .dashboard-links .link-btn:active:not(:disabled) {
-    transform: scale(0.98);
-    transition-duration: 0.08s;
-  }
-
-  .inscription-gallery-chevron {
-    transition: transform 0.2s var(--ease-settle);
   }
 
   /* ── Copy feedback ── */
@@ -6614,3 +4306,37 @@ button.address-chip-link:hover {
     transition: none !important;
   }
 }
+.onboarding-choice-card > svg { flex-shrink: 0; color: var(--text-muted); align-self: center; }
+.onboarding .onboarding-title { font-weight: 750; letter-spacing: -.035em; }
+.onboarding .onboarding-choice-card { align-items: center; }
+.onboarding .onboarding-choice-card:hover { background: var(--surface-subtle); border-color: var(--color-primary); }
+.app-body { scrollbar-width: thin; scrollbar-color: var(--border-field) transparent; }
+@media (max-width: 359px) {
+  .app-body { --body-gutter-x: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+@media (max-width: 359px) {
+  .onboarding { padding-inline: 12px; gap: 10px; }
+  .onboarding .onboarding-title { font-size: 22px; }
+  .onboarding .onboarding-choice-card { padding: 10px; gap: 8px; }
+  .network-switcher .network-menu { min-width: min(228px, calc(100vw - 70px)); }
+  .receive-segment { gap: 3px; font-size: 12px; }
+}
+
+.onboarding .onboarding-connect {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 40px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.onboarding-connect svg { width: 15px; }
+@media (max-height: 560px) {
+  .onboarding { padding-block: 14px; }
+  .onboarding-logo { height: 52px; }
+}
+.app-body .approve-page { min-height: 0; }

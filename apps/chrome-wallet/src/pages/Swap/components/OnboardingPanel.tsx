@@ -1,25 +1,19 @@
 /**
- * Renders the "Initialize for swaps" affordance plus a live phase
- * stepper while onboarding is in progress.
+ * What stands between this account and its first swap, as a short note
+ * under the form. The page's main button runs the setup, so the form stays
+ * in place and there is one button to press.
  *
- * Lives above the swap form on the Swap page when the active account
- * fails the validator's structural fee-payer check. It owns no state of
- * its own — drives entirely off the `useArchOnboarding` hook's outputs.
- *
- * Hidden when `status === "ready"`. When `status === "needs-onboarding"`
- * it surfaces the eligibility reason in plain language so users
- * understand *why* an extra step is required before they can swap.
+ * Owns no state: it reads what `useArchOnboarding` reports.
  */
-import type { ReactNode } from "react";
 import type { OnboardingPhase, SwapAccountReadiness } from "@arch/swap-engine";
 
-import { labelForPhase } from "../../../hooks/useArchOnboarding";
+import { labelForPhase, type OnboardingStatus } from "../../../hooks/useArchOnboarding";
 import type { NetworkId } from "../../../state/types";
 import type { SignerInfo } from "../../../wallets/capabilities";
 import ErrorBanner from "../../../components/ErrorBanner";
 
 type Props = {
-  status: "unknown" | "probing" | "ready" | "needs-onboarding" | "error";
+  status: OnboardingStatus;
   readiness: SwapAccountReadiness | null;
   phase: OnboardingPhase | null;
   error: string | null;
@@ -27,7 +21,6 @@ type Props = {
   network: NetworkId;
   /** Who approves for the active account: the copy names that signer. */
   signer: SignerInfo;
-  onInitialize: () => void;
 };
 
 const ALL_PHASES: OnboardingPhase[] = [
@@ -39,9 +32,9 @@ const ALL_PHASES: OnboardingPhase[] = [
   "verifying-token-accounts",
 ];
 
-function phaseIndex(p: OnboardingPhase | null): number {
-  if (!p) return -1;
-  return ALL_PHASES.indexOf(p);
+/** Mainnet accounts are created and funded in Arch Prime; the wallet can't do it. */
+export function needsArchPrime(readiness: SwapAccountReadiness | null, network: NetworkId): boolean {
+  return network === "mainnet" && !!readiness && !readiness.eligibility.eligible;
 }
 
 /** How this account approves one transaction, as a step label. */
@@ -51,135 +44,68 @@ function approvalStep(signer: SignerInfo): string {
   return `approve in ${signer.label}`;
 }
 
-function describeReadiness(
-  r: SwapAccountReadiness | null,
-  network: NetworkId,
-  signer: SignerInfo,
-): ReactNode {
-  // Only a passkey account signs with a passkey; the others approve by
-  // email code or in the linked wallet, which the hint below spells out.
-  const signed = signer.kind === "passkey" ? "passkey-signed " : "";
-  if (!r) {
-    return "Before your first swap, we need to register your account on Arch L2 and create token accounts.";
-  }
-  const eligible = r.eligibility.eligible;
-  const missing = r.missingAtas;
-
-  // Account-level problems take precedence — without an eligible
-  // account, the ATA creation tx wouldn't even pay its own fee.
-  if (!eligible) {
-    switch (r.eligibility.reason) {
-      case "missing":
-        if (network === "mainnet") {
-          return "Initialize this wallet in Arch Prime first. Once your mainnet Arch account exists, return here and we'll create the token accounts needed for swaps.";
-        }
-        return missing.length > 0
-          ? `Your Arch L2 account hasn't been created yet, and you'll also need token accounts for swaps. We'll handle both in two ${signed}transactions.`
-          : `Your Arch L2 account hasn't been created yet. We'll register it with a ${signed}transaction.`;
-      case "wrong_owner":
-        return "Your Arch L2 account was created with an unexpected owner. Re-initializing will request a fresh account from the validator-blessed system program.";
-      case "underfunded":
-        if (network === "mainnet") {
-          return "Your mainnet Arch account needs additional funding before it can pay transaction fees. Fund it in Arch Prime, then return here.";
-        }
-        return "Your Arch L2 account exists but isn't rent-exempt yet. The faucet will top it up so the validator accepts it as a fee payer.";
+function describeSetup(r: SwapAccountReadiness | null, network: NetworkId): string {
+  if (!r) return "Opens your Arch account and its token accounts.";
+  if (!r.eligibility.eligible) {
+    const { reason } = r.eligibility;
+    if (network === "mainnet") {
+      return reason === "underfunded"
+        ? "Your Arch account needs more ARCH to pay network fees. Add some in Arch Prime, then come back."
+        : "Open your Arch account in Arch Prime, then come back to swap.";
     }
+    if (reason === "underfunded") return "Tops up your Arch account so it can pay network fees.";
+    if (reason === "wrong_owner") return "Your Arch account was created with the wrong owner. This requests a new one.";
+    return r.missingAtas.length > 0
+      ? "Opens your Arch account and the token accounts swaps use."
+      : "Opens your Arch account.";
   }
-
-  // Account is fine; only ATAs are missing (typical state if you've
-  // ever clicked the Dashboard's "Airdrop" button — that creates the
-  // account but not the ATAs).
-  if (missing.length === 1) {
-    return `Your Arch L2 account is registered, but you don't have a ${missing[0]} token account yet. We'll create the missing token accounts in a single ${signed}transaction.`;
-  }
-  return `Your Arch L2 account is registered, but you're missing token accounts for ${missing.join(", ")}. We'll create them in a single ${signed}transaction.`;
+  return "Opens the token accounts swaps use.";
 }
 
 function approvalHint(r: SwapAccountReadiness | null, signer: SignerInfo): string {
-  const accountStep = !!r && !r.eligibility.eligible;
-  const ataStep = !!r && r.missingAtas.length > 0;
-  const count = (accountStep ? 1 : 0) + (ataStep ? 1 : 0);
-
-  if (signer.kind === "passkey") {
-    if (!r) return "You may be asked to sign with your passkey up to two times.";
-    if (count === 0) return "Quick verification. No passkey prompt expected.";
-    if (count === 1) return "You'll be asked to sign with your passkey once.";
-    return "You'll be asked to sign with your passkey twice (account, then token accounts).";
-  }
-  if (r && count === 0) return "Quick verification. Nothing to approve.";
+  const count = r ? (r.eligibility.eligible ? 0 : 1) + (r.missingAtas.length > 0 ? 1 : 0) : null;
+  if (count === 0) return "Nothing to approve.";
   // One emailed code opens a signing session that covers both steps.
   if (signer.kind === "email") return "You may be asked for a code sent to your email.";
-  if (!r) return `You may be asked to approve up to two times in ${signer.label}.`;
-  if (count === 1) return `You'll be asked to approve once in ${signer.label}.`;
-  return `You'll be asked to approve twice in ${signer.label} (account, then token accounts).`;
+  const times = count === null ? "up to two times" : count === 1 ? "once" : "twice";
+  return signer.kind === "passkey" ? `You sign with your passkey ${times}.` : `You approve ${times} in ${signer.label}.`;
 }
 
-export function OnboardingPanel({
-  status,
-  readiness,
-  phase,
-  error,
-  isInitializing,
-  network,
-  signer,
-  onInitialize,
-}: Props) {
-  if (status === "ready" || status === "unknown" || status === "probing") {
-    return null;
+export function OnboardingPanel({ status, readiness, phase, error, isInitializing, network, signer }: Props) {
+  if (!isInitializing && status !== "needs-onboarding" && status !== "error") return null;
+
+  if (isInitializing) {
+    const step = phase ? ALL_PHASES.indexOf(phase) + 1 : 0;
+    return (
+      <div className="swap-setup" role="status">
+        <div className="swap-setup-title">
+          Setting up swaps{step > 0 ? ` · step ${step} of ${ALL_PHASES.length}` : ""}
+        </div>
+        <div className="swap-setup-copy">{phase ? labelForPhase(phase, approvalStep(signer)) : "Starting…"}</div>
+        <div className="swap-setup-bar" aria-hidden="true">
+          <span style={{ width: `${(step / ALL_PHASES.length) * 100}%` }} />
+        </div>
+      </div>
+    );
   }
 
-  const currentIndex = phaseIndex(phase);
+  if (status === "error" && !readiness) {
+    return (
+      <div className="swap-setup">
+        <div className="swap-setup-title">Couldn&apos;t check your Arch account</div>
+        {error && <ErrorBanner message={error} />}
+      </div>
+    );
+  }
 
   return (
-    <div className="onboarding-panel" data-status={status}>
-      <div className="onboarding-panel__header">
-        <span className="onboarding-panel__pill">One-time setup</span>
-        <h3 className="onboarding-panel__title">Initialize for swaps</h3>
+    <div className="swap-setup">
+      <div className="swap-setup-title">One-time setup before your first swap</div>
+      <div className="swap-setup-copy">
+        {describeSetup(readiness, network)}
+        {!needsArchPrime(readiness, network) && ` ${approvalHint(readiness, signer)}`}
       </div>
-      <p className="onboarding-panel__copy">
-        {describeReadiness(readiness, network, signer)}
-      </p>
-
-      {isInitializing && phase && (
-        <div className="onboarding-panel__stepper" aria-live="polite">
-          {ALL_PHASES.map((p, idx) => {
-            const state =
-              idx < currentIndex
-                ? "done"
-                : idx === currentIndex
-                  ? "active"
-                  : "pending";
-            return (
-              <div key={p} className="onboarding-panel__step" data-state={state}>
-                <span className="onboarding-panel__bullet" />
-                <span className="onboarding-panel__step-label">
-                  {labelForPhase(p, approvalStep(signer))}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {error && (
-        <ErrorBanner message={error} className="onboarding-panel__error" />
-      )}
-
-      <button
-        type="button"
-        className="btn btn-primary btn-full"
-        disabled={isInitializing}
-        onClick={onInitialize}
-      >
-        {isInitializing
-          ? "Setting up your account…"
-          : status === "error"
-            ? "Try again"
-            : "Initialize for swaps"}
-      </button>
-      <p className="onboarding-panel__fineprint">
-        {approvalHint(readiness, signer)}
-      </p>
+      {error && <ErrorBanner message={error} />}
     </div>
   );
 }

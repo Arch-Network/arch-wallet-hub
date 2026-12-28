@@ -121,6 +121,8 @@ export function useArchOnboarding({
       // and almost always indicate a transport (indexer) issue worth
       // surfacing in the console for triage.
       console.error("[ArchOnboarding] readiness probe failed", e);
+      // Unknown, not the last answer: it may be about another account.
+      setReadiness(null);
       setStatus("error");
       setError(e instanceof Error ? e.message : "Eligibility probe failed");
     }

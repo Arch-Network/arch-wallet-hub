@@ -3,16 +3,10 @@
  * token icon + ticker as a button; if `onClick` is provided the chip
  * is interactive and looks tappable, otherwise it's a read-only
  * presentation chip.
- *
- * The engine's `TokenInfo.icon` ships absolute paths like `/btc.png`
- * that arch-swap serves out of its `public/`. The wallet doesn't
- * ship those assets, so we attempt the `<img>` and fall back to the
- * wallet's native letter-glyph icon on load error. This keeps the
- * door open for shipping the real images later (drop them in
- * `public/` and they'll start rendering automatically) without
- * needing a coordinated UI change.
  */
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+
+import { TokenIcon } from "../../../components/TokenIcon";
 
 type TokenChipProps = {
   symbol: string;
@@ -22,39 +16,10 @@ type TokenChipProps = {
   trailing?: ReactNode;
 };
 
-function FallbackIcon({ symbol }: { symbol: string }) {
-  // Match both the canonical engine symbol ("BTC") and the wallet's
-  // wrapped-BTC display rename ("aBTC") so the chip styling and ₿
-  // glyph stay consistent regardless of which label we surface.
-  const isBtc = symbol === "BTC" || symbol === "aBTC";
-  const isUsdc = symbol === "USDC";
-  const cls = isBtc ? "btc" : isUsdc ? "usdc" : "apl";
-  const glyph = isBtc ? "₿" : symbol.slice(0, 1).toUpperCase();
-  return <span className={`asset-icon ${cls}`}>{glyph}</span>;
-}
-
-export function TokenChip({
-  symbol,
-  iconPath,
-  onClick,
-  ariaLabel,
-  trailing,
-}: TokenChipProps) {
-  const [imgFailed, setImgFailed] = useState(false);
-  const showImg = !!iconPath && !imgFailed;
-
+export function TokenChip({ symbol, iconPath, onClick, ariaLabel, trailing }: TokenChipProps) {
   const inner = (
     <>
-      {showImg ? (
-        <img
-          className="swap-token-img"
-          src={iconPath}
-          alt=""
-          onError={() => setImgFailed(true)}
-        />
-      ) : (
-        <FallbackIcon symbol={symbol} />
-      )}
+      <TokenIcon image={iconPath} symbol={symbol} size={24} />
       <span className="swap-token-symbol">{symbol}</span>
       {trailing}
     </>
