@@ -27,15 +27,13 @@ interface StoreShot {
   file: string;
   theme: CanvasTheme;
   route: string;
-  /** Popup window height; the width is always 400. */
-  height?: number;
   copy: TileCopy;
   /** Bring the screen to the state shown, and wait until it is there. */
   prepare: (page: Page) => Promise<void>;
 }
 
 async function showHome(page: Page): Promise<void> {
-  await expect(page.locator(".balance-amount")).toContainText("$");
+  await expect(page.locator(".balance-amount")).toContainText("ARCH");
   await expect(page.getByText("Arch USD")).toBeVisible();
 }
 
@@ -48,7 +46,7 @@ async function showAssets(page: Page): Promise<void> {
 }
 
 async function showSendReview(page: Page): Promise<void> {
-  await page.locator(".send-asset-card", { hasText: "Arch" }).click();
+  await page.locator(".send-asset-card", { hasText: "Arch" }).first().click();
   await page.locator("#send-recipient").fill(STORE_ARCH_RECIPIENT);
   await page.locator("#send-amount").fill(STORE_ARCH_SEND_AMOUNT);
   await page.getByRole("button", { name: "Review", exact: true }).click();
@@ -71,7 +69,7 @@ const SHOTS: StoreShot[] = [
     copy: {
       headline: "Your Arch Prime",
       accent: "wallet",
-      body: "Bitcoin, ARCH and APL tokens together in one browser extension.",
+      body: "ARCH, Arch tokens and Bitcoin together in one browser extension.",
     },
     prepare: showHome,
   },
@@ -90,8 +88,6 @@ const SHOTS: StoreShot[] = [
     file: "screenshot-send-light.png",
     theme: "light",
     route: "/send",
-    // Tall enough for the whole review card and its button.
-    height: 690,
     copy: {
       headline: "Review before",
       accent: "you send",
@@ -125,7 +121,7 @@ async function installStoreFixtures(context: BrowserContext): Promise<void> {
 }
 
 async function capturePopup(page: Page, baseUrl: string, shot: StoreShot, seed: StorageSeed): Promise<Buffer> {
-  await page.setViewportSize({ width: 400, height: shot.height ?? 600 });
+  await page.setViewportSize({ width: 400, height: 600 });
   await primePage(page, baseUrl, shot.theme, seed);
   // A fresh document, so the app's redirect from "/" can't race the route.
   await page.goto("about:blank");

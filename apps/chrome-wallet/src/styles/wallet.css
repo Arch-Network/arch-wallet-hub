@@ -308,7 +308,7 @@
 @property --scroll-fade { syntax: "<number>"; inherits: false; initial-value: 0; }
 @keyframes scroll-fade { 0%, 92% { --scroll-fade: 1; } 100% { --scroll-fade: 0; } }
 
-.app-container[data-flow="false"] .app-body::after, .approve-body::after {
+.app-container[data-flow="false"] .app-body::after, .approve-body::after, .flow-footer::before {
   content: "";
   position: sticky;
   bottom: calc(-1 * var(--fade-y, var(--body-gutter-y)));
@@ -322,12 +322,14 @@
 }
 
 @supports (animation-timeline: scroll()) {
-  .app-container[data-flow="false"] .app-body::after, .approve-body::after {
+  .app-container[data-flow="false"] .app-body::after, .approve-body::after, .flow-footer::before {
     /* Follows the scroll position rather than moving, so reduced motion keeps it. */
     animation: scroll-fade auto linear both !important;
     animation-timeline: scroll(nearest block) !important;
   }
 }
+
+.flow-footer::before { position: absolute; bottom: 100%; left: 0; right: 0; margin: 0; }
 
 /* The primary action of a flow stays in reach at the bottom edge. */
 .flow-footer {

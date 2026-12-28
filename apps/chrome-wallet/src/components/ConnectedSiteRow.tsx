@@ -153,7 +153,7 @@ export function ConnectedSiteRow({ origin, site, onDisconnect }: Props) {
           }}
         >
           <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 8 }}>
-            Capabilities. What this site can do without prompting.
+            What this site can do without asking you.
           </div>
           {CAPABILITY_TOGGLES.map((t) => (
             <div
@@ -189,7 +189,7 @@ export function ConnectedSiteRow({ origin, site, onDisconnect }: Props) {
                   }
                 />
                 <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                  {permissions[t.key] ? "Auto" : "Prompt"}
+                  {permissions[t.key] ? "Auto" : "Ask"}
                 </span>
               </label>
             </div>

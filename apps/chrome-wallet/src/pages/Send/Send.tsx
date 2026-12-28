@@ -1657,8 +1657,11 @@ export default function Send({ networkStatus }: SendProps) {
           )}
           {asset === "btc" && btcPrepare && (
             <div className="review-section">
-              <div className="review-section-label">Network fee</div>
-              <div style={{ marginBottom: 10 }}>
+              <div className="review-section-row">
+                <span className="label">Network fee</span>
+                <span className="value">{formatBtc(btcPrepare.feeSats)}</span>
+              </div>
+              <div style={{ marginTop: 8 }}>
                 <BtcFeeTierPicker
                   tiers={feeTiers}
                   selectedId={feeTierId}
@@ -1671,10 +1674,6 @@ export default function Send({ networkStatus }: SendProps) {
                   onSelect={handleSelectFeeTier}
                   disabled={preparing || loading}
                 />
-              </div>
-              <div className="review-section-row">
-                <span className="label">Fee</span>
-                <span className="value">{formatBtc(btcPrepare.feeSats)}</span>
               </div>
             </div>
           )}
