@@ -10,7 +10,9 @@ import { PubkeyUtil, SanitizedMessageUtil } from "@arch-network/arch-sdk";
 import bs58 from "bs58";
 import { describe, expect, it } from "vitest";
 import type { NetworkId } from "../../state/types";
-import { type ArchTxPreview, parseArchMessage, type PreviewAmount, previewArchMessage } from "../arch-tx-preview";
+import { parseArchMessage } from "../arch-message-reader";
+import { archSpendLamports } from "../arch-spend";
+import { type ArchTxPreview, type PreviewAmount, previewArchMessage } from "../arch-tx-preview";
 import { tokenAccountOf } from "../arch-tx-step";
 import { bytesToHex, hexToBytes } from "../hex";
 import { listKnownTokens, lookupKnownToken } from "../known-tokens";
@@ -238,4 +240,29 @@ it("derives the account's counter as the chain does", () => {
   expect(ownNonceAccount(ME)).not.toBe(bs58.encode(Uint8Array.from(PubkeyUtil.findProgramAddress([bs58.decode(ME)], new Uint8Array(32))[0])));
   const { account_keys: keys } = parseArchMessage(hexToBytes(transactions["first send ARCH"].hex));
   expect(keys.map((key) => bs58.encode(Uint8Array.from(key)))).toContain(ownNonceAccount(ME));
+});
+
+describe("what the daily ARCH spend cap counts", () => {
+  /** `archSpendLamports` reads on its own, so it must never find a cost the preview disagrees with. */
+  const agrees = (hex: string, network: NetworkId) => {
+    const spend = archSpendLamports(hex, ME);
+    if (spend === null) return null;
+    const p = previewArchMessage(hex, ME, network);
+    expect(p).toMatchObject({ complete: true, dangerous: false, arriving: [], owing: [] });
+    expect(p.leaving.every(({ asset, open, bound }) => asset === "ARCH" && !open && !bound)).toBe(true);
+    const fee = p.fee!.feePayer === ME ? p.fee!.feeLamports : 0n;
+    expect(spend).toBe((p.leaving[0]?.units ?? 0n) + fee);
+    return spend;
+  };
+
+  it("is Arch Prime's plain ARCH sends and nothing else it builds", () => {
+    const counted = names.filter((name) => agrees(transactions[name].hex, transactions[name].network as NetworkId) !== null);
+    expect(counted).toEqual(["send ARCH", "send ARCH under a sponsored counter"]);
+    expect(agrees(transactions["send ARCH"].hex, "mainnet")).toBe(2_500_000_000n + 5_000n);
+  });
+
+  it("is nothing for an account that doesn't sign", () => {
+    expect(archSpendLamports(transactions["send ARCH"].hex, OTHER)).toBeNull();
+    expect(archSpendLamports("0102", ME)).toBeNull();
+  });
 });

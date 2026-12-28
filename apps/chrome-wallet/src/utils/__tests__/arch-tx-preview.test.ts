@@ -12,7 +12,8 @@ import { MAINNET_CONFIG } from "@arch/swap-engine";
 import bs58 from "bs58";
 import { describe, expect, it } from "vitest";
 import { archMessageMismatch } from "../../prime/arch-message";
-import { parseArchMessage, previewArchMessage } from "../arch-tx-preview";
+import { parseArchMessage } from "../arch-message-reader";
+import { previewArchMessage } from "../arch-tx-preview";
 import { bytesToHex, hexToBytes } from "../hex";
 
 const key = (n: number) => new Uint8Array(32).fill(n);

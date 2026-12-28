@@ -10,7 +10,7 @@
  *           until icons and copy land).
  */
 
-import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { useParams } from "react-router-dom";
 import { computeDisplayHash } from "@arch-network/wallet-hub-sdk";
 import { useWallet } from "../../hooks/useWallet";
@@ -634,10 +634,10 @@ function archFeeText(lamports: bigint): string {
 }
 
 /** Fee row for a Hub-built Arch transfer; the fee is only the user's when they are `account_keys[0]`. */
-function archFeeRow(fee: ArchFee | null, archAddress: string | undefined, extraNote?: string): { value: string; note?: string } {
+function archFeeRow(fee: ArchFee | null, archAddress: string | undefined, extraNote?: string): { value: string; note?: ReactNode } {
   if (!fee) return { value: "Unknown", note: ARCH_FEE_UNKNOWN_MESSAGE };
   if (fee.feePayer !== archAddress) {
-    return { value: "Not charged to you", note: `Paid by ${truncateAddress(fee.feePayer)}.` };
+    return { value: "Not charged to you", note: <>Paid by <AddressText address={fee.feePayer} /></> };
   }
   return {
     value: archFeeText(fee.feeLamports),
@@ -1034,12 +1034,12 @@ export default function Approve() {
     setPsbtLargeOutflowAck(false);
   }, [requestId, selectedAccountId, psbtDecode.summary?.netUserSats]);
 
-  // Arch Prime's exact origin skips the blind-signing warning. Spend
-  // policy still treats its requests as unreadable.
-  const signsUnread = useMemo(
-    () => request !== null && request.origin !== ARCH_PRIME_APP_URL && isBlindSignRequest(request),
-    [request],
-  );
+  const signsUnread = useMemo(() => request !== null && isBlindSignRequest(request), [request]);
+  // Arch Prime's exact origin skips the warning for a request that comes
+  // without its transaction, which is all it sends until arch-prime#2190.
+  // What the wallet can read is judged the same for every site.
+  const trustsUnread =
+    request?.origin === ARCH_PRIME_APP_URL && ((request.payload as any)?.messageHex ?? null) === null;
 
   // A site can send the transaction along with its hash. It is only shown
   // once it is proven to be the transaction behind the hash being signed.
@@ -1077,7 +1077,9 @@ export default function Approve() {
   const signingRisk: SigningRisk | null = !signsUnread
     ? null
     : !archTx.preview
-      ? "blind"
+      ? trustsUnread
+        ? null
+        : "blind"
       : !archTx.preview.complete
         ? "partial"
         : archTx.preview.dangerous
@@ -1920,9 +1922,11 @@ export default function Approve() {
             <span className="approve-signer-copy">
               <span className="input-label">Signing with</span>
               <span className="approve-signer-name">{originAccount.account.label}</span>
-            </span>
-            <span className="approve-signer-address mono" title={signerAddress ?? undefined}>
-              {signerAddress ? truncateAddress(signerAddress) : "No address on this network"}
+              {signerAddress ? (
+                <AddressText address={signerAddress} />
+              ) : (
+                <span className="transfer-note">No address on this network</span>
+              )}
             </span>
           </div>
         )}

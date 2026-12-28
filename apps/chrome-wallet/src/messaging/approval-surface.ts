@@ -1,5 +1,28 @@
 import type { PendingRequest } from "./types";
+import type { WalletAccount } from "../state/types";
 import { pendingRequestsStore } from "./pending-requests";
+
+/**
+ * Clicking anywhere else closes the toolbar popup, which rejects the request.
+ * So anything that can send the user elsewhere gets a tab: unlocking, a code
+ * sent by email, a passkey prompt or a linked wallet.
+ */
+export function approvalNeedsTab(
+  type: PendingRequest["type"],
+  unlocked: boolean,
+  signer: Pick<WalletAccount, "kind" | "authMethod"> | null,
+  /** The signer can sign without a new email code. */
+  sessionLive: boolean,
+): boolean {
+  if (!unlocked) return true;
+  if (type === "CONNECT") return false;
+  if (!signer || signer.kind === "external") return true;
+  if (signer.authMethod === "email") return !sessionLive;
+  return signer.authMethod === "passkey" || signer.authMethod === "wallet";
+}
+
+/** Time to read a request in before the session it would be signed with ends. */
+export const APPROVAL_SESSION_SPARE_MS = 5 * 60_000;
 
 export const APPROVAL_PORT = "arch-wallet-approval:";
 

@@ -16,6 +16,7 @@ import * as bitcoin from "bitcoinjs-lib";
 import bs58 from "bs58";
 import { programAddress } from "../prime/arch-message";
 import type { NetworkId } from "../state/types";
+import { Reader } from "./arch-message-reader";
 import {
   archAmount,
   type Context,
@@ -25,7 +26,6 @@ import {
   type PreviewAmount,
   type PreviewStep,
   type ReadResult,
-  Reader,
   SYSTEM_PROGRAM,
   TOKEN_PROGRAM,
   tokenAccountOf,

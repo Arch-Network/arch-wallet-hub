@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ArchTxPreview, PreviewAmount, PreviewStep } from "../../utils/arch-tx-preview";
 import { AddressText } from "./TransferSummary";
 
@@ -35,7 +36,7 @@ interface Props {
   networkName: string;
   /** Whether that network can run the transaction; undefined while asking. */
   onNetwork: boolean | null | undefined;
-  fee: { value: string; note?: string };
+  fee: { value: string; note?: ReactNode };
 }
 
 const NETWORK_NOTE = {

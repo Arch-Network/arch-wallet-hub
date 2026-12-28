@@ -55,42 +55,6 @@ export const TOKEN_PROGRAM = bs58.encode(TOKEN_PROGRAM_ID);
 export const ATA_PROGRAM = bs58.encode(ASSOCIATED_TOKEN_PROGRAM_ID);
 export const COMPUTE_BUDGET_PROGRAM = bs58.encode(COMPUTE_BUDGET_PROGRAM_ID);
 
-/** Reads little-endian fields and refuses to run past the end. */
-export class Reader {
-  private at = 0;
-  constructor(private readonly bytes: Uint8Array) {}
-
-  take(length: number): Uint8Array {
-    if (this.at + length > this.bytes.length) throw new Error("The transaction is cut short.");
-    this.at += length;
-    return this.bytes.subarray(this.at - length, this.at);
-  }
-  u8(): number {
-    return this.take(1)[0]!;
-  }
-  uint(size: number): bigint {
-    return this.take(size).reduceRight((n, byte) => (n << 8n) | BigInt(byte), 0n);
-  }
-  /** A 32-bit item count. Every item is at least a byte, so a larger one is a lie. */
-  count(): number {
-    const n = Number(this.uint(4));
-    if (n > this.bytes.length - this.at) throw new Error("The transaction is cut short.");
-    return n;
-  }
-  /** Borsh `bool`: any other byte is refused by the programs too. */
-  bool(): boolean {
-    const byte = this.u8();
-    if (byte > 1) throw new Error("Not a yes or no.");
-    return byte === 1;
-  }
-  key(): string {
-    return bs58.encode(this.take(32));
-  }
-  done(): boolean {
-    return this.at === this.bytes.length;
-  }
-}
-
 /** The associated token account of `owner` for `mint`, all base58. */
 export function tokenAccountOf(mint: string, owner: string): string {
   return bs58.encode(

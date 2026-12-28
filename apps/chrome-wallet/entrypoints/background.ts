@@ -39,7 +39,7 @@ import {
   installGlobalErrorHandlers,
 } from "../src/utils/log";
 import { installNotificationClickHandler } from "../src/utils/notifications";
-import { APPROVAL_PORT, presentApproval, isApprovalTab } from "../src/messaging/approval-surface";
+import { APPROVAL_PORT, APPROVAL_SESSION_SPARE_MS, approvalNeedsTab, isApprovalTab, presentApproval } from "../src/messaging/approval-surface";
 import { ArchPrimeClient } from "../src/prime/client";
 import {
   capturePrimeBadgeEpoch,
@@ -49,6 +49,7 @@ import {
   refreshPrimeBadge,
 } from "../src/prime/badge";
 import { readPrimeBadgeAlertsEnabled } from "../src/prime/alerts-preference";
+import { liveSession } from "../src/prime/turnkey-stamp";
 import { archMessageMismatch } from "../src/prime/arch-message";
 import { createFunding } from "../src/prime/funding-service";
 import { PRIME_FUND_MESSAGE } from "../src/prime/funding-types";
@@ -1026,11 +1027,10 @@ export default defineBackground(() => {
   });
 
   async function storeAndOpenApproval(req: PendingRequest) {
-    const signer = req.type === "CONNECT" || req.siteCheckDeferred
-      ? undefined
-      : await walletStore.getAccountForOrigin(req.origin);
-    await presentApproval(req, req.type !== "CONNECT" &&
-      (!signer || signer.kind === "external" || signer.authMethod === "passkey" || signer.authMethod === "wallet"));
+    const unlocked = !req.siteCheckDeferred && (await keystore.isUnlocked());
+    const signer = unlocked && req.type !== "CONNECT" ? await walletStore.getAccountForOrigin(req.origin) : null;
+    const sessionLive = !!signer && (await liveSession(signer.id, APPROVAL_SESSION_SPARE_MS)) !== null;
+    await presentApproval(req, approvalNeedsTab(req.type, unlocked, signer, sessionLive));
   }
 
   const connectRequests = createConnectRequests({

@@ -830,11 +830,10 @@
 /* The request brings its own padding, and its bars reach both edges. */
 .approve-shell > .app-body, .app-body:has(> .approve-page) { padding: 0; }
 
-.approve-signer { display: flex; align-items: center; gap: 10px; padding: 0 2px 12px; }
+.approve-signer { display: flex; align-items: flex-start; gap: 10px; padding: 0 2px 12px; }
 .approve-signer .wallet-avatar { width: 30px; height: 30px; border-radius: 10px; font-size: 13px; }
 .approve-signer-copy { display: grid; flex: 1; min-width: 0; line-height: 1.35; }
 .approve-signer-name { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.approve-signer-address { flex-shrink: 0; color: var(--text-secondary); }
 
 /* What an Arch transaction does, one step per line. */
 .tx-steps { margin: 0; padding: 0; list-style: none; }

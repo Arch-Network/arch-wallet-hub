@@ -4,7 +4,9 @@
  * Approve page, so a page that skips its own checks is what's tested.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { type Instruction, SanitizedMessageUtil, SystemInstruction } from "@arch-network/arch-sdk";
 import * as bitcoin from "bitcoinjs-lib";
+import bs58 from "bs58";
 import { deriveLocalTaprootAccounts } from "../../crypto/local-seed";
 import { stubExtensionStorage, stubWebLocks, walletAccount, walletState } from "../../state/__tests__/extension-realms";
 import type { SiteSpendingCaps, WalletAccount } from "../../state/types";
@@ -246,6 +248,55 @@ describe("an ARCH cap", () => {
     await ask("setActiveAccount", "b");
     expect((await r.authorize()).value).toMatchObject({ code: "REQUEST_REFUSED", reason: expect.stringMatching(/Seed/) });
     await ask("setActiveAccount", seed.id);
+  });
+});
+
+describe("an ARCH transaction the site built itself", () => {
+  const me = bs58.decode(KEYS.mainnet.archAddress);
+  const friend = new Uint8Array(32).fill(8);
+  const built = (...instructions: Instruction[]) => {
+    const message = SanitizedMessageUtil.createSanitizedMessage(instructions, me, new Uint8Array(32).fill(0xbb));
+    if (typeof message === "string") throw new Error(message);
+    const bytes = SanitizedMessageUtil.serialize(message);
+    return { messageHashHex: archBytesHashHex(bytes), messageHex: Buffer.from(bytes).toString("hex") };
+  };
+  const send = (lamports: bigint) => built(SystemInstruction.transfer(me, friend, lamports));
+  const authorize = async (site: Awaited<ReturnType<typeof connect>>, payload: object) => {
+    const r = await site.request("SIGN_ARCH_MESSAGE_HASH", payload);
+    await r.claim();
+    return (await r.authorize()).value;
+  };
+
+  it("counts what it sends and its fee, together with transfers", async () => {
+    await ask("setNetwork", "mainnet");
+    try {
+      const site = await connect({ spendingLimitSatsPerDay: 20_000 });
+      expect(await authorize(site, send(4_000n))).toEqual(OK);
+      expect((await site.spend("6000")).decision).toEqual(OK);
+      expect(await authorize(site, send(1n))).toMatchObject({
+        code: "CAP_EXCEEDED",
+        asset: "arch",
+        recentAmount: "15000",
+        requestedAmount: "5001",
+      });
+      // It can't spend Bitcoin.
+      expect(await authorize(await connect({ btcSpendingLimitSatsPerDay: 0 }), send(1n))).toEqual(OK);
+    } finally {
+      await ask("setNetwork", "testnet4");
+    }
+  });
+
+  it("needs the password when it does more than send ARCH, or on Testnet", async () => {
+    const password = { ok: false, code: "PASSWORD_REQUIRED", kind: "arch-tx" };
+    const caps = { spendingLimitSatsPerDay: 1_000_000 };
+    expect(await authorize(await connect(caps), send(1n))).toEqual(password);
+    await ask("setNetwork", "mainnet");
+    try {
+      const more = built(SystemInstruction.transfer(me, friend, 1n), SystemInstruction.assign(me, friend));
+      expect(await authorize(await connect(caps), more)).toEqual(password);
+    } finally {
+      await ask("setNetwork", "testnet4");
+    }
   });
 });
 

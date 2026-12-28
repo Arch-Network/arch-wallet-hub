@@ -17,10 +17,10 @@
  * apl-token 0.14 `src/instruction.rs`.
  */
 import bs58 from "bs58";
-import type { ArchMessage } from "../prime/arch-message";
 import type { NetworkId } from "../state/types";
 import { ARCH_DECIMALS, formatBaseUnits } from "./amount-display";
 import { ARCH_BASE_FEE_PER_SIGNATURE, type ArchFee, TOKEN_ACCOUNT_DEPOSIT_LAMPORTS } from "./arch-fee";
+import { parseArchMessage, Reader } from "./arch-message-reader";
 import { isMarketMakerAccount, primeProgramName, readPrimeStep } from "./arch-prime-steps";
 import {
   amountOf,
@@ -34,7 +34,6 @@ import {
   type PreviewAmount,
   type PreviewStep,
   type ReadResult,
-  Reader,
   SYSTEM_PROGRAM,
   TOKEN_PROGRAM,
   type TokenAccount,
@@ -70,27 +69,6 @@ export interface ArchTxPreview {
    * for a transaction that runs under one.
    */
   nonceAccount: string | null;
-}
-
-/** Inverse of `archMessageBytes`. Throws unless every byte is accounted for. */
-export function parseArchMessage(bytes: Uint8Array): ArchMessage {
-  const r = new Reader(bytes);
-  const message: ArchMessage = {
-    header: {
-      num_required_signatures: r.u8(),
-      num_readonly_signed_accounts: r.u8(),
-      num_readonly_unsigned_accounts: r.u8(),
-    },
-    account_keys: Array.from({ length: r.count() }, () => Array.from(r.take(32))),
-    recent_blockhash: Array.from(r.take(32)),
-    instructions: Array.from({ length: r.count() }, () => ({
-      program_id_index: r.u8(),
-      accounts: Array.from(r.take(r.count())),
-      data: Array.from(r.take(r.count())),
-    })),
-  };
-  if (!r.done()) throw new Error("The transaction has extra bytes.");
-  return message;
 }
 
 /** An Associated Token Account "create" the ATA program would accept, or null. */

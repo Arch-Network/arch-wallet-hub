@@ -469,6 +469,10 @@ test.describe("Chrome wallet functional flows", () => {
     });
     await expect.poll(toolbarText).toBe("");
 
+    // With a session to sign with, no email code is needed.
+    await popup.evaluate((accountId) => chrome.storage.session.set({
+      "arch-wallet:session-snapshot": { accountId, expiresAt: Date.now() + 3_600_000, publicKeyHex: "02" },
+    }), ACCOUNT.id);
     await dapp.evaluate(() => {
       (window as any).__sign = (window as any).arch.signMessage(new Uint8Array([1, 2, 3])).catch(
         (error: Error) => error.message,
@@ -489,6 +493,46 @@ test.describe("Chrome wallet functional flows", () => {
     await expect.poll(toolbarText).toMatch(/sign message/i);
     await popup.evaluate(() => chrome.extension.getViews({ type: "popup" })[0].close());
     await expect.poll(() => dapp.evaluate(() => (window as any).__dismiss)).toMatch(/user rejected/i);
+  });
+
+  test("requests that can send the user elsewhere open in a tab, and wait there", async () => {
+    await popup.goto(baseUrl);
+    await seedWallet(popup, { authMethod: "email" });
+    const dapp = await openDapp(context, "toolbar");
+    const pending = (name: string) => dapp.evaluate((name) => (window as any)[name], name);
+
+    await dapp.evaluate(() => void ((window as any).__connect = (window as any).arch.connect()));
+    await expect.poll(() => popup.evaluate(() => {
+      const button = chrome.extension.getViews({ type: "popup" })[0]
+        ?.document.querySelector<HTMLButtonElement>(".approve-footer .btn-primary");
+      if (!button || button.disabled) return false;
+      button.click();
+      return true;
+    })).toBe(true);
+    await pending("__connect");
+
+    // An email wallet may need a code from the inbox.
+    let opened = context.waitForEvent("page");
+    await dapp.evaluate(() => {
+      (window as any).__sign = (window as any).arch.signMessage(new Uint8Array([1, 2, 3])).catch((e: Error) => e.message);
+    });
+    const approval = await opened;
+    await expect(approval.getByText("Sign message").first()).toBeVisible();
+    await popup.bringToFront();
+    await dapp.bringToFront();
+    await approval.getByRole("button", { name: "Reject" }).click();
+    expect(await pending("__sign")).toMatch(/user rejected/i);
+
+    // So may unlocking.
+    await seedWallet(popup, { unlocked: false });
+    opened = context.waitForEvent("page");
+    await dapp.evaluate(() => {
+      (window as any).__locked = (window as any).arch.connect().catch((e: Error) => e.message);
+    });
+    const unlock = await opened;
+    await expect(unlock.getByRole("button", { name: "Unlock" })).toBeVisible();
+    await dapp.bringToFront();
+    await expect(unlock.getByRole("button", { name: "Unlock" })).toBeVisible();
   });
 
   test("a page open across an extension update keeps its wallet bridge", async () => {

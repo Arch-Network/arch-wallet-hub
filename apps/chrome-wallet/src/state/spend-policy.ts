@@ -9,7 +9,8 @@
  *   PSBT with an exact spend              counted      counted, refused over the Bitcoin cap
  *   PSBT with an ambiguous spend          allowed      needs the wallet password
  *   Token transfer                        allowed      needs the wallet password
- *   Arch transaction, previewed or blind  allowed      needs the wallet password
+ *   Arch transaction that only sends ARCH counted      counted, refused over the ARCH cap
+ *   Any other Arch transaction, or a hash allowed      needs the wallet password
  *   Message the wallet can't read (blind) allowed      needs the wallet password
  *   Readable message                      allowed      allowed, it spends nothing
  *
@@ -18,13 +19,17 @@
  *   move BTC or ARCH, and a BIP-322 PSBT can authorize an Arch transaction.
  * - An exact PSBT spend is what leaves the wallet, Bitcoin fee included. An
  *   inscription counts as the sats it sits on. The Arch network fee and
- *   token-account deposits are not counted.
+ *   token-account deposits of a transfer the wallet builds are not counted.
+ * - A site's own ARCH transaction counts its network fee too. On Testnet it
+ *   isn't counted: it could be one for Mainnet, which has its own total.
  * - A cap that can't be read, or recent spending that is unknown, refuses.
  * - PSBTs that can't be decoded or ask for another sighash type than
  *   DEFAULT or ALL are always refused, and so is any request whose site
  *   isn't connected to the active account.
  */
 import type { PendingRequest } from "../messaging/types";
+import { archMessageMismatch } from "../prime/arch-message";
+import { archSpendLamports } from "../utils/arch-spend";
 import { isBlindSignRequest } from "../utils/blind-signing";
 import { resolveOriginSigningAccount } from "../utils/origin-account";
 import { assertPsbtSighashTypesAllowed } from "../utils/psbt-checks";
@@ -60,6 +65,20 @@ function psbtCost(payload: { psbt?: unknown } | undefined, account: WalletAccoun
   }
 }
 
+function archTxCost(
+  payload: { messageHex?: unknown; messageHashHex?: unknown } | undefined,
+  account: WalletAccount,
+  state: StoredState,
+): Cost {
+  const messageHex = payload?.messageHex;
+  if (messageHex === undefined || messageHex === null) return { kind: "unvalued", what: "blind" };
+  const mismatch = archMessageMismatch(messageHex, String(payload?.messageHashHex));
+  if (mismatch) return { kind: "refused", reason: mismatch };
+  const amount =
+    state.network === "mainnet" && account.archAddress ? archSpendLamports(String(messageHex), account.archAddress) : null;
+  return amount === null ? { kind: "unvalued", what: "arch-tx" } : { kind: "valued", asset: "arch", amount };
+}
+
 function costOf(request: PendingRequest, account: WalletAccount, state: StoredState): Cost {
   const payload = request.payload as Record<string, unknown> | undefined;
   switch (request.type) {
@@ -74,8 +93,7 @@ function costOf(request: PendingRequest, account: WalletAccount, state: StoredSt
     case "SEND_TOKEN_TRANSFER":
       return { kind: "unvalued", what: "token" };
     case "SIGN_ARCH_MESSAGE_HASH":
-      // The page may show what it does, but the caps don't count it.
-      return { kind: "unvalued", what: payload?.messageHex ? "arch-tx" : "blind" };
+      return archTxCost(payload, account, state);
     case "SIGN_MESSAGE":
       return isBlindSignRequest(request) ? { kind: "unvalued", what: "blind" } : { kind: "nothing" };
     default:

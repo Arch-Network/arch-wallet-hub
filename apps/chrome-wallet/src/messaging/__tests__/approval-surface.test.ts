@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { isApprovalTab, presentApproval, toolbarApproval } from "../approval-surface";
+import { approvalNeedsTab, isApprovalTab, presentApproval, toolbarApproval } from "../approval-surface";
 import { signFromContext } from "../signing-gate";
 import { pendingRequestsStore } from "../pending-requests";
 import type { PendingRequest } from "../types";
@@ -91,4 +91,17 @@ it("requires spend authorization before signing in a toolbar approval", async ()
   const sign = vi.fn(async () => "signature");
   await expect(signFromContext("toolbar", sign)).rejects.toThrow(/spend caps/);
   expect(sign).not.toHaveBeenCalled();
+});
+
+it.each<[string, PendingRequest["type"], boolean, Parameters<typeof approvalNeedsTab>[2], boolean, boolean?]>([
+  ["an email wallet that needs a code", "SIGN_PSBT", true, { kind: "turnkey", authMethod: "email" }, true],
+  ["an email wallet with a session", "SIGN_PSBT", true, { kind: "turnkey", authMethod: "email" }, false, true],
+  ["a passkey wallet", "SIGN_PSBT", true, { kind: "turnkey", authMethod: "passkey" }, true],
+  ["a linked wallet", "SEND_TRANSFER", true, { kind: "external", authMethod: "external" }, true],
+  ["a locked wallet asked to sign", "SIGN_MESSAGE", false, null, true],
+  ["a locked wallet asked to connect", "CONNECT", false, null, true],
+  ["an unlocked wallet asked to connect", "CONNECT", true, null, false],
+  ["a recovery phrase wallet", "SEND_TRANSFER", true, { kind: "local", authMethod: "seed" }, false],
+])("chooses a tab or the toolbar for %s", (_name, type, unlocked, signer, tab, sessionLive = false) => {
+  expect(approvalNeedsTab(type, unlocked, signer, sessionLive)).toBe(tab);
 });
