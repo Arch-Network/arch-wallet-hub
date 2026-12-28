@@ -181,7 +181,7 @@ const BTC_EXPLORER_MAINNET = "https://mempool.space/tx/";
 const ASSET_META: Record<AssetType, { label: string; unit: string }> = {
   btc: { label: "Bitcoin", unit: "BTC" },
   arch: { label: "ARCH", unit: "ARCH" },
-  apl: { label: "APL Token", unit: "tokens" },
+  apl: { label: "Token", unit: "tokens" },
 };
 
 interface SendProps {
@@ -278,6 +278,8 @@ export default function Send({ networkStatus }: SendProps) {
   const btcPrepareRef = useRef<BtcPrepareResult | null>(null);
   btcPrepareRef.current = btcPrepare;
   const [review, setReview] = useState<ReviewTarget | null>(null);
+  // The popup closed on the review: open it again once the form can be reviewed.
+  const [reopenReview, setReopenReview] = useState(false);
   // Shown on the form after an account / network switch dropped a review.
   const [switchNotice, setSwitchNotice] = useState<string | null>(null);
 
@@ -307,6 +309,7 @@ export default function Send({ networkStatus }: SendProps) {
       setPreparing(false);
       setBtcPrepare(null);
       setReview(null);
+      setReopenReview(false);
       setReviewRecipient(null);
       setOtpAccount(null);
       setSignStatus(null);
@@ -433,6 +436,9 @@ export default function Send({ networkStatus }: SendProps) {
         // a separate effect (below) resolves it against tokensHeld
         // once that list finishes loading.
         pendingTokenMintRef.current = f.asset === "apl" ? f.selectedTokenMint : null;
+        const tier = feeTiers.find((t) => t.id === f.feeTier);
+        if (tier) setFeeTierId(tier.id);
+        setReopenReview(f.review === true);
         setStep(2);
       }
     })();
@@ -443,20 +449,23 @@ export default function Send({ networkStatus }: SendProps) {
   // TokenHolding so the form shows the right token chip + balance.
   useEffect(() => {
     const mint = pendingTokenMintRef.current;
-    if (!mint || !tokensHeld.length) return;
+    if (!mint || tokens.status !== "loaded") return;
     const match = tokensHeld.find((t) => t.mint === mint);
     if (match) setSelectedToken(match);
+    else setReopenReview(false);
     pendingTokenMintRef.current = null;
-  }, [tokensHeld]);
+    // `step`: the list can be there before the parked form is.
+  }, [tokensHeld, tokens.status, step]);
 
-  // Save the form whenever its restorable fields change. We only
-  // persist during the data-entry step (2) -- saving while on the
-  // asset-picker (step 1) would store an empty form, and saving on
-  // Review (3) / Complete (4) risks restoring to a state with a
-  // stale prepared PSBT.
+  // Save the form whenever its restorable fields change, and whether the
+  // review is open, so a popup that closes on the review comes back to it.
+  // The asset picker (1) has nothing to save and a finished send (4) is
+  // cleared. A send in flight is saved without its review: it may go out
+  // after the popup closes, and must not be one tap from going out again.
+  const reviewOpen = step === 3 && !loading;
   useEffect(() => {
     if (!activeAccount) return;
-    if (step !== 2) return;
+    if ((step !== 2 && step !== 3) || reopenReview) return;
     // Empty form isn't worth persisting -- avoids stomping a
     // legitimate parked form when the user briefly bounces to /send
     // and back.
@@ -469,11 +478,13 @@ export default function Send({ networkStatus }: SendProps) {
         recipient,
         amount,
         ...(asset === "btc" && btcSendAll ? { sendAll: true } : {}),
+        ...(reviewOpen ? { review: true } : {}),
+        ...(reviewOpen && asset === "btc" ? { feeTier: feeTierId } : {}),
       },
       accountId: activeAccount.id,
       network: state.network,
     });
-  }, [step, asset, selectedToken?.mint, recipient, amount, btcSendAll, activeAccount?.id, state.network]);
+  }, [step, reviewOpen, reopenReview, asset, selectedToken?.mint, recipient, amount, btcSendAll, feeTierId, activeAccount?.id, state.network]);
 
   // Drop the parked form once a transaction broadcasts. We don't
   // want a successful send to leave its inputs lingering and
@@ -545,7 +556,7 @@ export default function Send({ networkStatus }: SendProps) {
         network: state.network,
       });
       const signature64Hex = extractSchnorrHexFromWalletSignature(signature);
-      setSignStatus("Submitting to Wallet Hub…");
+      setSignStatus("Submitting…");
       const client = await getClient();
       const externalUserId = await hubUserIdForAccount(activeAccount);
       return await submitSigningRequestSafely(client, signingRequestId, {
@@ -598,7 +609,7 @@ export default function Send({ networkStatus }: SendProps) {
         // Send-all checks dust against the derived amount itself.
         const recipientDust = dustThresholdForAddress(toAddress);
         if (!sendAll && amountSats < recipientDust) {
-          throw new Error(`Amount too small (minimum ${recipientDust} sats for this address type)`);
+          throw new Error(`Amount too small. The least you can send to this address is ${formatBtc(recipientDust)}.`);
         }
 
         const target = sendFlowTarget(activeAccount.id, state.network)!;
@@ -1031,6 +1042,7 @@ export default function Send({ networkStatus }: SendProps) {
     setArchPollDone(false);
     setBtcPrepare(null);
     setReview(null);
+    setReopenReview(false);
     setSwitchNotice(null);
     setBtcAmountMode("btc");
     setBtcUsdAmount("");
@@ -1041,6 +1053,58 @@ export default function Send({ networkStatus }: SendProps) {
     void clearSendForm();
   }, []);
 
+  const handleReview = () => {
+    setError("");
+    setSwitchNotice(null);
+    if (asset === "btc") {
+      handlePrepareBtc();
+      return;
+    }
+    if (recipientResolution.status !== "resolved") {
+      setError(
+        isArchName(recipient) && !isAnsEnabledForNetwork(state.network)
+          ? "Arch Name Service is not available on mainnet yet."
+          : "Enter a valid Arch address or a resolvable .arch name.",
+      );
+      return;
+    }
+    setReviewRecipient(recipientResolution.result.address);
+    if (activeAccount) {
+      setReview({ target: sendFlowTarget(activeAccount.id, state.network)!, account: activeAccount });
+    }
+    if (asset === "apl" && selectedToken) {
+      try {
+        const rawAmount = parseTokenDisplayAmountToRaw(amount, selectedToken.decimals);
+        const availableRaw = parseRawTokenAmount(selectedToken.rawAmount);
+        if (rawAmount > availableRaw) throw new Error("Insufficient token balance");
+        setStep(3);
+      } catch (err: any) {
+        setError(err.message || "Enter a valid token amount");
+      }
+    } else if (asset === "arch") {
+      try {
+        parseArchAmountToLamports(amount);
+        setStep(3);
+      } catch (err: any) {
+        setError(err.message || "Enter a valid ARCH amount");
+      }
+    } else {
+      setStep(3);
+    }
+  };
+
+  // Reopening a review runs the same checks as pressing Review, on fresh data.
+  useEffect(() => {
+    if (!reopenReview || step !== 2) return;
+    if (asset === "apl" && !selectedToken) {
+      if (tokens.status === "error") setReopenReview(false);
+      return;
+    }
+    if (asset !== "btc" && (recipientResolution.status === "idle" || recipientResolution.status === "resolving")) return;
+    setReopenReview(false);
+    handleReview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reopenReview, step, asset, selectedToken, tokens.status, recipientResolution.status]);
 
   if (otpAccount) {
     return (
@@ -1112,8 +1176,8 @@ export default function Send({ networkStatus }: SendProps) {
               <PickerRow
                 key={tk.mint}
                 icon={renderAssetIcon("apl", tk)}
-                name={tk.name || "APL Token"}
-                sub={tk.symbol || "APL Token"}
+                name={tk.name || "Unknown token"}
+                sub={tk.symbol || "Token"}
                 balance={formatAmountText(tk.uiAmount)}
                 note={balanceUsd && <span className="asset-balance-usd">{balanceUsd}</span>}
                 onClick={() => { setSelectedToken(tk); setAsset("apl"); setStep(2); }}
@@ -1144,51 +1208,20 @@ export default function Send({ networkStatus }: SendProps) {
     );
   }
 
+  if (step === 2 && reopenReview) {
+    return (
+      <div className="send-form-shell">
+        <BackBar title="Review" onBack={() => setReopenReview(false)} />
+        <div className="spinner-center"><div className="spinner" /></div>
+      </div>
+    );
+  }
+
   // Step 2: Enter details
   if (step === 2) {
     const meta = asset ? ASSET_META[asset] : ASSET_META.arch;
-    const handleReview = () => {
-      setError("");
-      setSwitchNotice(null);
-      if (asset === "btc") {
-        handlePrepareBtc();
-        return;
-      }
-      if (recipientResolution.status !== "resolved") {
-        setError(
-          isArchName(recipient) && !isAnsEnabledForNetwork(state.network)
-            ? "Arch Name Service is not available on mainnet yet."
-            : "Enter a valid Arch address or a resolvable .arch name.",
-        );
-        return;
-      }
-      setReviewRecipient(recipientResolution.result.address);
-      if (activeAccount) {
-        setReview({ target: sendFlowTarget(activeAccount.id, state.network)!, account: activeAccount });
-      }
-      if (asset === "apl" && selectedToken) {
-        try {
-          const rawAmount = parseTokenDisplayAmountToRaw(amount, selectedToken.decimals);
-          const availableRaw = parseRawTokenAmount(selectedToken.rawAmount);
-          if (rawAmount > availableRaw) throw new Error("Insufficient token balance");
-          setStep(3);
-        } catch (err: any) {
-          setError(err.message || "Enter a valid token amount");
-        }
-      } else if (asset === "arch") {
-        try {
-          parseArchAmountToLamports(amount);
-          setStep(3);
-        } catch (err: any) {
-          setError(err.message || "Enter a valid ARCH amount");
-        }
-      } else {
-        setStep(3);
-      }
-    };
-
     const assetLabel = asset === "apl" && selectedToken
-      ? (selectedToken.symbol || selectedToken.name || "APL Token")
+      ? (selectedToken.symbol || selectedToken.name || "token")
       : meta.label;
     // Effective max for a BTC send is `confirmed - protected` (sats
     // locked in inscriptions/runes can't be moved by a plain send).
@@ -1536,10 +1569,6 @@ export default function Send({ networkStatus }: SendProps) {
     // ARCH renders the exact lamports that will be signed.
     const amountSats = asset === "btc" ? btcPrepare?.amountSats ?? 0 : 0;
     const archLamports = asset === "arch" ? tryParseArchAmountToLamports(amount) : null;
-    const aplRawAmount =
-      asset === "apl" && selectedToken
-        ? tryParseTokenDisplayAmountToRaw(amount, selectedToken.decimals)
-        : null;
 
     // While a send is in flight the header may already show another
     // account; the review keeps showing the one it signs with.
@@ -1565,22 +1594,18 @@ export default function Send({ networkStatus }: SendProps) {
       asset === "apl" && selectedToken
         ? tokenSendUsdLabel(selectedToken, amount, state.network, prices)
         : null;
-    const amountSubline = asset === "arch" && archLamports !== null
-      ? `${archLamports.toLocaleString()} lamports`
-      : asset === "btc" && amountSats > 0
-        ? `${amountSats.toLocaleString()} sats${btcPrepare?.sendAll ? " · full balance minus fee" : ""}`
-        : tokenAmountUsd
-          ? `≈ ${tokenAmountUsd}`
-          : asset === "apl" && aplRawAmount !== null
-            ? `${aplRawAmount.toLocaleString()} raw units`
-            : null;
+    const amountUsd = asset === "btc" ? btcUsdSubtitle(amountSats, btcUsd) : tokenAmountUsd;
+    const amountSubline = [
+      amountUsd && `≈ ${amountUsd}`,
+      btcPrepare?.sendAll && "full balance minus fee",
+    ].filter(Boolean).join(" · ");
 
     return (
       <div className="send-form-shell">
         <BackBar title="Review" onBack={() => { cancelBtcPrepare(); setStep(2); setBtcPrepare(null); setReview(null); }} />
         {networkStatus?.api === "disconnected" && asset !== "btc" && (
           <div className="warning-banner">
-            This {asset === "apl" ? "APL token" : "ARCH"} send uses Wallet Hub for signing orchestration. Check Wallet Hub API in Settings if signing fails.
+            Arch Wallet&apos;s server isn&apos;t answering, so this send may not go through. If it fails, try again in a moment.
           </div>
         )}
         {error && <ErrorBanner message={error} />}
@@ -1618,7 +1643,7 @@ export default function Send({ networkStatus }: SendProps) {
           </div>
           {asset === "apl" && selectedToken && (
             <div className="review-row">
-              <div className="review-row-label">{selectedToken.symbol || "Token"} mint</div>
+              <div className="review-row-label">Token address</div>
               <div className="review-row-value">
                 <span className="review-row-mono">{selectedToken.mint}</span>
               </div>
@@ -1649,24 +1674,8 @@ export default function Send({ networkStatus }: SendProps) {
               </div>
               <div className="review-section-row">
                 <span className="label">Fee</span>
-                <span className="value">
-                  {btcPrepare.feeSats.toLocaleString()} sats ({(btcPrepare.feeSats / 1e8).toFixed(8)} BTC)
-                </span>
+                <span className="value">{formatBtc(btcPrepare.feeSats)}</span>
               </div>
-              <div className="review-section-row">
-                <span className="label">Fee rate</span>
-                <span className="value">{btcPrepare.feeRate.toFixed(1)} sat/vB</span>
-              </div>
-              <div className="review-section-row">
-                <span className="label">Inputs</span>
-                <span className="value">{btcPrepare.inputCount}</span>
-              </div>
-              {btcPrepare.changeSats > 0 && (
-                <div className="review-section-row">
-                  <span className="label">Change</span>
-                  <span className="value">{btcPrepare.changeSats.toLocaleString()} sats</span>
-                </div>
-              )}
             </div>
           )}
           {asset === "btc" && btcPrepare && (

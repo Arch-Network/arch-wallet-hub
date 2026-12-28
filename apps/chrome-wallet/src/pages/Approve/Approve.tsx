@@ -254,7 +254,7 @@ function MessageSummary({ payload, origin }: { payload: any; origin: string }) {
 
       {summary.kind === "json" && (
         <>
-          <div className="input-label">Structured payload</div>
+          <div className="input-label">Message contents</div>
           <pre style={{ background: "var(--bg-secondary)", padding: 8, borderRadius: 6, fontSize: 11, overflowX: "auto" }}>
             {JSON.stringify(summary.json, null, 2)}
           </pre>
@@ -411,7 +411,7 @@ function ArchMessageHashSummary({
 
       {externalNote}
 
-      <div className="input-label">Transaction message hash</div>
+      <div className="input-label">Transaction hash</div>
       {hash}
     </div>
   );
@@ -479,15 +479,15 @@ function ArchBalanceCard({
   if (gate.state === "loading") {
     return (
       <div className="card" style={{ marginTop: 8 }}>
-        <div className="input-label">Pre-flight balance</div>
-        <div style={{ fontSize: 12, opacity: 0.7 }}>Checking on-chain balance...</div>
+        <div className="input-label">Your balance</div>
+        <div style={{ fontSize: 12, opacity: 0.7 }}>Checking your balance…</div>
       </div>
     );
   }
   if (gate.state === "invalid-amount" || gate.state === "fee-unknown") {
     return (
       <div className="card" style={{ marginTop: 8 }}>
-        <div className="input-label">Pre-flight balance</div>
+        <div className="input-label">Your balance</div>
         <div className="approve-risk approve-risk-danger">
           {gate.state === "invalid-amount" ? INVALID_AMOUNT_MESSAGE : ARCH_FEE_UNKNOWN_MESSAGE}
         </div>
@@ -504,7 +504,7 @@ function ArchBalanceCard({
       {gate.state === "ok" && gate.recipientUnverified && (
         <div className="approve-risk approve-risk-warn" style={{ marginTop: 6 }}>
           Couldn&apos;t read the recipient&apos;s balance. If its account is empty, a send under{" "}
-          {MIN_WALLET_BALANCE_LAMPORTS.toString()} lamports will fail on chain.
+          {archFeeText(MIN_WALLET_BALANCE_LAMPORTS)} will fail.
         </div>
       )}
     </>
@@ -512,9 +512,9 @@ function ArchBalanceCard({
   if (gate.snapshot.kind === "not_found") {
     return (
       <div className="card" style={{ marginTop: 8 }}>
-        <div className="input-label">Pre-flight balance</div>
+        <div className="input-label">Your balance</div>
         <div style={{ fontSize: 12, opacity: 0.85 }}>
-          No on-chain balance found for this account yet. If it&apos;s a fresh
+          No ARCH found in this account yet. If it&apos;s a fresh
           wallet, the transfer may fail until it&apos;s funded.
         </div>
         {notices}
@@ -524,7 +524,7 @@ function ArchBalanceCard({
   if (gate.snapshot.kind === "error") {
     return (
       <div className="card" style={{ marginTop: 8 }}>
-        <div className="input-label">Pre-flight balance</div>
+        <div className="input-label">Your balance</div>
         <div className="approve-risk approve-risk-warn">
           Could not check current balance ({gate.snapshot.reason}). Proceed
           with caution.
@@ -536,7 +536,7 @@ function ArchBalanceCard({
   const current = gate.snapshot.lamports;
   return (
     <div className="card" style={{ marginTop: 8 }}>
-      <div className="input-label">Pre-flight balance</div>
+      <div className="input-label">Your balance</div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginTop: 4 }}>
         <span>Current</span>
         <span className="mono">{formatArch(current.toString())}</span>
@@ -579,12 +579,12 @@ function ArchBalanceCard({
 }
 
 function archGateBlockedMessage(gate: Extract<ArchBalanceGate, { state: "blocked" }>): string {
-  const min = `${MIN_WALLET_BALANCE_LAMPORTS.toString()} lamports`;
+  const min = archFeeText(MIN_WALLET_BALANCE_LAMPORTS);
   if (gate.reason === "sender-dust") {
-    return `This would leave your account with ${gate.dustLamports} lamports; Arch requires 0 or at least ${min}. Refusing to sign.`;
+    return `This would leave your account with ${archFeeText(gate.dustLamports ?? 0n)}. An Arch account must hold nothing or at least ${min}. Refusing to sign.`;
   }
   if (gate.reason === "recipient-dust") {
-    return `This would leave the recipient with ${gate.dustLamports} lamports; Arch requires 0 or at least ${min}. Refusing to sign.`;
+    return `This would leave the recipient with ${archFeeText(gate.dustLamports ?? 0n)}. An Arch account must hold nothing or at least ${min}. Refusing to sign.`;
   }
   const deposit = gate.depositLamports > 0n ? ` + ${archFeeText(gate.depositLamports)} token account deposit` : "";
   return `Insufficient balance: requested ${formatArch(gate.requestedLamports.toString())} + ${archFeeText(gate.feeLamports)} network fee${deposit}, available ${formatArch(gate.availableLamports.toString())}. Refusing to sign.`;
@@ -600,18 +600,18 @@ function TokenBalanceCard({
   meta: KnownTokenMeta | null;
 }) {
   if (gate.state === "loading") {
-    return <div className="card" style={{ marginTop: 8 }}><div className="input-label">Pre-flight token balance</div><div style={{ fontSize: 12, opacity: 0.7 }}>Checking associated token account...</div></div>;
+    return <div className="card" style={{ marginTop: 8 }}><div className="input-label">Your token balance</div><div style={{ fontSize: 12, opacity: 0.7 }}>Checking your balance…</div></div>;
   }
   if (gate.state === "invalid-amount") {
-    return <div className="card" style={{ marginTop: 8 }}><div className="input-label">Pre-flight token balance</div><div className="approve-risk approve-risk-danger">{INVALID_AMOUNT_MESSAGE}</div></div>;
+    return <div className="card" style={{ marginTop: 8 }}><div className="input-label">Your token balance</div><div className="approve-risk approve-risk-danger">{INVALID_AMOUNT_MESSAGE}</div></div>;
   }
   if (gate.snapshot.kind !== "found") {
     return (
       <div className="card" style={{ marginTop: 8 }}>
-        <div className="input-label">Pre-flight token balance</div>
+        <div className="input-label">Your token balance</div>
         <div className="approve-risk approve-risk-warn">
           {gate.snapshot.kind === "not_found"
-            ? "No matching associated token account was found. The transfer may fail."
+            ? "This wallet doesn't seem to hold this token. The transfer may fail."
             : `Could not verify this token balance (${gate.snapshot.reason}). Proceed with caution.`}
         </div>
       </div>
@@ -620,7 +620,7 @@ function TokenBalanceCard({
   const fmt = (raw: bigint) => tokenAmountText(formatTokenAmountDisplay(raw, meta));
   return (
     <div className="card" style={{ marginTop: 8 }}>
-      <div className="input-label">Pre-flight token balance</div>
+      <div className="input-label">Your token balance</div>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, marginTop: 4 }}><span>Current</span><span className="mono" style={{ minWidth: 0, wordBreak: "break-all", textAlign: "right" }}>{fmt(gate.snapshot.amount)}</span></div>
       {requestedAmount !== null && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, marginTop: 2 }}><span>This transfer</span><span className="mono" style={{ minWidth: 0, wordBreak: "break-all", textAlign: "right" }}>- {fmt(requestedAmount)}</span></div>}
       {gate.state === "ok" && gate.postAmount !== null && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, marginTop: 4, paddingTop: 4, borderTop: "1px solid var(--border-divider)", fontWeight: 600 }}><span>After</span><span className="mono" style={{ minWidth: 0, wordBreak: "break-all", textAlign: "right" }}>{fmt(gate.postAmount)}</span></div>}
@@ -646,7 +646,7 @@ function archFeeRow(fee: ArchFee | null, archAddress: string | undefined, extraN
 }
 
 function tokenAmountText(display: TokenAmountDisplay): string {
-  return display.kind === "scaled" ? `${display.amount} ${display.symbol}` : `${display.amount} raw units`;
+  return display.kind === "scaled" ? `${display.amount} ${display.symbol}` : `${display.amount} (decimals unknown)`;
 }
 
 function btcText(sats: number): string {
@@ -665,7 +665,7 @@ function PsbtSummaryCard({
     return (
       <div className="card">
         <div className="approve-risk approve-risk-danger" style={{ marginBottom: 8 }}>
-          Could not decode this PSBT: {decodeError}. We will not let you sign it.
+          The wallet can&apos;t read this Bitcoin transaction, so it can&apos;t be signed. ({decodeError})
         </div>
       </div>
     );
@@ -682,7 +682,7 @@ function PsbtSummaryCard({
 
   return (
     <TransferSummary
-      title="Sign Bitcoin transaction (PSBT)"
+      title="Bitcoin transaction"
       amountLabel={isOutflow ? "Leaves your wallet" : "Net change for your wallet"}
       amount={netBtc === null ? null : `${isOutflow || summary.netUserSats === 0 ? "" : "+"}${netBtc}`}
       symbol="BTC"
@@ -692,7 +692,7 @@ function PsbtSummaryCard({
           : "Not verified: some input amounts are missing, so this may be understated."
       }
       recipients={external.map((o) => ({ label: "Sending to", address: o.address, amount: btcText(o.valueSats) }))}
-      fee={summary.exactFee ? { value: btcText(summary.feeSats) } : { value: "Unknown", note: "Some inputs have no prevout amount." }}
+      fee={summary.exactFee ? { value: btcText(summary.feeSats) } : { value: "Unknown", note: "The site left out some of the amounts." }}
     >
       {external.length === 0 && (
         <div className="transfer-note">No outputs go to addresses outside this wallet.</div>
@@ -724,7 +724,7 @@ function PsbtSummaryCard({
 
       {!summary.exactFee && (
         <div className="approve-risk approve-risk-warn" style={{ marginTop: 8 }}>
-          Some inputs are missing prevout amounts. Fee is unknown. Proceed with caution.
+          The site left out some of the amounts, so the wallet can&apos;t work out the fee. Only continue if you trust it.
         </div>
       )}
     </TransferSummary>
@@ -960,7 +960,7 @@ export default function Approve() {
   }>(() => {
     if (request?.type !== "SIGN_PSBT") return { summary: null, error: null };
     const psbtPayload: string = (request.payload as any)?.psbt;
-    if (!psbtPayload) return { summary: null, error: "Missing PSBT payload" };
+    if (!psbtPayload) return { summary: null, error: "The site sent no transaction" };
     try {
       return {
         summary: summarizePsbt(
@@ -971,7 +971,7 @@ export default function Approve() {
         error: null,
       };
     } catch (e: any) {
-      return { summary: null, error: e?.message || "Could not decode PSBT" };
+      return { summary: null, error: e?.message || "Unknown format" };
     }
   }, [request, selectedAccount, state.network]);
 
@@ -992,7 +992,7 @@ export default function Approve() {
         inputsToSign: selectPsbtInputsToSign(psbt, selectedAccount.btcAddress, (request.payload as any)?.signInputs),
       };
     } catch (e: any) {
-      return { ok: false, error: e?.message || "Could not check this PSBT" };
+      return { ok: false, error: e?.message || "Could not check this transaction." };
     }
   }, [request, selectedAccount?.btcAddress]);
 
@@ -1675,11 +1675,11 @@ export default function Approve() {
         const psbtPayload: string = request.payload?.psbt;
         if (!psbtPayload) throw new Error("SIGN_PSBT missing payload.psbt");
         if (isExternalAccount(selectedAccount)) {
-          throw new Error("Raw PSBT signing is not supported for linked external wallets yet. Open the source wallet directly.");
+          throw new Error("Linked wallets can't sign this kind of Bitcoin transaction here yet. Use that wallet directly.");
         }
-        if (!psbtPolicy?.ok) throw new Error(psbtPolicy?.error ?? "This PSBT has not been checked.");
+        if (!psbtPolicy?.ok) throw new Error(psbtPolicy?.error ?? "This transaction has not been checked.");
         if (psbtPrevouts.state !== "ok") {
-          throw new Error("This PSBT's inputs have not been confirmed on the selected network. Refusing to sign.");
+          throw new Error("This transaction hasn't been confirmed for the selected network. Refusing to sign.");
         }
 
         // Same path for both auth methods now: the session-stamped
@@ -1989,14 +1989,14 @@ export default function Approve() {
         {request.type === "SEND_TOKEN_TRANSFER" && request.payload && (
           <>
             <TransferSummary
-              title="Send APL token"
+              title="Send token"
               amountLabel="You send"
               amount={tokenDisplay?.amount ?? null}
               symbol={tokenDisplay?.kind === "scaled" ? tokenDisplay.symbol : undefined}
-              amountTag={tokenDisplay?.kind === "raw" ? "raw units" : undefined}
+              amountTag={tokenDisplay?.kind === "raw" ? "decimals unknown" : undefined}
               amountNote={
                 tokenDisplay?.kind === "raw"
-                  ? "Unknown token: its decimals and symbol aren't known to this wallet, so the amount is shown unscaled."
+                  ? "The wallet doesn't know this token, so it can't place the decimal point. The real amount may be smaller than it looks."
                   : undefined
               }
               recipients={[
@@ -2024,7 +2024,7 @@ export default function Approve() {
             >
               <div className="transfer-row">
                 <div className="transfer-row-head">
-                  <span className="input-label">Token mint</span>
+                  <span className="input-label">Token address</span>
                   <span className="transfer-row-amount">{tokenMeta ? tokenMeta.name : "Unknown token"}</span>
                 </div>
                 <AddressText address={request.payload.mint} />
@@ -2087,7 +2087,7 @@ export default function Approve() {
             )}
             {psbtPrevouts.state === "loading" && (
               <div className="approve-risk approve-risk-warn" style={{ marginTop: 8 }}>
-                Confirming this PSBT&apos;s inputs on the selected network…
+                Checking this transaction on the selected network…
               </div>
             )}
             {psbtPrevouts.state === "blocked" && (
@@ -2117,8 +2117,8 @@ export default function Approve() {
             )}
             {psbtSpendIsAmbiguous && (
               <div className="approve-risk approve-risk-warn" style={{ marginTop: 8 }}>
-                The wallet can&apos;t tell exactly how much this PSBT spends.
-                Review the inputs and outputs before approving.
+                The wallet can&apos;t tell exactly how much this transaction spends.
+                Check the addresses and amounts before approving.
               </div>
             )}
           </>

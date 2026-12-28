@@ -53,7 +53,7 @@ export function describePortfolio(
     return {
       tone: "unavailable",
       primary: "Balances unavailable",
-      secondary: "Couldn't reach the indexer",
+      secondary: "Couldn't reach the network",
       notes: [],
     };
   }

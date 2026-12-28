@@ -269,7 +269,7 @@ export default function SendRune() {
         err?.code === "INSUFFICIENT_RUNE_BALANCE"
           ? `Not enough ${balance.spaced_name}: have ${formatRuneAmount(balance.amount, balance.divisibility)}`
           : err?.code === "INSUFFICIENT_BTC_FOR_RUNE_SEND"
-          ? "Not enough plain BTC to cover the runestone fees + dust. Send some BTC to this address first."
+          ? "Not enough BTC to pay the network fee. Add some BTC to this address first."
           : describePrepareError(err);
       setError(msg);
     } finally {
@@ -482,26 +482,8 @@ export default function SendRune() {
             <div className="review-section-label">Network fee</div>
             <div className="review-section-row">
               <span className="label">Fee</span>
-              <span className="value">
-                {prepared.feeSats.toLocaleString()} sats ({formatBtcAmount(prepared.feeSats)} BTC)
-              </span>
+              <span className="value">{formatBtcAmount(prepared.feeSats)} BTC</span>
             </div>
-            <div className="review-section-row">
-              <span className="label">Fee rate</span>
-              <span className="value">{prepared.feeRate.toFixed(1)} sat/vB</span>
-            </div>
-            <div className="review-section-row">
-              <span className="label">Inputs</span>
-              <span className="value">
-                {prepared.runedInputCount} runed + {prepared.btcInputCount} BTC
-              </span>
-            </div>
-            {prepared.changeSats > 0 && (
-              <div className="review-section-row">
-                <span className="label">BTC change</span>
-                <span className="value">{prepared.changeSats.toLocaleString()} sats</span>
-              </div>
-            )}
           </div>
         </div>
 

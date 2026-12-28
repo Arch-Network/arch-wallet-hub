@@ -8,6 +8,7 @@ import {
 } from "../../src/utils/log";
 import Header from "../../src/components/Header";
 import ConnectionBanner from "../../src/components/ConnectionBanner";
+import PendingApprovalBar from "../../src/components/PendingApprovalBar";
 import PasskeyWaitBanner from "../../src/components/PasskeyWaitBanner";
 import NavBar from "../../src/components/NavBar";
 import { isTabRoute } from "../../src/components/nav-items";
@@ -251,6 +252,7 @@ function AppRoutes() {
             await refresh();
           }}
         />
+        <PendingApprovalBar />
         <ConnectionBanner status={networkStatus} onRetry={retryApi} showHubWarning={showHubWarning} />
         <div className={bodyClass} ref={bodyRef}>
           <RouteRestorer />

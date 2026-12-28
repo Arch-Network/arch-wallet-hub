@@ -1,5 +1,5 @@
 /**
- * Show a Turnkey wallet's seed phrase or account private key.
+ * Show a Turnkey wallet's recovery phrase or account private key.
  *
  * The secret is decrypted inside https://export.turnkey.com. This page
  * stamps the export with the user's signing session and never reads the
@@ -161,8 +161,8 @@ export default function ExportKey() {
     );
   }
 
-  const noun = material === "key" ? "private key" : "seed phrase";
-  const title = material === "key" ? "Private key" : material === "seed" ? "Seed phrase" : "Export";
+  const noun = material === "key" ? "private key" : "recovery phrase";
+  const title = material === "key" ? "Private key" : material === "seed" ? "Recovery phrase" : "Export";
 
   return (
     <>
@@ -176,12 +176,12 @@ export default function ExportKey() {
       {!material && (
         <div className="card">
           <button type="button" className="key-material-choice" onClick={() => navigate("/export?material=seed")}>
-            Seed phrase
+            Recovery phrase
             <span>12 words for the whole wallet</span>
           </button>
           <button type="button" className="key-material-choice" onClick={() => navigate("/export?material=key")}>
             Private key
-            <span>WIF for this Taproot address</span>
+            <span>WIF for your Bitcoin address</span>
           </button>
         </div>
       )}

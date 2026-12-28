@@ -201,7 +201,7 @@ export default function ImportWallet() {
   if (!host) {
     return (
       <>
-        <BackBar title="Import a seed" onBack={() => navigate("/settings/wallets")} />
+        <BackBar title="Import a recovery phrase" onBack={() => navigate("/settings/wallets")} />
         <p className="page-subtitle">
             A seed is stored in a passkey or email wallet. Create one of those first
           </p>
@@ -216,7 +216,7 @@ export default function ImportWallet() {
 
   return (
     <>
-      <BackBar title="Import a seed" onBack={() => navigate("/settings/wallets")} disabled={phase === "saving"} />
+      <BackBar title="Import a recovery phrase" onBack={() => navigate("/settings/wallets")} disabled={phase === "saving"} />
       <p className="page-subtitle">
           First Taproot address at {spec.path} on {networkLabel}. Approved with the {authLabel} on {host.label}
         </p>

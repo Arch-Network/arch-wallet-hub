@@ -1,3 +1,4 @@
+import { formatBtc } from "./format";
 import * as bitcoin from "bitcoinjs-lib";
 import * as ecc from "@bitcoinerlab/secp256k1";
 import type { BtcUtxo, IndexerClient } from "./indexer";
@@ -81,7 +82,7 @@ export function selectUtxos(
     // the user at their inscriptions / runes specifically.
     if (protectedSats > 0 && spendableSats + protectedSats >= needed) {
       const err = new Error(
-        `Insufficient spendable BTC: have ${spendableSats} sats spendable + ${protectedSats} sats locked in inscriptions/runes, need ${needed} sats (${targetSats} + ${feeSats} fee). Move or sell the protected assets first.`
+        `Not enough spendable BTC: this needs ${formatBtc(needed)} with the fee and you can spend ${formatBtc(spendableSats)}. Another ${formatBtc(protectedSats)} is locked with your inscriptions and runes.`
       );
       (err as any).code = "INSUFFICIENT_SPENDABLE_BTC";
       (err as any).spendableSats = spendableSats;
@@ -89,7 +90,7 @@ export function selectUtxos(
       throw err;
     }
     const err = new Error(
-      `Insufficient BTC balance: have ${total} sats, need ${needed} sats (${targetSats} + ${feeSats} fee)`
+      `Not enough BTC: this needs ${formatBtc(needed)} with the fee and you have ${formatBtc(total)}.`
     );
     (err as any).code = "INSUFFICIENT_BALANCE";
     throw err;

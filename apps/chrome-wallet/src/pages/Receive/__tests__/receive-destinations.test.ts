@@ -64,7 +64,7 @@ describe("receiveDestinations", () => {
     });
     const [arch, btc, ordinals] = destinationsFor(xverse);
     expect(btc).toMatchObject({ id: "btc", address: TB_NESTED_SEGWIT, accepts: "BTC" });
-    expect(btc.note).toMatch(/Spend BTC received here in Xverse/);
+    expect(btc.note).toMatch(/BTC received here can only be sent from Xverse/);
     expect(ordinals).toMatchObject({ id: "ordinals", address: TB_TAPROOT, accepts: "Ordinals and Runes" });
     expect(arch.id).toBe("arch");
   });

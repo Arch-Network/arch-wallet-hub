@@ -3,7 +3,7 @@
  * the site's daily spend caps, and how that reads on screen. The rules are
  * in `state/spend-policy.ts`.
  */
-import { ARCH_DECIMALS, formatBaseUnits } from "./amount-display";
+import { ARCH_DECIMALS, BTC_DECIMALS, formatBaseUnits } from "./amount-display";
 
 export type SpendAsset = "arch" | "btc";
 
@@ -36,7 +36,9 @@ const UNVALUED: Record<UnvaluedKind, string> = {
 };
 
 function amountText(asset: SpendAsset, amount: string): string {
-  return asset === "arch" ? `${formatBaseUnits(BigInt(amount), ARCH_DECIMALS)} ARCH` : `${amount} sats`;
+  return asset === "arch"
+    ? `${formatBaseUnits(BigInt(amount), ARCH_DECIMALS)} ARCH`
+    : `${formatBaseUnits(BigInt(amount), BTC_DECIMALS)} BTC`;
 }
 
 export function spendRefusalMessage(refusal: SpendRefusal): string {

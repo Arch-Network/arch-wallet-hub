@@ -39,6 +39,7 @@ import {
   installGlobalErrorHandlers,
 } from "../src/utils/log";
 import { installNotificationClickHandler } from "../src/utils/notifications";
+import { sharedBadgeAction, startApprovalBadge } from "../src/messaging/approval-badge";
 import { APPROVAL_PORT, APPROVAL_SESSION_SPARE_MS, approvalNeedsTab, isApprovalTab, presentApproval } from "../src/messaging/approval-surface";
 import { ArchPrimeClient } from "../src/prime/client";
 import {
@@ -76,6 +77,7 @@ const primeBadgeDeps = {
   isUnlocked: () => keystore.isUnlocked(),
   isAlertsEnabled: readPrimeBadgeAlertsEnabled,
   getState: () => walletStore.getState(),
+  action: sharedBadgeAction,
 };
 
 function refreshPrimeBadgeNow(force = false) {
@@ -233,7 +235,7 @@ async function lockNow(): Promise<void> {
   primeFunding.wipe();
   invalidatePrimeReads();
   const wasUnlocked = await keystore.isUnlocked();
-  await clearPrimeBadge();
+  await clearPrimeBadge(sharedBadgeAction);
   await walletStore.lock();
   // Requests the user was looking at when the wallet locked are
   // answered and their windows closed, rather than dropped (which left
@@ -590,10 +592,11 @@ export default defineBackground(() => {
     invalidatePrimeReads();
     if (!unlocked) {
       primeFunding.wipe();
-      void clearPrimeBadge();
+      void clearPrimeBadge(sharedBadgeAction);
     }
   });
-  void clearPrimeBadge();
+  void clearPrimeBadge(sharedBadgeAction);
+  startApprovalBadge(() => void refreshPrimeBadgeNow());
   walletStore.initialize();
   syncOpenAsFromStorage();
 
@@ -780,7 +783,7 @@ export default defineBackground(() => {
         }
         (async () => {
           if (!(await keystore.isUnlocked())) {
-            await clearPrimeBadge();
+            await clearPrimeBadge(sharedBadgeAction);
             return { ok: false, error: "Wallet locked" };
           }
           const state = await walletStore.getState();

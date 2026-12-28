@@ -286,6 +286,49 @@
   .app-container[data-flow="true"] :is(.app-header, .app-nav) { display: none; }
 }
 
+/* A site's request is open in a tab. */
+.pending-approval {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 16px;
+  background: var(--color-primary-tint);
+  color: var(--text-primary);
+  font-size: 13px;
+  text-align: left;
+}
+.pending-approval span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pending-approval strong { color: var(--color-primary-text); font-weight: 600; }
+
+/* Content that goes on below the edge fades into it, and stops at the end of
+   the scroll. Pages with a pinned action already have an edge of their own. */
+@property --scroll-fade { syntax: "<number>"; inherits: false; initial-value: 0; }
+@keyframes scroll-fade { 0%, 92% { --scroll-fade: 1; } 100% { --scroll-fade: 0; } }
+
+.app-container[data-flow="false"] .app-body::after, .approve-body::after {
+  content: "";
+  position: sticky;
+  bottom: calc(-1 * var(--fade-y, var(--body-gutter-y)));
+  z-index: 1;
+  display: block;
+  height: 36px;
+  margin: -36px calc(-1 * var(--fade-x, var(--body-gutter-x))) 0;
+  background: linear-gradient(transparent, var(--surface-app));
+  opacity: var(--scroll-fade);
+  pointer-events: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  .app-container[data-flow="false"] .app-body::after, .approve-body::after {
+    /* Follows the scroll position rather than moving, so reduced motion keeps it. */
+    animation: scroll-fade auto linear both !important;
+    animation-timeline: scroll(nearest block) !important;
+  }
+}
+
 /* The primary action of a flow stays in reach at the bottom edge. */
 .flow-footer {
   position: sticky;
@@ -829,6 +872,8 @@
 
 /* The request brings its own padding, and its bars reach both edges. */
 .approve-shell > .app-body, .app-body:has(> .approve-page) { padding: 0; }
+
+.approve-body { --fade-x: 16px; --fade-y: 16px; }
 
 .approve-signer { display: flex; align-items: flex-start; gap: 10px; padding: 0 2px 12px; }
 .approve-signer .wallet-avatar { width: 30px; height: 30px; border-radius: 10px; font-size: 13px; }

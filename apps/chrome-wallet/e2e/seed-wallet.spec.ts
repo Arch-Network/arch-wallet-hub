@@ -265,7 +265,7 @@ test.describe("Recovery-phrase wallets", () => {
   });
 
   test("Settings offers email recovery only to wallets that have it", async () => {
-    const recoverByEmail = popup.getByRole("button", { name: /add or replace passkey|re-verify email signing|test OTP/i });
+    const recoverByEmail = popup.getByRole("button", { name: /add or replace passkey|re-verify email signing|test recovery code/i });
     const showPhrase = popup.getByRole("button", { name: "Show recovery phrase" });
     const openSettings = async (accounts: Array<{ id: string; kind: string }>) => {
       await popup.goto(`${baseUrl}#/settings/security`);

@@ -405,8 +405,17 @@ test.describe("Chrome wallet functional flows", () => {
 
     await expect(popup.getByRole("heading", { name: "Review" })).toBeVisible();
     await expect(popup.getByText(/network fee/i)).toBeVisible();
-    await expect(popup.getByText(/8\.0 sat\/vB/)).toBeVisible();
-    await expect(popup.getByText("1,232 sats (0.00001232 BTC)")).toBeVisible();
+    await expect(popup.locator(".review-section-row", { hasText: "Fee" })).toContainText("0.00001232 BTC");
+
+    // Closing the popup on the review comes back to it, reviewed afresh.
+    await popup.goto("about:blank");
+    await popup.goto(`${baseUrl}#/send`);
+    await expect(popup.getByRole("heading", { name: "Review" })).toBeVisible();
+    await expect(popup.locator(".review-hero-amount")).toHaveText("0.0005 BTC");
+    await popup.getByRole("button", { name: "Back" }).click();
+    await popup.goto("about:blank");
+    await popup.goto(`${baseUrl}#/send`);
+    await expect(popup.getByPlaceholder("0.00")).toHaveValue("0.0005");
   });
 
   test("blocks ARCH send review when a .arch name cannot be resolved", async () => {
@@ -520,8 +529,16 @@ test.describe("Chrome wallet functional flows", () => {
     await expect(approval.getByText("Sign message").first()).toBeVisible();
     await popup.bringToFront();
     await dapp.bringToFront();
+
+    // The toolbar icon counts it, and the wallet leads back to it.
+    const badge = () => popup.evaluate(() => chrome.action.getBadgeText({}));
+    await expect.poll(badge).toBe("1");
+    await popup.locator(".pending-approval").click();
+    await expect.poll(() => approval.evaluate(() => document.visibilityState)).toBe("visible");
     await approval.getByRole("button", { name: "Reject" }).click();
     expect(await pending("__sign")).toMatch(/user rejected/i);
+    await expect.poll(badge).toBe("");
+    await expect(popup.locator(".pending-approval")).toBeHidden();
 
     // So may unlocking.
     await seedWallet(popup, { unlocked: false });

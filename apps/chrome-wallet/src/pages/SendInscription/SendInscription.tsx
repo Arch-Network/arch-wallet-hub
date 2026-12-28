@@ -234,7 +234,7 @@ export default function SendInscription() {
       if (flowSeqRef.current !== startedSeq) return;
       const msg =
         err?.code === "INSCRIPTION_NOT_FOUND"
-          ? "This inscription isn't on a UTXO held by this wallet anymore. Refresh your collectibles."
+          ? "This inscription isn't held by this wallet anymore. Refresh your collectibles."
           : err?.code === "INSUFFICIENT_BTC_FOR_INSCRIPTION_SEND"
           ? "Not enough plain BTC to cover the network fee. Send some BTC to this address first."
           : describePrepareError(err);
@@ -419,29 +419,13 @@ export default function SendInscription() {
           <div className="review-section">
             <div className="review-section-label">Network fee</div>
             <div className="review-section-row">
-              <span className="label">Postage</span>
-              <span className="value">{prepared.recipientSats.toLocaleString()} sats</span>
+              <span className="label">Bitcoin sent with it</span>
+              <span className="value">{formatBtcAmount(prepared.recipientSats)} BTC</span>
             </div>
             <div className="review-section-row">
               <span className="label">Fee</span>
-              <span className="value">
-                {prepared.feeSats.toLocaleString()} sats ({formatBtcAmount(prepared.feeSats)} BTC)
-              </span>
+              <span className="value">{formatBtcAmount(prepared.feeSats)} BTC</span>
             </div>
-            <div className="review-section-row">
-              <span className="label">Fee rate</span>
-              <span className="value">{prepared.feeRate.toFixed(1)} sat/vB</span>
-            </div>
-            <div className="review-section-row">
-              <span className="label">Inputs</span>
-              <span className="value">1 inscribed + {prepared.btcInputCount} BTC</span>
-            </div>
-            {prepared.changeSats > 0 && (
-              <div className="review-section-row">
-                <span className="label">BTC change</span>
-                <span className="value">{prepared.changeSats.toLocaleString()} sats</span>
-              </div>
-            )}
           </div>
         </div>
 

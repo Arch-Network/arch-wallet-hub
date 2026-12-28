@@ -13,7 +13,7 @@ function Amount({ amount, sign, tone }: { amount: PreviewAmount; sign?: string; 
       {amount.text}
       {amount.symbol && !amount.open ? ` ${amount.symbol}` : ""}
       {amount.later && <span className="tx-amount-bound"> {amount.later}</span>}
-      {amount.raw && <span className="transfer-amount-tag">raw units</span>}
+      {amount.raw && <span className="transfer-amount-tag">decimals unknown</span>}
     </span>
   );
 }

@@ -226,8 +226,9 @@ test.describe("The key and recovery phrases stay in the service worker", () => {
     });
 
     await stopServiceWorker(context, popup);
-    // The approval's click is what wakes the new worker.
-    await approval.getByRole("button", { name: "Approve" }).click();
+    // The approval's click wakes the new worker, unless a page's own check got
+    // there first and has already put the unlock screen in the button's place.
+    await approval.getByRole("button", { name: "Approve" }).click({ timeout: 5_000 }).catch(() => undefined);
     await expect(approval.locator("#unlock-password")).toBeVisible();
     await expect(popup.locator("#unlock-password")).toBeVisible();
     expect(await sessionStorage()).not.toHaveProperty("arch_wallet_unlocked");

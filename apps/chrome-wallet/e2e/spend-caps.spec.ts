@@ -220,7 +220,7 @@ test.describe("Daily spend caps", () => {
 
     const second = await signPsbt();
     await expect(second.getByRole("alert")).toContainText(
-      "This request is for 6000 sats; 6000 sats of the 10000 sats cap was approved",
+      "This request is for 0.00006 BTC; 0.00006 BTC of the 0.0001 BTC cap was approved",
     );
     await expect(approve(second)).toBeDisabled();
   });

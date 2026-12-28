@@ -442,7 +442,7 @@ export default function Settings() {
 
         <div className="settings-group">
           <MenuRow label="Add wallet" onClick={() => navigate("/add-wallet")} />
-          <MenuRow label="Import a seed phrase" onClick={() => navigate("/import")} />
+          <MenuRow label="Import a recovery phrase" onClick={() => navigate("/import")} />
           <MenuRow label="Add watch-only address" onClick={() => navigate("/add-watch")} />
         </div>
 
@@ -618,7 +618,7 @@ export default function Settings() {
                 className="btn btn-secondary btn-full"
                 onClick={() => navigate("/export")}
               >
-                Export seed or private key
+                Export recovery phrase or private key
               </button>
             )}
             {isLocalAccount(activeAccount) && <ShowRecoveryPhrase key={activeAccount.id} accountId={activeAccount.id} />}

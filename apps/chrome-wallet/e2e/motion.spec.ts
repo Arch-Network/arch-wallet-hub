@@ -312,6 +312,8 @@ function recordMotion(): void {
   const moving = /^(top|left|width|height|opacity|transform)$/;
   const sample = () => {
     for (const animation of document.getAnimations()) {
+      // Tied to the scroll position: it moves only as far as the user scrolls.
+      if (animation.timeline !== document.timeline) continue;
       const effect = animation.effect as KeyframeEffect;
       if (animation instanceof CSSAnimation) {
         if (!busy.has(animation.animationName)) seen.add(animation.animationName);
