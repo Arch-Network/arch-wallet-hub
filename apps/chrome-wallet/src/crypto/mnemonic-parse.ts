@@ -1,12 +1,15 @@
 /**
  * Recovery-phrase paste handling: spaces, newlines, commas, numbered
- * lists, and 12- or 24-word length checks. BIP-39 itself also accepts
- * 15/18/21-word phrases; this wallet does not.
+ * lists, and length and checksum checks for every BIP-39 length.
  */
 import { validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english";
 
 const WORD_SET = new Set(wordlist);
+
+/** Every length BIP-39 allows. Wallets made here use 12; most others use 12 or 24. */
+const PHRASE_LENGTHS = [12, 15, 18, 21, 24];
+const MAX_WORDS = 24;
 
 /** Split user-entered phrase text into lowercase BIP-39 candidate words. */
 export function parseMnemonicWords(phrase: string): string[] {
@@ -69,7 +72,8 @@ export interface MnemonicWordIssue {
 export interface MnemonicAnalysis {
   words: string[];
   unknown: MnemonicWordIssue[];
-  target: 12 | 24;
+  /** The next length a phrase can end at. */
+  target: number;
   complete: boolean;
   valid: boolean;
   status: string;
@@ -81,19 +85,22 @@ export function analyzeMnemonicInput(phrase: string): MnemonicAnalysis {
   const unknown = words.flatMap((word, index) =>
     isBip39Word(word) ? [] : [{ index, word, suggestions: suggestMnemonicWords(word) }],
   );
-  const target: 12 | 24 = words.length > 12 ? 24 : 12;
-  const lengthOk = words.length === 12 || words.length === 24;
+  const target = PHRASE_LENGTHS.find((length) => length >= words.length) ?? MAX_WORDS;
+  const lengthOk = words.length === target;
   const valid = lengthOk && unknown.length === 0 && validateMnemonic(words.join(" "), wordlist);
   let status: string;
-  if (words.length === 0) status = "Enter your 12 or 24 word recovery phrase";
+  if (words.length === 0) status = "Enter your recovery phrase";
   else if (unknown.length > 0) status = unknown.length === 1 ? "1 word is not in the recovery word list" : `${unknown.length} words are not in the recovery word list`;
   else if (valid) status = `Looks good: ${words.length} words`;
-  else if (lengthOk) status = "Those words don't form a valid recovery phrase. Check the order and spelling.";
+  else if (words.length > MAX_WORDS) status = `${words.length} words is too many. A recovery phrase has ${MAX_WORDS} at most.`;
+  else if (words.length === MAX_WORDS) status = "Those words don't form a valid recovery phrase. Check the order and spelling.";
+  // The user may still be typing a longer phrase.
+  else if (lengthOk) status = `These ${words.length} words don't form a valid recovery phrase. Check the order and spelling, or keep going if yours is longer.`;
   else status = `${words.length} of ${target} words`;
   return { words, unknown, target, complete: lengthOk, valid, status };
 }
 
-/** True iff `phrase` is a valid 12- or 24-word English recovery phrase. */
+/** True iff `phrase` is a valid English recovery phrase of any BIP-39 length. */
 export function validateMnemonicPhrase(phrase: string): boolean {
   return analyzeMnemonicInput(phrase).valid;
 }

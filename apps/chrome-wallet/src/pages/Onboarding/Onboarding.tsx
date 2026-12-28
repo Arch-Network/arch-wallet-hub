@@ -1138,7 +1138,7 @@ export default function Onboarding({ onComplete, addMode, secureLegacyState }: O
         ? generatedMnemonic
         : normalizeMnemonicPhrase(importMnemonicInput);
     if (!validateMnemonicPhrase(mnemonic)) {
-      setError("Please enter a valid 12 or 24 word recovery phrase.");
+      setError("Please enter a valid recovery phrase.");
       return;
     }
     if (!addMode) {
