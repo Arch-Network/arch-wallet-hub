@@ -17,10 +17,13 @@ import { signPsbtViaRawSighash } from "../utils/psbt-raw-sign";
 import { deriveTaprootChild, rootFromMnemonic } from "./local-derivation";
 
 export {
+  analyzeMnemonicInput,
   deriveLocalTaprootAccount,
   deriveLocalTaprootAccounts,
   generateMnemonic12,
   normalizeMnemonicPhrase,
+  parseMnemonicWords,
+  suggestMnemonicWords,
   validateMnemonicPhrase,
 } from "./local-derivation";
 
@@ -74,6 +77,7 @@ export function signLocalArchPayload(
   mnemonic: string,
   signerAddress: string,
   payloadHex: string,
+  passphrase = "",
 ): string {
   const digest = hexToBytes(payloadHex);
   if (digest.length !== 32) {
@@ -81,7 +85,7 @@ export function signLocalArchPayload(
       `signLocalArchPayload: expected 32-byte digest, got ${digest.length} bytes`,
     );
   }
-  const key = tweakedPrivateKeyFor(rootFromMnemonic(mnemonic), outputKeyOf(signerAddress));
+  const key = tweakedPrivateKeyFor(rootFromMnemonic(mnemonic, passphrase), outputKeyOf(signerAddress));
   const sig = ecc.signSchnorr(digest, key);
   return bytesToHex(sig);
 }
@@ -95,8 +99,9 @@ export async function signLocalPsbt(
   mnemonic: string,
   psbtHex: string,
   inputsToSign?: readonly number[],
+  passphrase = "",
 ): Promise<string> {
-  const root = rootFromMnemonic(mnemonic);
+  const root = rootFromMnemonic(mnemonic, passphrase);
   const parsed = bitcoin.Psbt.fromHex(psbtHex);
   await signPsbtViaRawSighash(
     parsed,

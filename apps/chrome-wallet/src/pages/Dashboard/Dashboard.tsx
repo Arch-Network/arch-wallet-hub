@@ -754,6 +754,14 @@ export default function Dashboard() {
   // Stable between renders so the hero doesn't re-value on every countdown tick.
   const heroTokens = useMemo(() => tokens ?? [], [tokens]);
   const canSign = activeAccount ? signerInfo(activeAccount).canSign : false;
+  const walletEmpty =
+    balancesReady &&
+    btcBalance === 0 &&
+    btcPending === 0 &&
+    archLamports === 0 &&
+    tokens !== null &&
+    tokens.length === 0 &&
+    !showTokensError;
   const btcAddresses = activeAccount
     ? resolveAccountAddresses(activeAccount, state.network)
     : { records: [], identity: null };
@@ -976,6 +984,16 @@ export default function Dashboard() {
         {activeAccount && <AddressGapNotice account={activeAccount} network={state.network} />}
         {activeAccount && <LegacyAddressNotice account={activeAccount} network={state.network} />}
 
+        {walletEmpty && (
+          <div className="card dashboard-empty-guide">
+            <div className="empty-state-title">Add funds to get started</div>
+            <p className="empty-state-sub">Send ARCH or Bitcoin to this wallet and your balance will show up here.</p>
+            <button type="button" className="btn btn-primary btn-full" onClick={() => navigate("/receive")}>
+              Receive
+            </button>
+          </div>
+        )}
+
         {/* One column in the popup; assets beside activity in a wide side panel (>= 880px). */}
         <div className="dashboard-grid">
           <div className="dashboard-assets-col">
@@ -1013,7 +1031,7 @@ export default function Dashboard() {
                   <ActivityRow key={`${tx.type}-${tx.txid}`} tx={tx} btcUsd={btcUsd} />
                 ))
               ) : (
-                <div className="section-empty">Transactions will show up here.</div>
+                <div className="section-empty">Your activity will show up here.</div>
               )
             ) : showTxsError ? (
               <SectionError message="Couldn't load recent activity" onRetry={retryLoad} />

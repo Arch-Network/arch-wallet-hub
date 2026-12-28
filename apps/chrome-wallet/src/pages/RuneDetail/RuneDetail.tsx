@@ -223,7 +223,7 @@ export default function RuneDetail() {
   const balanceLabel = view.balance
     ? formatRuneAmount(view.balance.amount, view.divisibility ?? 0)
     : view.balanceUnavailable || !ordinalsAddress
-      ? "—"
+      ? "-"
       : "0";
 
   return (
@@ -327,7 +327,7 @@ export default function RuneDetail() {
               <div className="token-detail-row">
                 <span className="token-detail-label">Divisibility</span>
                 <span style={{ fontSize: 11, color: "var(--text-secondary)" }}>
-                  {view.divisibility ?? "—"}
+                  {view.divisibility ?? "-"}
                 </span>
               </div>
               {view.symbol && (

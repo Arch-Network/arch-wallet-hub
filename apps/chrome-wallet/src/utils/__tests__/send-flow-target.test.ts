@@ -36,7 +36,7 @@ describe("send flow target", () => {
   });
 
   it("has a notice for each change", () => {
-    expect(sendFlowSwitchNotice("account")).toBe("Account changed — review again.");
-    expect(sendFlowSwitchNotice("network")).toBe("Network changed — review again.");
+    expect(sendFlowSwitchNotice("account")).toBe("Account changed. Review again.");
+    expect(sendFlowSwitchNotice("network")).toBe("Network changed. Review again.");
   });
 });

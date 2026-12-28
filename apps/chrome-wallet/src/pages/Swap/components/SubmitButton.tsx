@@ -53,7 +53,7 @@ function labelFor(validation: SwapValidation, isSubmitting: boolean): ReactNode 
     case "custodial-unsupported":
       return "Email wallet swaps coming soon";
     case "watch-only":
-      return "Watch-only wallet — read-only";
+      return "Watch-only wallet. Read-only";
     case "swap-pending":
       return "Swap pending…";
     case "valid":

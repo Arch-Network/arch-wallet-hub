@@ -26,6 +26,7 @@ import {
   type ThemePreference,
 } from "../../utils/theme";
 import ErrorBanner from "../../components/ErrorBanner";
+import PasswordInput, { PasswordLengthHint } from "../../components/PasswordInput";
 import MainnetSwitchConfirm from "../../components/MainnetSwitchConfirm";
 import { useMainnetSwitchConfirm } from "../../hooks/useMainnetSwitchConfirm";
 import AccountAvatar from "../../components/AccountAvatar";
@@ -112,6 +113,8 @@ export default function Settings() {
   const [hubError, setHubError] = useState<string | null>(null);
 
 
+  const [labelDraft, setLabelDraft] = useState(activeAccount?.label ?? "");
+  const [labelSaved, setLabelSaved] = useState(false);
   const [pwOld, setPwOld] = useState("");
   const [pwNew, setPwNew] = useState("");
   const [pwConfirm, setPwConfirm] = useState("");
@@ -143,6 +146,11 @@ export default function Settings() {
     setHubBaseUrl(state.hubBaseUrl || DEFAULT_HUB_BASE_URL);
     setHubApiKey(state.hubApiKey || "");
   }, [state.hubBaseUrl, state.hubApiKey]);
+
+  useEffect(() => {
+    setLabelDraft(activeAccount?.label ?? "");
+    setLabelSaved(false);
+  }, [activeAccount?.id, activeAccount?.label]);
 
 
   const handleSaveHubConfig = useCallback(async () => {
@@ -210,10 +218,10 @@ export default function Settings() {
       const message = isLast
         ? `Disconnect "${account.label}" (${providerLabel})?\n\n` +
           `This is your only wallet, so Arch Wallet will reset to onboarding on this device.\n\n` +
-          `Your ${providerLabel} wallet itself is unaffected — you can re-link it anytime.`
+          `Your ${providerLabel} wallet itself is unaffected. You can re-link it anytime.`
         : `Disconnect "${account.label}" (${providerLabel})?\n\n` +
           `This only removes the link from Arch Wallet on this device. ` +
-          `Your ${providerLabel} wallet (and its funds) is unaffected — you can re-link it anytime.`;
+          `Your ${providerLabel} wallet (and its funds) is unaffected. You can re-link it anytime.`;
       if (!window.confirm(message)) return;
       await walletStore.forgetAccount(account.id);
       await refresh();
@@ -442,6 +450,36 @@ export default function Settings() {
         <div className="section">
           <div className="section-title">Details</div>
           <div className="card">
+            <div style={{ marginBottom: 8 }}>
+              <label className="input-label" htmlFor="settings-wallet-label">Wallet name</label>
+              <div style={{ display: "flex", gap: 6 }}>
+                <input
+                  id="settings-wallet-label"
+                  className="input"
+                  type="text"
+                  value={labelDraft}
+                  onChange={(e) => {
+                    setLabelDraft(e.target.value);
+                    setLabelSaved(false);
+                  }}
+                  maxLength={40}
+                  style={{ flex: 1, minWidth: 0, boxSizing: "border-box" }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
+                  disabled={!labelDraft.trim() || labelDraft.trim() === activeAccount.label}
+                  onClick={() => {
+                    void walletStore.updateAccount(activeAccount.id, { label: labelDraft.trim() }).then(() => {
+                      setLabelSaved(true);
+                      void refresh();
+                    });
+                  }}
+                >
+                  {labelSaved ? "Saved" : "Rename"}
+                </button>
+              </div>
+            </div>
             {activeAccount.archAddress && (
               <div style={{ marginBottom: 8 }}>
                 <div className="input-label">Arch address</div>
@@ -535,29 +573,33 @@ export default function Settings() {
               {pwSaved && (
                 <div style={{ marginBottom: 8, color: "var(--success)", fontSize: 12 }}>Password changed</div>
               )}
-              <input
-                className="input"
-                type="password"
-                placeholder="Current password"
+              <label className="input-label" htmlFor="settings-current-password">Current password</label>
+              <PasswordInput
+                id="settings-current-password"
                 value={pwOld}
                 onChange={(e) => setPwOld(e.target.value)}
-                style={{ width: "100%", boxSizing: "border-box", marginBottom: 6 }}
+                autoComplete="current-password"
+                style={{ marginBottom: 6 }}
               />
-              <input
-                className="input"
-                type="password"
-                placeholder="New password"
+              <label className="input-label" htmlFor="settings-new-password">New password</label>
+              <PasswordInput
+                id="settings-new-password"
                 value={pwNew}
                 onChange={(e) => setPwNew(e.target.value)}
-                style={{ width: "100%", boxSizing: "border-box", marginBottom: 6 }}
+                autoComplete="new-password"
+                aria-describedby="settings-new-password-length"
+                style={{ marginBottom: 4 }}
               />
-              <input
-                className="input"
-                type="password"
-                placeholder="Confirm new password"
+              <PasswordLengthHint password={pwNew} id="settings-new-password-length" />
+              <label className="input-label" htmlFor="settings-confirm-password" style={{ display: "block", marginTop: 6 }}>
+                Confirm new password
+              </label>
+              <PasswordInput
+                id="settings-confirm-password"
                 value={pwConfirm}
                 onChange={(e) => setPwConfirm(e.target.value)}
-                style={{ width: "100%", boxSizing: "border-box", marginBottom: 6 }}
+                autoComplete="new-password"
+                style={{ marginBottom: 6 }}
               />
               <button className="btn btn-sm btn-primary" onClick={handleChangePassword}>
                 Update password
@@ -772,14 +814,12 @@ export default function Settings() {
                 >
                   API key
                 </label>
-                <input
+                <PasswordInput
                   id="settings-hub-api-key"
-                  className="input"
-                  type="password"
                   value={hubApiKey}
                   onChange={(e) => setHubApiKey(e.target.value)}
                   placeholder="Enter your Hub API key"
-                  style={{ width: "100%", boxSizing: "border-box" }}
+                  autoComplete="off"
                 />
               </div>
               <button

@@ -55,7 +55,7 @@ async function readAccountInfo(
 ): Promise<AccountInfo | null> {
   const pubkeyBytes = Array.from(bs58.decode(addressBase58));
   try {
-    const result = await indexer.rpc<AccountInfo | null>("read_account_info", pubkeyBytes);
+    const result = await indexer.rpc<AccountInfo | null>("read_account_info", [pubkeyBytes]);
     return result ?? null;
   } catch {
     return null;
@@ -96,7 +96,7 @@ export async function fetchArchAccountBalance(
 ): Promise<ArchBalanceSnapshot> {
   const pubkeyBytes = Array.from(bs58.decode(addressBase58));
   try {
-    const result = await indexer.rpc<AccountInfo | null>("read_account_info", pubkeyBytes);
+    const result = await indexer.rpc<AccountInfo | null>("read_account_info", [pubkeyBytes]);
     if (!result || typeof result.lamports !== "number") {
       return { kind: "not_found" };
     }
@@ -137,7 +137,7 @@ export async function fetchAssociatedTokenBalance(
     const expectedOwner = new Uint8Array(
       xOnlyOwnerHex.match(/.{2}/g)!.map((byte) => parseInt(byte, 16)),
     );
-    const account = await indexer.rpc<AccountInfo | null>("read_account_info", tokenAccount);
+    const account = await indexer.rpc<AccountInfo | null>("read_account_info", [tokenAccount]);
     if (!account?.data || account.data.length < 165) return { kind: "not_found" };
 
     const data = new Uint8Array(account.data);

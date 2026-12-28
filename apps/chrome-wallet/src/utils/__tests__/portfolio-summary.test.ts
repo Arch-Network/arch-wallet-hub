@@ -89,13 +89,13 @@ describe("describePortfolio", () => {
   it("doesn't call a wallet empty while its tokens are unknown", () => {
     const loading = describePortfolio(snapshot({ btcSats: 0, tokenCount: null }), valuation({ totalUsd: 0 }));
     expect(loading.tone).not.toBe("empty");
-    expect(loading.secondary).not.toBe("No assets yet");
+    expect(loading.secondary).not.toBe("Add Bitcoin to get started");
 
     const testnet = describePortfolio(
       snapshot({ network: "testnet4", btcSats: 0, tokenCount: null, tokensUnavailable: true }),
       null,
     );
-    expect(testnet.secondary).not.toBe("No assets yet");
+    expect(testnet.secondary).not.toBe("Add Bitcoin to get started");
     expect(testnet.notes).toContain("Token balances couldn't be loaded");
   });
 

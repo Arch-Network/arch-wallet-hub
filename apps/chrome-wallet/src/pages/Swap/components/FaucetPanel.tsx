@@ -56,7 +56,7 @@ function statusLine(status: FaucetStatus): { tone: "info" | "success" | "error";
         tone: "success",
         text:
           skipped > 0
-            ? `Minted ${total} batch. ${skipped} symbol${skipped === 1 ? "" : "s"} skipped — see console.`
+            ? `Minted ${total} batch. ${skipped} symbol${skipped === 1 ? "" : "s"} skipped. See console.`
             : `Minted test funds for ${total} symbol${total === 1 ? "" : "s"}. Balances refresh in a few seconds.`,
       };
     }

@@ -76,7 +76,7 @@ export type Support = { ok: true } | { ok: false; reason: string };
 const OK: Support = { ok: true };
 const WATCH_ONLY: Support = {
   ok: false,
-  reason: "Watch-only wallet — it can't sign or send. Switch to a signing account.",
+  reason: "Watch-only wallet. It can't sign or send. Switch to a signing account.",
 };
 
 const LINKED_REFUSALS: Partial<Record<Operation, string>> = {

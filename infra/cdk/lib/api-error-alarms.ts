@@ -70,7 +70,8 @@ export class ApiErrorAlarms extends Construct {
       metricName: string,
       filterPattern: logs.IFilterPattern,
       threshold: number,
-      what: string
+      what: string,
+      findHint = `Find them in log group ${props.logGroupName} with msg "request.completed"; each line carries the reqId a wallet error report quotes.`
     ) => {
       const filter = logGroup.addMetricFilter(`${name}Filter`, {
         filterPattern,
@@ -80,7 +81,7 @@ export class ApiErrorAlarms extends Construct {
         defaultValue: 0,
       });
       new cloudwatch.Alarm(this, name, {
-        alarmDescription: `${what}: ${threshold} or more in ${WINDOW.toMinutes()} minutes. Find them in log group ${props.logGroupName} with msg "request.completed"; each line carries the reqId a wallet error report quotes.`,
+        alarmDescription: `${what}: ${threshold} or more in ${WINDOW.toMinutes()} minutes. ${findHint}`,
         metric: filter.metric({ statistic: cloudwatch.Stats.SUM, period: WINDOW }),
         threshold,
         evaluationPeriods: 1,
@@ -143,7 +144,7 @@ export class ApiErrorAlarms extends Construct {
       }),
     });
     const scanAlarm = new cloudwatch.CfnAlarm(this, "RouteScan", {
-      alarmDescription: `One client IP produced ${ROUTE_SCAN_THRESHOLD} or more wallet-hub 404s in ${WINDOW.toMinutes()} minutes. Find them in log group ${props.logGroupName} with msg "request.completed" and statusCode 404, grouped by remoteAddress.`,
+      alarmDescription: `One client IP produced ${ROUTE_SCAN_THRESHOLD} or more wallet-hub 404s in ${WINDOW.toMinutes()} minutes. The API also writes a RouteScan line with remoteAddress, userAgent, and sampledPaths. Find 404s in log group ${props.logGroupName} with msg "request.completed" and statusCode 404, grouped by remoteAddress.`,
       comparisonOperator: "GreaterThanOrEqualToThreshold",
       evaluationPeriods: 1,
       threshold: ROUTE_SCAN_THRESHOLD,
@@ -161,6 +162,72 @@ export class ApiErrorAlarms extends Construct {
     // CloudWatch rejects the math expression until the named rule exists.
     // The two creates otherwise run together.
     scanAlarm.addDependency(scanRule);
+
+    // High-signal security lines from services/wallet-hub-api/src/security/events.ts.
+    // Threshold 1: one honeypot hit, one new app, or one RouteScan page is enough.
+    const securityAlarm = (
+      name: string,
+      metricName: string,
+      filterPattern: logs.IFilterPattern,
+      what: string,
+      threshold = 1
+    ) => {
+      alarm(
+        name,
+        metricName,
+        filterPattern,
+        threshold,
+        what,
+        `Find them in log group ${props.logGroupName} by msg; each line carries remoteAddress, userAgent, path, and reqId.`
+      );
+    };
+    securityAlarm(
+      "HoneypotHit",
+      "HoneypotHit",
+      logs.FilterPattern.stringValue("$.msg", "=", "HoneypotHit"),
+      "wallet-hub honeypot path was requested"
+    );
+    securityAlarm(
+      "PlatformAppCreated",
+      "PlatformAppCreated",
+      logs.FilterPattern.stringValue("$.msg", "=", "PlatformAppCreated"),
+      "wallet-hub platform app (and initial API key) was created"
+    );
+    securityAlarm(
+      "RouteScanEvent",
+      "RouteScanEvent",
+      logs.FilterPattern.stringValue("$.msg", "=", "RouteScan"),
+      "wallet-hub RouteScan detector named a client IP, user agent, and sampled 404 paths"
+    );
+    securityAlarm(
+      "ProbePayload",
+      "ProbePayload",
+      logs.FilterPattern.stringValue("$.msg", "=", "ProbePayload"),
+      "wallet-hub request contained an SQLi, SSTI, or traversal probe token"
+    );
+    securityAlarm(
+      "ApiKeyRevokedReuse",
+      "ApiKeyRevokedReuse",
+      logs.FilterPattern.all(
+        logs.FilterPattern.stringValue("$.msg", "=", "ApiKeyMisuse"),
+        logs.FilterPattern.stringValue("$.reason", "=", "revoked")
+      ),
+      "wallet-hub rejected a revoked API key"
+    );
+    securityAlarm(
+      "ApiKeyMisuse",
+      "ApiKeyMisuse",
+      logs.FilterPattern.stringValue("$.msg", "=", "ApiKeyMisuse"),
+      "wallet-hub rejected a revoked, disabled, or invalid API key",
+      5
+    );
+    securityAlarm(
+      "PlatformAdminDenied",
+      "PlatformAdminDenied",
+      logs.FilterPattern.stringValue("$.msg", "=", "PlatformAdminDenied"),
+      "wallet-hub platform admin route was called without a valid admin key",
+      3
+    );
 
     // Each topic already has an explicit policy (the GuardDuty rule
     // publishes to it), so CloudWatch needs its own statement.

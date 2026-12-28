@@ -58,7 +58,7 @@ export function describePortfolio(
     };
   }
 
-  const primary = archLamports === null ? "—" : `${formatAmountText(rawTokenAmountToInput(String(archLamports), 9), 9)} ARCH`;
+  const primary = archLamports === null ? "-" : `${formatAmountText(rawTokenAmountToInput(String(archLamports), 9), 9)} ARCH`;
   const notes: string[] = [];
   if (btcSats === null) notes.push("Bitcoin balance couldn't be loaded");
   else if (snapshot.btcPartial) notes.push("Some Bitcoin addresses couldn't be loaded");

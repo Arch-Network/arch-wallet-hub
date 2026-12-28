@@ -789,7 +789,7 @@ export default function Send({ networkStatus }: SendProps) {
     let startedFor = sendFlowTarget(activeAccount.id, state.network)!;
     if (!review || !sameSendFlowTarget(review.target, startedFor)) {
       const change = review ? sendFlowSwitch(review.target, startedFor) : null;
-      resetForSwitch(change ? sendFlowSwitchNotice(change) : "This review is out of date — review again.");
+      resetForSwitch(change ? sendFlowSwitchNotice(change) : "This review is out of date. Review again.");
       return;
     }
     if ((isExternalAccount(activeAccount) || activeAccount.authMethod === "passkey" || activeAccount.authMethod === "wallet") && (await reopenForExternalSigning("/send"))) return;
@@ -957,7 +957,7 @@ export default function Send({ networkStatus }: SendProps) {
         title: confirmed
           ? asset === "apl" ? "Token transfer broadcast" : "ARCH transfer broadcast"
           : asset === "apl" ? "Token transfer submitted" : "ARCH transfer submitted",
-        message: confirmed ? notifMessage : `${notifMessage} — confirming`,
+        message: confirmed ? notifMessage : `${notifMessage}. Confirming`,
         ...(txid ? { explorerUrl: buildExplorerUrl({ kind: "arch", txid, network: state.network }) } : {}),
       });
 
@@ -1715,9 +1715,9 @@ export default function Send({ networkStatus }: SendProps) {
       : archState === "pending"
         ? {
             badge: "…",
-            title: "Submitted — confirming",
+            title: "Submitted. Confirming",
             subtitle: archPollDone
-              ? "Not confirmed yet. It may still go through — check the explorer or Activity before sending again."
+              ? "Not confirmed yet. It may still go through. Check the explorer or Activity before sending again."
               : "Waiting for the Arch network to confirm. Don't send it again.",
           }
         : {

@@ -25,6 +25,7 @@ export const VAULT_METHODS = [
   "getActiveAccount",
   "getAccountForOrigin",
   "getLocalSeed",
+  "getLocalPassphrase",
   "deriveLocalKeys",
   "signLocalArchPayload",
   "signLocalPsbt",

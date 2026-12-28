@@ -65,7 +65,7 @@ export function IntentStep({ onCreate, onConnect, onRestore }: IntentStepProps) 
           </svg>
         }
         title="Create a new wallet"
-        sub="Use a passkey, email, recovery phrase or another wallet."
+        sub="Start fresh in about a minute."
         onClick={onCreate}
       />
       <ChoiceCard
@@ -76,7 +76,7 @@ export function IntentStep({ onCreate, onConnect, onRestore }: IntentStepProps) 
             <path d="M15 12H3" />
           </svg>
         }
-        title="Restore an Arch wallet"
+        title="I already have a wallet"
         sub="Already use Arch on another device? Verify your recovery email to add this one."
         onClick={onRestore}
       />
@@ -101,6 +101,18 @@ export function CreateMethodStep({ onPick, onBack }: CreateMethodStepProps) {
         <ChoiceCard
           icon={
             <svg {...ICON_PROPS}>
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="m3 7 9 6 9-6" />
+            </svg>
+          }
+          title="Email"
+          badge="Recommended"
+          sub="Approve with a code sent to your email. Recover with that email if you lose this device."
+          onClick={() => onPick("email")}
+        />
+        <ChoiceCard
+          icon={
+            <svg {...ICON_PROPS}>
               <path d="M12 11v4a3 3 0 0 0 3 3" />
               <path d="M8 8a4 4 0 0 1 8 0v5" />
               <path d="M4 12a8 8 0 0 1 16 0v3" />
@@ -108,20 +120,8 @@ export function CreateMethodStep({ onPick, onBack }: CreateMethodStepProps) {
             </svg>
           }
           title="Passkey"
-          badge="Recommended"
           sub="Approve with Face ID, Touch ID, or a password manager. Recover with your email if you lose it."
           onClick={() => onPick("passkey")}
-        />
-        <ChoiceCard
-          icon={
-            <svg {...ICON_PROPS}>
-              <rect x="3" y="5" width="18" height="14" rx="2" />
-              <path d="m3 7 9 6 9-6" />
-            </svg>
-          }
-          title="Email"
-          sub="Approve with a code sent to your email. For devices without passkey support."
-          onClick={() => onPick("email")}
         />
         <ChoiceCard
           icon={
@@ -144,7 +144,7 @@ export function CreateMethodStep({ onPick, onBack }: CreateMethodStepProps) {
             </svg>
           }
           title="Recovery phrase (12 words)"
-          sub="Create a new 12-word phrase or import an existing one. Stored locally, no email or passkey needed."
+          sub="Create a new 12-word phrase or import an existing one. Stored on this device, no email or passkey needed."
           onClick={() => onPick("seed")}
         />
       </div>

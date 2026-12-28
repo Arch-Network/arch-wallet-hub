@@ -73,7 +73,7 @@ const CAPABILITY_TOGGLES: Array<{
   {
     key: "readState",
     label: "Read state",
-    description: "getAccount / getBalance — never signs.",
+    description: "getAccount / getBalance. Never signs.",
   },
   {
     key: "signMessage",
@@ -171,7 +171,7 @@ export function ConnectedSiteRow({ origin, site, onDisconnect }: Props) {
           }}
         >
           <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 8 }}>
-            Capabilities — what this site can do without prompting.
+            Capabilities. What this site can do without prompting.
           </div>
           {CAPABILITY_TOGGLES.map((t) => (
             <div

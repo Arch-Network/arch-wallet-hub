@@ -4187,6 +4187,115 @@ a {
   to { stroke-dashoffset: 0; }
 }
 
+.password-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.password-input .input {
+  width: 100%;
+  box-sizing: border-box;
+  padding-right: 42px;
+}
+
+.password-input-toggle {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.password-input-toggle:hover,
+.password-input-toggle:focus-visible {
+  color: var(--text-primary);
+  outline: none;
+}
+
+.password-length-hint {
+  margin-top: 4px;
+}
+
+.seed-import-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.seed-import-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.seed-import-word {
+  font-size: 11px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-primary);
+}
+
+.seed-import-word[data-invalid="true"] {
+  border-color: var(--color-negative-text);
+  color: var(--color-negative-text);
+}
+
+.seed-import-suggestions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.seed-import-suggestion {
+  border: 1px solid var(--border-primary);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  border-radius: 999px;
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.seed-import-suggestion[data-active="true"] {
+  border-color: var(--color-primary);
+}
+
+.seed-import-advanced {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.seed-import-advanced summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.dashboard-empty-guide {
+  margin: 0 0 12px;
+  text-align: center;
+}
+
+.dashboard-empty-guide .empty-state-sub {
+  margin: 6px 0 12px;
+}
+
 /* Everything else in the sheet holds still too. Spinners keep turning:
    they are the only sign that work is in progress. */
 @media (prefers-reduced-motion: reduce) {
