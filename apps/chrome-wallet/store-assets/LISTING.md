@@ -10,7 +10,9 @@ Arch Wallet
 
 ## Short Description (132 characters max)
 
-ARCH, Arch tokens and Bitcoin in one wallet for Arch Prime. Send, receive, swap and connect to apps on Arch Network.
+The store takes this from `description` in `wxt.config.ts`, so it changes with a release, not in the dashboard:
+
+Arch Network wallet for ARCH, APL tokens and Bitcoin
 
 ## Detailed Description
 
@@ -64,6 +66,17 @@ English
 ## Privacy Policy URL
 
 https://github.com/Arch-Network/arch-wallet-hub/blob/main/PRIVACY_POLICY.md
+
+## Data Usage (Privacy tab)
+
+Keep these answers in step with `PRIVACY_POLICY.md`. Tick:
+
+- **Personally identifiable information:** the email address used for sign-in or recovery
+- **Financial and payment information:** public addresses, and transactions prepared through the Wallet Hub
+- **Authentication information:** emailed sign-in codes and session credentials. Passwords and recovery phrases are not sent to us
+- **Location:** the Wallet Hub's request logs include the IP address
+
+Leave the others unticked. All three certifications apply: data is not sold, not used for unrelated purposes, and not used for creditworthiness or lending.
 
 ## Single Purpose Description
 
