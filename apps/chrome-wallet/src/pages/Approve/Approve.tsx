@@ -79,7 +79,6 @@ import {
 } from "../../session/ensure-signing-session";
 import SessionBootstrapper from "../../session/SessionBootstrapper";
 import { getPasskeyWait, subscribePasskeyWait } from "../../session/passkey-wait";
-import { ARCH_PRIME_APP_URL } from "../../prime/types";
 import { assessOriginRisk, hostnameFromOrigin } from "../../utils/phishing";
 import { resolveName, resolvePrimaryName } from "../../utils/name-service";
 import {
@@ -1015,12 +1014,9 @@ export default function Approve() {
     setPsbtLargeOutflowAck(false);
   }, [requestId, selectedAccountId, psbtDecode.summary?.netUserSats]);
 
-  // Arch Prime's exact origin skips the blind-signing warning. Spend
-  // policy still treats its requests as unreadable.
-  const blindSign = useMemo(
-    () => request !== null && request.origin !== ARCH_PRIME_APP_URL && isBlindSignRequest(request),
-    [request],
-  );
+  // No origin is exempt, Arch Prime included: code injected there could
+  // otherwise get any transaction signed with one ordinary-looking click.
+  const blindSign = useMemo(() => request !== null && isBlindSignRequest(request), [request]);
   useEffect(() => {
     setBlindSignAck(false);
   }, [requestId, selectedAccount?.id, state.network]);
