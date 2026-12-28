@@ -16,6 +16,7 @@ import { formatBaseUnits } from "../../utils/amount-display";
 import { reopenForExternalSigning } from "../../utils/runtime-context";
 import { signerInfo } from "../../wallets/capabilities";
 import BridgeNotice from "./BridgeNotice";
+import SolanaUsdcOptions from "./SolanaUsdcOptions";
 import { useBridgeStatus } from "./useBridgeStatus";
 import { useSigningSession } from "./useSigningSession";
 
@@ -133,6 +134,9 @@ export default function AusdDeposit({ account }: { account: WalletAccount }) {
           >
             {busy ? "Signing in…" : signer.external ? signer.approveLabel : "Sign in and show address"}
           </button>
+          {status && !statusError && !blocked && !busy && !error && route.destinations.includes(destination) && (
+            <SolanaUsdcOptions route={route} enabled={import.meta.env.WXT_BITPONT_FUNDING === "true"} />
+          )}
         </>
       )}
     </div>
