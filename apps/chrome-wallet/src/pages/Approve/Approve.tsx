@@ -64,6 +64,8 @@ import {
   assertSignedInputsAreNetworkUtxos,
   selectPsbtInputsToSign,
 } from "../../utils/psbt-checks";
+import { collectPsbtInputAssets, hasPsbtInputAssets, withRuneMetadata, type PsbtInputAssets } from "../../utils/psbt-assets";
+import { PsbtAssetsNotice } from "./PsbtAssetsNotice";
 import { signerForAccount } from "../../signers/Signer";
 import { isExternalAccount, isWatchAccount, type NetworkId, type WalletAccount } from "../../state/types";
 import { getExternalWalletAdapter } from "../../wallets/external-wallets";
@@ -996,36 +998,73 @@ export default function Approve() {
     }
   }, [request, selectedAccount?.btcAddress]);
 
-  const [psbtPrevouts, setPsbtPrevouts] = useState<
-    { state: "n/a" } | { state: "loading" } | { state: "ok" } | { state: "blocked"; reason: string }
+  // What a prevout check was made for. A result for any other request,
+  // account or network counts as still loading.
+  const psbtAddress =
+    request?.type === "SIGN_PSBT" && selectedAccount?.btcAddress ? identityAddress(selectedAccount, state.network) : null;
+  const psbtCheck = useMemo(
+    () =>
+      request?.type === "SIGN_PSBT" && psbtPolicy?.ok
+        ? {
+            psbt: (request.payload as any).psbt as string,
+            inputsToSign: psbtPolicy.inputsToSign,
+            accountId: selectedAccount?.id,
+            address: psbtAddress,
+          }
+        : null,
+    [request, psbtPolicy, selectedAccount?.id, psbtAddress, state.network],
+  );
+  const [psbtChecked, setPsbtPrevouts] = useState<
+    | { state: "n/a" }
+    | { state: "loading" }
+    | { state: "ok"; check: object; assets: PsbtInputAssets }
+    | { state: "blocked"; check: object; reason: string }
   >({ state: "n/a" });
+  const psbtPrevouts: typeof psbtChecked = !psbtCheck
+    ? { state: "n/a" }
+    : "check" in psbtChecked && psbtChecked.check === psbtCheck
+      ? psbtChecked
+      : { state: "loading" };
 
   useEffect(() => {
-    if (request?.type !== "SIGN_PSBT" || !psbtPolicy?.ok || !selectedAccount?.btcAddress) {
-      setPsbtPrevouts({ state: "n/a" });
-      return;
-    }
+    setPsbtPrevouts({ state: "n/a" });
+    if (!psbtCheck) return;
     let cancelled = false;
-    setPsbtPrevouts({ state: "loading" });
-    const address = identityAddress(selectedAccount, state.network);
+    const { address, inputsToSign } = psbtCheck;
     (async () => {
       if (!address) throw new Error("This account has no address on the selected network.");
-      const utxos = await (await getIndexer()).getBtcAddressUtxos(address);
-      assertSignedInputsAreNetworkUtxos(parsePsbt((request.payload as any).psbt), psbtPolicy.inputsToSign, utxos);
+      const indexer = await getIndexer();
+      const utxos = await indexer.getBtcAddressUtxos(address);
+      const psbt = parsePsbt(psbtCheck.psbt);
+      assertSignedInputsAreNetworkUtxos(psbt, inputsToSign, utxos);
+      return withRuneMetadata(collectPsbtInputAssets(psbt, inputsToSign, utxos), () =>
+        indexer.getBtcAddressRunes(address),
+      );
     })().then(
-      () => {
-        if (!cancelled) setPsbtPrevouts({ state: "ok" });
+      (assets) => {
+        if (!cancelled) setPsbtPrevouts({ state: "ok", check: psbtCheck, assets });
       },
       (e: any) => {
         if (!cancelled) {
-          setPsbtPrevouts({ state: "blocked", reason: e?.message || "Could not read this wallet's Bitcoin outputs." });
+          setPsbtPrevouts({
+            state: "blocked",
+            check: psbtCheck,
+            reason: e?.message || "Could not read this wallet's Bitcoin outputs.",
+          });
         }
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [request, psbtPolicy, selectedAccount?.btcAddress, state.network]);
+  }, [psbtCheck]);
+
+  // The acknowledgement holds only for the result it was given on, so a
+  // new request, account or network asks again.
+  const [psbtAssetsAckFor, setPsbtAssetsAckFor] = useState<object | null>(null);
+  const psbtAssets = psbtPrevouts.state === "ok" && hasPsbtInputAssets(psbtPrevouts.assets) ? psbtPrevouts.assets : null;
+  const psbtAssetsAck = psbtAssetsAckFor === psbtPrevouts;
+  const psbtAssetsUnacked = psbtAssets !== null && !psbtAssetsAck;
 
   // Switching account or request type invalidates a stale "I
   // acknowledged the large outflow" tick -- the user is now looking
@@ -1400,7 +1439,7 @@ export default function Approve() {
       setError(archTx.refusal ?? "Still checking which network this transaction is for.");
       return;
     }
-    if (blindSign && !blindSignAck) {
+    if ((blindSign && !blindSignAck) || psbtAssetsUnacked) {
       setError("Tick the box to accept the risk first.");
       return;
     }
@@ -1728,7 +1767,7 @@ export default function Approve() {
       approvingRef.current = false;
       setLoading(false);
     }
-  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, blindSign, blindSignAck, archTx.refusal, networkCheckPending, tokenTransferGate, archTransferGate, archBalance, archFee, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state, spendCapPassword, setSpendDecision]);
+  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, blindSign, blindSignAck, archTx.refusal, networkCheckPending, tokenTransferGate, archTransferGate, archBalance, archFee, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state, psbtAssetsUnacked, spendCapPassword, setSpendDecision]);
 
   const handleOtpReady = useCallback(() => {
     // Session is now open. Drop the bootstrapper and re-attempt the
@@ -2100,6 +2139,13 @@ export default function Approve() {
                 {psbtGate.block.reason}
               </div>
             )}
+            {psbtAssets && (
+              <PsbtAssetsNotice
+                assets={psbtAssets}
+                acknowledged={psbtAssetsAck}
+                onAcknowledge={(ack) => setPsbtAssetsAckFor(ack ? psbtPrevouts : null)}
+              />
+            )}
             {psbtGate?.requireConfirm && (
               <div className="approve-risk approve-risk-warn" style={{ marginTop: 8 }}>
                 <label
@@ -2179,6 +2225,7 @@ export default function Approve() {
                 !psbtPolicy?.ok ||
                 psbtPrevouts.state !== "ok" ||
                 !!psbtGate?.block ||
+                psbtAssetsUnacked ||
                 (!!psbtGate?.requireConfirm && !psbtLargeOutflowAck))) ||
             // SEND_TRANSFER / SEND_TOKEN_TRANSFER: refuse when the ARCH
             // balance can't cover amount + network fee, or the fee can't

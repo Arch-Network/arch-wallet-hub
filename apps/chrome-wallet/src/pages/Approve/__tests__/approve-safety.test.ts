@@ -10,7 +10,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
+import * as bitcoin from "bitcoinjs-lib";
 import { type Instruction, SanitizedMessageUtil, SystemInstruction } from "@arch-network/arch-sdk";
 import bs58 from "bs58";
 import { KeystoreLockedError, WrongPasswordError } from "../../../crypto/keystore-public";
@@ -38,6 +39,8 @@ const h = vi.hoisted(() => {
     /** Runs while the signer is busy: the passkey prompt, or a failure. */
     signing: async (): Promise<void> => {},
     releaseAnswers: true,
+    indexer: null as any,
+    navigate: (_to: string): void => {},
   };
   (globalThis as any).chrome = {
     storage: { session: area(() => ({})), local: area(() => h.local) },
@@ -80,11 +83,16 @@ vi.mock("../../../state/wallet-store", () => ({
 vi.mock("../../../utils/indexer", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../utils/indexer")>()),
   getIndexer: async () => {
+    if (h.indexer) return h.indexer;
     throw new Error("no indexer in tests");
   },
 }));
 vi.mock("../../../signers/Signer", () => ({
   signerForAccount: () => ({
+    signPsbt: async ({ psbtHex }: { psbtHex: string }) => {
+      h.signed++;
+      return { signedPsbtHex: psbtHex };
+    },
     signArchMessageHash: async () => {
       await h.signing();
       h.signed++;
@@ -139,11 +147,17 @@ async function open(
   await settle();
 }
 
+function Navigator() {
+  h.navigate = useNavigate();
+  return null;
+}
+
 function render() {
   root!.render(
     createElement(
       MemoryRouter,
       { initialEntries: ["/approve/req"] },
+      createElement(Navigator),
       createElement(Routes, null, createElement(Route, { path: "/approve/:requestId", element: createElement(Approve) })),
     ),
   );
@@ -157,6 +171,7 @@ beforeEach(() => {
   h.workerRestarted = false;
   h.signing = async () => {};
   h.releaseAnswers = true;
+  h.indexer = null;
   h.preview = async () => ({ ok: true });
   h.authorize = async () => ({ ok: true });
   vi.stubGlobal("fetch", async () => {
@@ -614,5 +629,98 @@ describe("while approving", () => {
     expect(sentTypes()).toContain("RELEASE_REQUEST");
     expect(el.textContent).toContain("Passkey confirmation was cancelled.");
     expect(button("Sign anyway")!.disabled).toBe(false);
+  });
+});
+
+describe("inscriptions and runes on signed PSBT inputs", () => {
+  const TXID = "cd".repeat(32);
+  const network = bitcoin.networks.testnet;
+  const psbt = new bitcoin.Psbt({ network });
+  psbt.addInput({
+    hash: TXID,
+    index: 0,
+    witnessUtxo: { script: bitcoin.address.toOutputScript(ACCOUNT.btcAddress, network), value: 100_000n },
+  });
+  psbt.addOutput({ address: bitcoin.address.toBech32(new Uint8Array(20).fill(1), 0, network.bech32), value: 5_000n });
+  psbt.addOutput({ address: ACCOUNT.btcAddress, value: 94_000n });
+  const payload = { psbt: psbt.toHex() };
+  const plain = { txid: TXID, vout: 0, value: 100_000 };
+  const holding = { ...plain, inscriptions: [{ id: "ee11i0" }], runes: [{ rune_id: "840000:3", amount: "250" }] };
+  const serve = (utxos: () => Promise<unknown>) => {
+    h.indexer = {
+      getBtcAddressUtxos: utxos,
+      getBtcAddressRunes: async () => ({ balances: [{ rune_id: "840000:3", spaced_name: "DOG", amount: "250", divisibility: 2 }] }),
+    };
+  };
+  const notice = () => el.querySelector('[aria-label="Inscriptions and runes in this transaction"]');
+  const ack = () => notice()!.querySelector("input")!;
+  const approve = () => el.querySelector<HTMLButtonElement>(".approve-footer .btn-primary")!;
+
+  it("approves plain inputs without asking", async () => {
+    serve(async () => [plain]);
+    await open("SIGN_PSBT", payload);
+    expect(notice()).toBeNull();
+    expect(approve().disabled).toBe(false);
+  });
+
+  it("lists the assets and signs only after they are acknowledged", async () => {
+    serve(async () => [holding]);
+    await open("SIGN_PSBT", payload);
+    expect(notice()!.textContent).toContain("Inscription ee11i0");
+    expect(notice()!.textContent).toContain("2.5 DOG");
+    expect(approve().disabled).toBe(true);
+
+    ack().click();
+    await settle();
+    expect(approve().disabled).toBe(false);
+    approve().click();
+    await settle();
+    expect(h.signed).toBe(1);
+    expect(sentTypes()).toContain("APPROVE_REQUEST");
+  });
+
+  it("asks again for another request", async () => {
+    serve(async () => [holding]);
+    await open("SIGN_PSBT", payload);
+    ack().click();
+    await settle();
+    h.request = { ...h.request, id: "req2" };
+    h.navigate("/approve/req2");
+    await settle();
+    expect(ack().checked).toBe(false);
+    expect(approve().disabled).toBe(true);
+  });
+
+  it("asks again for another account", async () => {
+    serve(async () => [holding]);
+    await open("SIGN_PSBT", payload);
+    ack().click();
+    await settle();
+    const other = { ...ACCOUNT, id: "other", label: "Wallet B" };
+    h.wallet = {
+      ...h.wallet,
+      activeAccount: other,
+      state: {
+        ...h.wallet.state,
+        accounts: [ACCOUNT, other],
+        activeAccountId: other.id,
+        connectedSites: { [ORIGIN]: { origin: ORIGIN, connectedAt: 0, accountId: other.id } },
+      },
+    };
+    render();
+    await settle();
+    expect(ack().checked).toBe(false);
+    expect(approve().disabled).toBe(true);
+  });
+
+  it.each([
+    ["the outputs can't be fetched", async () => Promise.reject(new Error("Indexer unavailable."))],
+    ["the response isn't a list", async () => ({})],
+    ["the asset data is malformed", async () => [{ ...plain, runes: [{ rune_id: "1:1", amount: 5 }] }]],
+  ])("refuses when %s", async (_name, utxos) => {
+    serve(utxos);
+    await open("SIGN_PSBT", payload);
+    expect(el.textContent).toContain("Refusing to sign.");
+    expect(approve().disabled).toBe(true);
   });
 });

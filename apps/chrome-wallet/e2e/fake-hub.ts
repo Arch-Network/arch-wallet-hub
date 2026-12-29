@@ -44,6 +44,9 @@ export class FakeHub {
   readonly created: string[] = [];
   /** Delays the reply to a submit that already went through. */
   submitReply: Promise<void> = Promise.resolve();
+  /** Asset fields added to each address's one UTXO. */
+  utxoAssets: Record<string, unknown> = {};
+  runeBalances: unknown[] | null = null;
   private readonly challenges = new Map<string, { externalUserId: string; address: string; message: string }>();
   private readonly tokens = new Map<string, string>();
   private readonly requests = new Map<string, { externalUserId: string; address: string; payloadHex: string; action: any }>();
@@ -75,8 +78,11 @@ export class FakeHub {
     const btc = path.match(/\/btc\/address\/([^/]+)(\/utxo)?/);
     if (btc?.[2]) {
       const [, address] = btc;
-      const utxo = { txid: utxoTxid(address), vout: 0, value: held(address), status: { confirmed: true } };
+      const utxo = { txid: utxoTxid(address), vout: 0, value: held(address), status: { confirmed: true }, ...this.utxoAssets };
       return reply(route, utxo.value ? [utxo] : []);
+    }
+    if (btc && this.runeBalances && path.endsWith("/runes")) {
+      return reply(route, { address: btc[1], balances: this.runeBalances });
     }
     if (btc) return reply(route, { chain_stats: { funded_txo_sum: held(btc[1]), spent_txo_sum: 0 } });
     if (path.endsWith("/fee-estimates")) return reply(route, { "1": 2, "3": 5, "6": 8 });

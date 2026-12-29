@@ -67,6 +67,22 @@ describe("buildUnsignedInscriptionPsbt — layout invariant", () => {
     expect(r.recipientSats).toBe(10000);
   });
 
+  it("builds nothing when the inscribed UTXO also holds runes", async () => {
+    const utxos = [
+      makeUtxo("aa", 0, 10000, { inscriptions: [{ id: INSC_ID }], runes: [{ rune_id: "1:1", amount: "100" }] }),
+      makeUtxo("bb", 0, 50000)
+    ];
+    await expect(
+      buildUnsignedInscriptionPsbt({
+        indexer: mockIndexer(utxos),
+        fromAddress: FROM,
+        toAddress: TO,
+        inscriptionId: INSC_ID,
+        feeRate: 5
+      })
+    ).rejects.toMatchObject({ code: "INSCRIPTION_SHARES_UTXO_WITH_RUNES" });
+  });
+
   it("inscribed UTXO is always input[0]", async () => {
     const utxos = [
       makeUtxo("bb", 0, 50000),

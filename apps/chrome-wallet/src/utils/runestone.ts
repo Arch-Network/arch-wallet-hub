@@ -17,8 +17,10 @@
  *
  *   pre-body tags supported here:
  *     Tag::Pointer = 22 (varint)   -- output index to receive
- *                                     leftover runes from non-edicted
- *                                     inputs. Optional.
+ *                                     all runes left unallocated
+ *                                     after edicts. Optional; when
+ *                                     absent they go to the first
+ *                                     non-OP_RETURN output.
  *
  *   body edict groups (after the body separator, tag 0):
  *     (block_delta, tx, amount, output) -- 4 varints
@@ -60,11 +62,11 @@ export interface RuneEdict {
 
 export interface EncodeRunestoneOptions {
   /**
-   * Output index that should collect any leftover-rune balance from
-   * the inputs after edicts are applied. Required for sends where
-   * the sum of input rune balances exceeds what the edicts assign,
-   * otherwise that leftover is burned. Recommended to point at the
-   * sender's change output.
+   * Output index that should collect every rune balance from the
+   * inputs left after edicts are applied, including runes no edict
+   * mentions. When omitted, those runes go to the first
+   * non-OP_RETURN output. Recommended to point at the sender's
+   * change output.
    */
   pointer?: number;
 }

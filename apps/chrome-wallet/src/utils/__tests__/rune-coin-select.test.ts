@@ -3,8 +3,8 @@
  *
  * Pin every error path and every accumulation invariant because
  * a coin-selection bug in the rune-send flow doesn't just produce
- * a bad UX -- it produces a runestone with wrong edict math and
- * BURNS the user's runes irrecoverably.
+ * a bad UX -- it can produce a runestone with wrong edict math and
+ * send the user's runes to the wrong place.
  *
  * The pure-logic shape of the module means we can hammer it with
  * adversarial UTXO configurations without any bitcoinjs / network
@@ -214,9 +214,31 @@ describe("selectUtxosForRuneSend — protection invariants", () => {
     ).toThrow(InsufficientRuneBalanceError);
   });
 
+  it("accepts a UTXO that also carries another rune, counting only the target", () => {
+    const utxos = [
+      utxo("mixed", 0, 50000, {
+        runes: [
+          { rune_id: RUNE_A, amount: "100" },
+          { rune_id: RUNE_B, amount: "999" }
+        ]
+      })
+    ];
+    const r = selectUtxosForRuneSend({
+      utxos,
+      targetRuneId: RUNE_A,
+      targetAmount: 100n,
+      recipientDustSats: 546,
+      changeDustSats: 546,
+      feeSats: 500
+    });
+    expect(r.runedInputs.map((u) => u.txid)).toEqual(["mixed"]);
+    expect(r.targetRuneTotal).toBe(100n);
+    expect(r.leftoverRune).toBe(0n);
+  });
+
   it("does NOT use other-rune UTXOs as plain BTC top-up", () => {
     // UTXO 'b' has rune B (not the target). It must NOT be pulled in as
-    // BTC fee fodder -- spending it would burn its rune B balance.
+    // BTC fee fodder -- that would move its rune B balance needlessly.
     const utxos = [
       utxo("a", 0, 546, { runes: [{ rune_id: RUNE_A, amount: "100" }] }),
       utxo("b", 0, 5000, { runes: [{ rune_id: RUNE_B, amount: "999" }] }),
