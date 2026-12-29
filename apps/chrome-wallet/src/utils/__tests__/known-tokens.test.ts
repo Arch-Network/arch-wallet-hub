@@ -3,7 +3,7 @@ import bs58 from "bs58";
 import { MAINNET_CONFIG, TESTNET_CONFIG } from "@arch/swap-engine";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { listKnownTokens, lookupKnownToken } from "../known-tokens";
+import { listKnownTokens, lookupKnownToken, TOKEN_MARKS } from "../known-tokens";
 import { usdPerUnitForMint } from "../token-usd";
 
 /**
@@ -83,6 +83,7 @@ describe("known-tokens registry", () => {
       expect(new Set(tokens.map((t) => t.symbol))).toEqual(
         new Set(["aBTC", "aUSD", "primeBTC", "primeUSD"]),
       );
+      expect(tokens.find((token) => token.symbol === "aBTC")!.icon).not.toBe(TOKEN_MARKS.btc);
       for (const token of tokens) {
         expect(token.icon).toMatch(/^\/tokens\/.+\.svg$/);
         expect(existsSync(join(process.cwd(), "public", token.icon!))).toBe(true);

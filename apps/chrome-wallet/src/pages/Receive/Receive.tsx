@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useWallet } from "../../hooks/useWallet";
-import { useWideMode } from "../../hooks/useWideMode";
 import { localArchAddress } from "../../utils/account-arch-address";
 import { resolveAccountAddresses } from "../../state/account-addresses";
 import { withStandardLocalKey } from "../../state/local-account-keys";
@@ -13,7 +12,8 @@ import BackBar from "../../components/BackBar";
 import { AddressText } from "../../components/Approve/TransferSummary";
 import { AssetIcon } from "../../components/TokenIcon";
 import { AddressGapNotice } from "../../components/AddressGapNotice";
-import { usePointerGlow } from "../../components/motion/usePointerGlow";
+import AccountAvatar from "../../components/AccountAvatar";
+import AssetTabs from "../../components/AssetTabs";
 import { receiveDestinations, type ReceiveTab } from "./receive-destinations";
 
 export default function Receive() {
@@ -21,8 +21,6 @@ export default function Receive() {
   // Never offer a seed wallet's previous address for new deposits, even
   // while the user is viewing it to move funds out.
   const activeAccount = selectedAccount && withStandardLocalKey(selectedAccount, state.network);
-  const wide = useWideMode(720);
-  const pointerGlow = usePointerGlow();
   const navigate = useNavigate();
   const [query] = useSearchParams();
   const [tab, setTab] = useState<ReceiveTab>(() => (["btc", "ordinals"] as const).find((id) => id === query.get("asset")) ?? "arch");
@@ -76,40 +74,50 @@ export default function Receive() {
     <div className="receive-page">
       <BackBar title="Receive" onBack={() => navigate("/dashboard")} />
 
-      <div className="receive-segmented" role="tablist">
-        {destinations.map((d) => (
-          <button
-            key={d.id}
-            role="tab"
-            aria-selected={current.id === d.id}
-            className={`receive-segment ${current.id === d.id ? "active" : ""}`}
-            onClick={() => setTab(d.id)}
-          >
-            <AssetIcon asset={d.id === "arch" ? "arch" : "btc"} className="asset-icon is-sm" />
-            <span>{d.tabLabel}</span>
-          </button>
-        ))}
-      </div>
+      <AssetTabs
+        segmented
+        label="Receive asset"
+        panelId="receive-destination"
+        value={current.id}
+        onSelect={setTab}
+        options={destinations.map((d) => ({
+          id: d.id,
+          label: (
+            <>
+              <AssetIcon asset={d.id === "arch" ? "arch" : "btc"} className="asset-icon is-sm" />
+              <span>{d.tabLabel}</span>
+            </>
+          ),
+        }))}
+      />
 
-      <div className="receive-card">
+      <div className="receive-card" id="receive-destination" role="tabpanel" aria-labelledby={`receive-destination-${current.id}`}>
         {address ? (
           <>
-            <div className="receive-qr-frame" {...pointerGlow}>
-              <QRCodeSVG
-                value={address}
-                size={wide ? 176 : 148}
-                bgColor="#ffffff"
-                fgColor="#0d0f17"
-                level="M"
-                marginSize={2}
-              />
+            <div className="receive-ticket">
+              <div className="receive-owner">
+                <AccountAvatar id={activeAccount.id} label={activeAccount.label} />
+                <span title={activeAccount.label}>{activeAccount.label}</span>
+              </div>
+              <div className="receive-qr-frame">
+                <QRCodeSVG
+                  value={address}
+                  title={`Scan to receive on ${current.network}`}
+                  size={184}
+                  bgColor="#ffffff"
+                  fgColor="#0d0f17"
+                  level="M"
+                  marginSize={4}
+                />
+              </div>
+              <div className="receive-label">{current.title}</div>
+              <div className="receive-address-text" title={address}><AddressText address={address} /></div>
             </div>
-            <div className="receive-label">{current.title}</div>
-            <div className="receive-address-text" title={address}><AddressText address={address} /></div>
-            <CopyButton text={address} className="receive-copy-full" label="Copy address" />
             <div className="receive-accepts">
               Only send <strong>{current.accepts}</strong> on <strong>{current.network}</strong>.
             </div>
+            {current.note && <div className="receive-hint">{current.note}</div>}
+            <CopyButton key={address} text={address} className="receive-copy-full" label="Copy address" />
             {current.id === "arch" && primaryName && (
               <button
                 type="button"
@@ -136,8 +144,6 @@ export default function Receive() {
           <div className="receive-empty">This account has no verified address for this on {current.network}.</div>
         )}
       </div>
-
-      {current.note && <div className="receive-hint">{current.note}</div>}
     </div>
   );
 }

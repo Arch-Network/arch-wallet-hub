@@ -30,6 +30,7 @@ import { normalizeArchStatus } from "../../utils/tx-status";
 import {
   configureSwapEngineFromAppState,
 } from "../../utils/swap-engine";
+import AssetTabs from "../../components/AssetTabs";
 import PortfolioHero from "../../components/PortfolioHero";
 import { AddressGapNotice } from "../../components/AddressGapNotice";
 import { LegacyAddressNotice } from "../../components/LegacyAddressNotice";
@@ -140,7 +141,7 @@ function Chevron() {
 function ActionIcon({ children }: { children: string }) {
   return (
     <span className="action-btn-icon">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d={children} />
       </svg>
     </span>
@@ -940,11 +941,11 @@ export default function Dashboard() {
         {balancesReady && (
           <div className="action-bar">
             <button className="action-btn" onClick={() => navigate("/send")} disabled={!canSign} title={watchOnlyTitle}>
-              <ActionIcon>M7 17L17 7M8 7h9v9</ActionIcon>
+              <ActionIcon>M5 19 19 5M7 5h12v12</ActionIcon>
               Send
             </button>
             <button className="action-btn" onClick={() => navigate("/receive")}>
-              <ActionIcon>M12 4v11M7 10.5l5 5 5-5M5 20h14</ActionIcon>
+              <ActionIcon>M19 5 5 19M17 19H5V7</ActionIcon>
               Receive
             </button>
             <button className="action-btn" onClick={() => navigate("/swap")} disabled={!canSign} title={watchOnlyTitle}>
@@ -985,13 +986,16 @@ export default function Dashboard() {
         {activeAccount && <LegacyAddressNotice account={activeAccount} network={state.network} />}
 
         {walletEmpty && (
-          <div className="card dashboard-empty-guide">
-            <div className="empty-state-title">Add funds to get started</div>
-            <p className="empty-state-sub">Send ARCH or Bitcoin to this wallet and your balance will show up here.</p>
-            <button type="button" className="btn btn-primary btn-full" onClick={() => navigate("/receive")}>
-              Receive
-            </button>
-          </div>
+          <button type="button" className="dashboard-empty-guide" onClick={() => navigate("/receive")}>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM14 13v4h3m4-4v4m-8 4h3m3-1h3" />
+            </svg>
+            <span>
+              <strong>Add funds to get started</strong>
+              {isTestnet ? "Receive test ARCH or test BTC" : "Receive ARCH or Bitcoin"}
+            </span>
+            <Chevron />
+          </button>
         )}
 
         {/* One column in the popup; assets beside activity in a wide side panel (>= 880px). */}
@@ -1001,18 +1005,20 @@ export default function Dashboard() {
             {primeActive && <PrimeSummaryCard portfolio={prime} />}
 
             <section className="section">
-              <div className="text-tabs" role="tablist" aria-label="Assets">
-                {(["tokens", "collectibles"] as const).map((id) => (
-                  <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
-                    {id === "tokens" ? "Tokens" : "Collectibles"}
-                  </button>
-                ))}
+              <AssetTabs
+                label="Assets"
+                panelId="home-assets"
+                options={[{ id: "tokens", label: "Tokens" }, { id: "collectibles", label: "Collectibles" }]}
+                value={tab}
+                onSelect={setTab}
+              />
+              <div id="home-assets" role="tabpanel" aria-labelledby={`home-assets-${tab}`}>
+                {tab === "tokens" ? tokenList : (
+                  <Suspense fallback={<div className="spinner-center"><div className="spinner" /></div>}>
+                    <Collectibles embedded />
+                  </Suspense>
+                )}
               </div>
-              {tab === "tokens" ? tokenList : (
-                <Suspense fallback={<div className="spinner-center"><div className="spinner" /></div>}>
-                  <Collectibles embedded />
-                </Suspense>
-              )}
             </section>
 
             {!primeActive && tab === "tokens" && <PrimeSummaryCard portfolio={prime} />}

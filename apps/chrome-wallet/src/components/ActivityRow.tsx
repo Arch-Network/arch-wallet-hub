@@ -31,6 +31,7 @@ export interface ActivityRowProps {
   btcUsd?: number | null;
   /** The row sits under a date heading, so it only needs the time. */
   timeOnly?: boolean;
+  showChain?: boolean;
 }
 
 /** Direction class for the chip and the amount. */
@@ -94,7 +95,7 @@ function shouldShowStatusBadge(status: TxStatus): boolean {
  * screen: what happened and when on the left, how much on the right.
  * Only money coming in is coloured; a send is not an error.
  */
-export function ActivityRow({ tx, btcUsd, timeOnly = false }: ActivityRowProps) {
+export function ActivityRow({ tx, btcUsd, timeOnly = false, showChain = false }: ActivityRowProps) {
   const usd = tx.type === "btc" && tx.sats ? formatBtcUsd(tx.sats, btcUsd ?? null) : null;
   const direction = dirClassFor(tx.direction);
   return (
@@ -107,20 +108,29 @@ export function ActivityRow({ tx, btcUsd, timeOnly = false }: ActivityRowProps) 
     >
       <span className={`tx-dir ${direction}`}>
         <DirectionGlyph tx={tx} />
+        {showChain && (tx.direction === "in" || tx.direction === "out") && (
+          <span className="tx-network" role="img" aria-label={tx.type === "btc" ? "Bitcoin" : "Arch"}>
+            <AssetIcon asset={tx.type === "btc" ? "btc" : "arch"} className="tx-network-icon" />
+          </span>
+        )}
       </span>
       <span className="tx-info">
-        <span className="tx-label">{tx.label}</span>
+        <span className="tx-title">
+          <span className="tx-label">{tx.label}</span>
+          <svg className="tx-external" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M6 3H3v10h10v-3M9 2h5v5M14 2 7 9" />
+          </svg>
+        </span>
         <span className="tx-time">{whenLabel(tx, timeOnly)}</span>
       </span>
       <span className="tx-amount-cell">
         {tx.amountLabel && (
           <span className={`tx-amount ${direction}`} title={tx.amountLabel}>{readableAmount(tx.amountLabel)}</span>
         )}
-        {shouldShowStatusBadge(tx.status) ? (
+        {shouldShowStatusBadge(tx.status) && (
           <span className={`badge ${statusBadgeClass(tx.status)}`}>{statusLabel(tx.status)}</span>
-        ) : (
-          usd && <span className="tx-usd">{usd}</span>
         )}
+        {usd && <span className="tx-usd">{usd}</span>}
       </span>
     </a>
   );

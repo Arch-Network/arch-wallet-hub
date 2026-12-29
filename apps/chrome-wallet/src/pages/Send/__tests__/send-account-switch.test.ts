@@ -179,8 +179,8 @@ async function click(text: string) {
 }
 
 async function type(id: string, value: string) {
-  const input = el.querySelector<HTMLInputElement>(`#${id}`)!;
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  const input = el.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${id}`)!;
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
   await tick();
 }

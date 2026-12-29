@@ -441,9 +441,9 @@ test.describe("Chrome wallet functional flows", () => {
 
     await popup.locator(".send-asset-card", { hasText: "Arch" }).click();
     await popup.getByPlaceholder("Arch address or .arch name").fill(ACCOUNT.archAddress);
-    await expect(popup.getByText(new RegExp(`Address:\\s*${ACCOUNT.archAddress}`))).toBeVisible({
-      timeout: 10_000,
-    });
+    await popup.getByPlaceholder("0.00").fill("0.001");
+    await popup.getByRole("button", { name: "Review", exact: true }).click();
+    await expect(popup.locator(".review-card .transfer-address")).toHaveText(ACCOUNT.archAddress);
   });
 
   test("dapp connect approval persists consent and rejection returns an error", async () => {
