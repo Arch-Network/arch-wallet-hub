@@ -16,6 +16,7 @@ import * as bitcoin from "bitcoinjs-lib";
 import bs58 from "bs58";
 import { programAddress } from "../prime/arch-message";
 import type { NetworkId } from "../state/types";
+import { formatBaseUnits } from "./amount-display";
 import { Reader } from "./arch-message-reader";
 import {
   archAmount,
@@ -231,11 +232,30 @@ function readPoolStep({ accounts, data }: Instruction, ctx: Context): ReadResult
 
 /* ───────────── Market maker and limit orders ───────────── */
 
+/** PropAMM spot_fee.rs charges once on gross input, rounded down to whole atoms. */
+function readSpotFee(r: Reader, program: string, gross: bigint, mint: string, ctx: Context) {
+  const bps = r.uint(2);
+  const recipient = r.key();
+  const units = (gross * bps) / 10_000n;
+  if (!r.done() || bps >= 10_000n || units === 0n || !known(mint, ctx)) return null;
+  if (recipient === ctx.me || recipient !== pda(program, ascii("spot_fees"))) return null;
+  return { recipient, amount: amountIn(units, mint, ctx), rate: `${formatBaseUnits(bps, 2)}%` };
+}
+
 /** prop-amm `program/src/instruction.rs`. */
-function readMarketMakerStep({ accounts, data }: Instruction, ctx: Context): ReadResult {
+function readMarketMakerStep({ program, accounts, data }: Instruction, ctx: Context): ReadResult {
   const r = new Reader(data);
+  const tag = r.u8();
+  if (tag === 12) {
+    const [user, mint, source, destination, token] = accounts;
+    if (accounts.length !== 5 || user !== ctx.me || !mint || token !== TOKEN_PROGRAM) return null;
+    const gross = r.uint(8);
+    const fee = readSpotFee(r, program, gross, mint, ctx);
+    if (!fee || source !== tokenAccountOf(mint, user) || destination !== tokenAccountOf(mint, fee.recipient)) return null;
+    return { title: `Swap fee (${fee.rate})`, tone: "out", amount: fee.amount, rows: [] };
+  }
   // AssertDeadline: fails the whole transaction after a time, and does nothing else.
-  if (r.u8() !== 2) return data[0] === 10 && data.length === 9 && accounts.length === 0 ? HOUSEKEEPING : null;
+  if (tag !== 2) return tag === 10 && data.length === 9 && accounts.length === 0 ? HOUSEKEEPING : null;
   // ExecuteTrade. Without the last field the minimum is a setting on chain, which can't be shown.
   const side = r.u8();
   r.take(32);
@@ -260,21 +280,27 @@ function readMarketMakerStep({ accounts, data }: Instruction, ctx: Context): Rea
 }
 
 /** prop-amm `create_limit_order.rs` and `cancel_limit_order.rs`. */
-function readLimitOrderStep({ accounts, data }: Instruction, config: string, ctx: Context): ReadResult {
+function readLimitOrderStep({ program, accounts, data }: Instruction, config: string, ctx: Context): ReadResult {
   const r = new Reader(data);
-  switch (r.u8()) {
-    case 7: {
+  const tag = r.u8();
+  switch (tag) {
+    case 7:
+    case 13: {
       r.take(32);
       const side = r.u8();
       const spend = r.uint(8);
       const minimum = r.uint(8);
       const allowance = r.uint(8);
-      if (!r.done() || side > 1 || accounts.length !== 12) return null;
+      if (side > 1 || accounts.length !== 12) return null;
       const [orderConfig, payer, owner, , , base, quote, , output] = accounts as string[];
       if (orderConfig !== config || payer !== ctx.me || owner !== ctx.me) return null;
       const [sell, buy] = side === 0 ? [quote!, base!] : [base!, quote!];
       const [from, to] = [known(sell, ctx), known(buy, ctx)];
       if (!from || !to) return null;
+      const spot = tag === 13 ? readSpotFee(r, program, spend, sell, ctx) : null;
+      if (!r.done() || (tag === 13 && !spot)) return null;
+      // Escrow already includes the fee. Only a fill pays it from that balance.
+      const spotNote = spot ? ` On fill, the swap fee of ${spot.amount.text} ${from.symbol} (${spot.rate}) comes from the held ${from.symbol}.` : "";
       const pay = amountIn(spend, sell, ctx);
       const get: PreviewAmount = { ...amountIn(minimum, buy, ctx), bound: "min", later: "later" };
       const step = exchange({ title: `Place an order to swap ${from.symbol} for ${to.symbol}`, pay, get, getMint: buy, destination: output! }, ctx);
@@ -283,7 +309,7 @@ function readLimitOrderStep({ accounts, data }: Instruction, config: string, ctx
       return {
         ...step,
         flows: [{ way: "out", amount: pay }, ...(allowance > 0n ? [{ way: "out" as const, amount: fee }] : []), { way: "in", amount: get }],
-        note: `Your ${from.symbol} is held until the order fills or you cancel it.${allowance > 0n ? ` So is ${fee.text} ARCH, which pays for filling it.` : ""} ${ALSO_DEPOSIT}`,
+        note: `Your ${from.symbol} is held until the order fills or you cancel it.${allowance > 0n ? ` So is ${fee.text} ARCH, which pays for filling it.` : ""}${spotNote} ${ALSO_DEPOSIT}`,
       };
     }
     case 8: {

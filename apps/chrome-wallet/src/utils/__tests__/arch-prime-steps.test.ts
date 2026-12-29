@@ -266,3 +266,77 @@ describe("what the daily ARCH spend cap counts", () => {
     expect(archSpendLamports("0102", ME)).toBeNull();
   });
 });
+
+describe("PropAMM spot fees", () => {
+  const treasury = "Ajs6FyNz5fxoMf9uZ7wshBv5NgMvEVKAAHUzy6VycSBv";
+  const terms = [4, 0, ...bs58.decode(treasury)];
+  type Ix = Message["instructions"][number];
+
+  function sale(edit?: (fee: Ix) => void) {
+    const name = "maker sell";
+    return read(name, changed(name, ({ account_keys: keys, instructions, header }) => {
+      const trade = instructions[instructions.length - 1]!;
+      const mint = trade.accounts[8]!;
+      const destination = tokenAccountOf(bs58.encode(Uint8Array.from(keys[mint]!)), treasury);
+      // Insert the treasury ATA before the read-only programs.
+      const at = keys.length - header.num_readonly_unsigned_accounts;
+      keys.splice(at, 0, Array.from(bs58.decode(destination)));
+      for (const ix of instructions) {
+        if (ix.program_id_index >= at) ix.program_id_index++;
+        ix.accounts = ix.accounts.map(i => i >= at ? i + 1 : i);
+      }
+      const gross = new Uint8Array(8);
+      new DataView(gross.buffer).setBigUint64(0, 100_040n, true);
+      const fee = {
+        program_id_index: trade.program_id_index,
+        accounts: [trade.accounts[2]!, mint, trade.accounts[6]!, at, trade.accounts[10]!],
+        data: [12, ...gross, ...terms],
+      };
+      edit?.(fee);
+      instructions.splice(instructions.length - 1, 0, fee);
+    }));
+  }
+
+  it("adds the rounded-down fee to the net sale and keeps the receive floor", () => {
+    const p = sale();
+    expect(p.complete).toBe(true);
+    expect(p.steps).toContainEqual(expect.objectContaining({ title: "Swap fee (0.04%)", amount: expect.objectContaining({ units: 40n }) }));
+    expect(p.leaving.map(words)).toEqual(["0.0010004 aBTC"]);
+    expect(p.arriving.map(words)).toEqual(["at least 89 aUSD"]);
+  });
+
+  it("keeps the warning for unexpected fee accounts, rates or bytes", () => {
+    for (let i = 0; i < 5; i++) {
+      expect(sale(ix => { ix.accounts[i] = ix.program_id_index; }).complete).toBe(false);
+    }
+    expect(sale(ix => { ix.data[11] ^= 1; }).complete).toBe(false);
+    expect(sale(ix => { ix.data[9] = 0; }).complete).toBe(false);
+    expect(sale(ix => { ix.data.splice(9, 2, 16, 39); }).complete).toBe(false);
+    expect(sale(ix => ix.data.pop()).complete).toBe(false);
+    expect(sale(ix => ix.data.push(0)).complete).toBe(false);
+  });
+
+  function order(name: "limit order buy mainnet" | "limit order sell mainnet", trailer = terms) {
+    return read(name, changed(name, ({ instructions }) => {
+      const ix = instructions.find(i => i.data[0] === 7)!;
+      ix.data[0] = 13;
+      ix.data.push(...trailer);
+    }));
+  }
+
+  it("discloses the fee on fill without charging it twice or changing the ARCH allowance", () => {
+    for (const [name, fee] of [["limit order buy mainnet", "0.04 aUSD"], ["limit order sell mainnet", "0.0000004 aBTC"]] as const) {
+      const p = order(name);
+      expect(p.complete).toBe(true);
+      expect(p.steps[0].note).toContain(`On fill, the swap fee of ${fee} (0.04%)`);
+      expect(p.leaving).toEqual(read(name).leaving);
+      expect(p.arriving).toEqual(read(name).arriving);
+    }
+  });
+
+  it("requires the exact fee terms and treasury on a fee-bearing order", () => {
+    for (const trailer of [[], [...terms, 0], [4, 0, ...NOWHERE]]) {
+      expect(order("limit order buy mainnet", trailer).complete).toBe(false);
+    }
+  });
+});
