@@ -41,6 +41,7 @@ function makeUtxo(
 function mockIndexer(utxos: BtcUtxo[], feeRate = 5) {
   return {
     getBtcAddressUtxos: async () => utxos,
+    getBtcAddressSummary: async () => ({ spendable_value: 0, protected_value: 0 }),
     getBtcFeeEstimates: async () => ({ "1": feeRate, "3": feeRate, "6": feeRate })
   } as any;
 }
@@ -81,6 +82,22 @@ describe("buildUnsignedInscriptionPsbt — layout invariant", () => {
         feeRate: 5
       })
     ).rejects.toMatchObject({ code: "INSCRIPTION_SHARES_UTXO_WITH_RUNES" });
+  });
+
+  it("names the other inscriptions that would be sent too", async () => {
+    const send = (ids: string[]) =>
+      buildUnsignedInscriptionPsbt({
+        indexer: mockIndexer([
+          makeUtxo("aa", 0, 10000, { inscriptions: ids.map((id) => ({ id })) }),
+          makeUtxo("bb", 0, 50000)
+        ]),
+        fromAddress: FROM,
+        toAddress: TO,
+        inscriptionId: INSC_ID,
+        feeRate: 5
+      });
+    expect((await send([INSC_ID])).otherInscriptionIds).toEqual([]);
+    expect((await send(["otheri0", INSC_ID])).otherInscriptionIds).toEqual(["otheri0"]);
   });
 
   it("inscribed UTXO is always input[0]", async () => {

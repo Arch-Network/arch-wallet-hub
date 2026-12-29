@@ -47,6 +47,8 @@ export class FakeHub {
   /** Asset fields added to each address's one UTXO. */
   utxoAssets: Record<string, unknown> = {};
   runeBalances: unknown[] | null = null;
+  /** Sats the address summary reports as holding inscriptions or runes. */
+  protectedSats = 0;
   private readonly challenges = new Map<string, { externalUserId: string; address: string; message: string }>();
   private readonly tokens = new Map<string, string>();
   private readonly requests = new Map<string, { externalUserId: string; address: string; payloadHex: string; action: any }>();
@@ -84,7 +86,14 @@ export class FakeHub {
     if (btc && this.runeBalances && path.endsWith("/runes")) {
       return reply(route, { address: btc[1], balances: this.runeBalances });
     }
-    if (btc) return reply(route, { chain_stats: { funded_txo_sum: held(btc[1]), spent_txo_sum: 0 } });
+    if (btc) {
+      const value = held(btc[1]);
+      return reply(route, {
+        chain_stats: { funded_txo_sum: value, spent_txo_sum: 0 },
+        spendable_value: value - this.protectedSats,
+        protected_value: this.protectedSats,
+      });
+    }
     if (path.endsWith("/fee-estimates")) return reply(route, { "1": 2, "3": 5, "6": 8 });
     if (path.endsWith("/btc/tx") && request.method() === "POST") {
       const { rawTxHex } = request.postDataJSON();

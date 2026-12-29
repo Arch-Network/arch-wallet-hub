@@ -55,6 +55,7 @@ const h = vi.hoisted(() => {
       feeRate: 2,
       inputCount: 2,
       btcInputCount: 1,
+      otherInscriptionIds: [] as string[],
     })),
   };
 });
@@ -264,6 +265,23 @@ describe("SendInscription", () => {
     await settle();
     expect(h.broadcast).toHaveBeenCalledTimes(1);
     expect(el.textContent).toContain("Inscription sent");
+  });
+
+  it("sends other inscriptions on the same output only after they are accepted", async () => {
+    const built = await h.build({ fromAddress: "", toAddress: RECIPIENT, inscriptionId: INSCRIPTION_ID });
+    h.build.mockResolvedValueOnce({ ...built, otherInscriptionIds: ["otheri0"] });
+    const el = await renderPage();
+    await goToReview(el);
+
+    const notice = el.querySelector('[aria-label="Other inscriptions sent with this one"]')!;
+    expect(notice.textContent).toContain("otheri0");
+    expect(button(el, "Sign & Send")!.disabled).toBe(true);
+
+    notice.querySelector("input")!.click();
+    await settle(10);
+    button(el, "Sign & Send")!.click();
+    await settle();
+    expect(h.broadcast).toHaveBeenCalledTimes(1);
   });
 
   it("drops the review when the account changes", async () => {

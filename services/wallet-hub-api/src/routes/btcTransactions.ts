@@ -38,6 +38,7 @@ import { timeoutCodeOf } from "../errors/timeout.js";
 import * as bitcoin from "bitcoinjs-lib";
 import { partitionByProtection, type BtcUtxo } from "../bitcoin/protection.js";
 import { dustThresholdForAddress } from "../bitcoin/dust.js";
+import { loadBtcUtxos } from "../bitcoin/utxos.js";
 
 type Utxo = BtcUtxo;
 
@@ -55,8 +56,8 @@ type Utxo = BtcUtxo;
  *   - INSUFFICIENT_BALANCE: total balance (spendable + protected) is
  *     also under target+fee. Plain "not enough BTC".
  *
- * Unenriched UTXO lists behave exactly as before: partitionByProtection
- * returns the whole set as spendable, so selection is unchanged.
+ * Expects outputs from `loadBtcUtxos`, which refuses a list whose asset
+ * data is missing.
  *
  * Exported for unit tests; `buildUnsignedPsbt` is the production entry.
  */
@@ -110,8 +111,8 @@ async function buildUnsignedPsbt(params: {
 }) {
   const { indexer, fromAddress, toAddress, amountSats } = params;
 
-  const utxos = (await indexer.getBtcAddressUtxos(fromAddress)) as Utxo[];
-  if (!Array.isArray(utxos) || utxos.length === 0) {
+  const utxos = await loadBtcUtxos(indexer, fromAddress);
+  if (utxos.length === 0) {
     throw Object.assign(new Error("No UTXOs available for this address"), { code: "NO_UTXOS" });
   }
 
@@ -267,6 +268,9 @@ export const registerBtcTransactionRoutes: FastifyPluginAsync = async (server) =
             protectedSats: err.protectedSats,
           });
         }
+        if (err.code === "ASSET_DATA_UNAVAILABLE") {
+          return reply.code(503).send({ error: "AssetDataUnavailable", message: err.message });
+        }
         if (err.code === "INSUFFICIENT_BALANCE") {
           return reply.code(409).send({ error: "InsufficientBalance", message: err.message });
         }
@@ -360,6 +364,9 @@ export const registerBtcTransactionRoutes: FastifyPluginAsync = async (server) =
             spendableSats: err.spendableSats,
             protectedSats: err.protectedSats,
           });
+        }
+        if (err.code === "ASSET_DATA_UNAVAILABLE") {
+          return reply.code(503).send({ error: "AssetDataUnavailable", message: err.message });
         }
         if (err.code === "INSUFFICIENT_BALANCE") {
           return reply.code(409).send({ error: "InsufficientBalance", message: err.message });

@@ -36,6 +36,7 @@ import type { BtcFeeEstimates, IndexerClient } from "./indexer";
 import { bytesToHex, buildRunestoneOpReturn } from "./runestone";
 import { selectUtxosForRuneSend } from "./rune-coin-select";
 import { requireRecipientAddress } from "./btc-address";
+import { loadBtcUtxos } from "./btc-utxos";
 
 const RUNE_OUTPUT_DUST_SATS = 546;
 const CHANGE_DUST_SATS = 546;
@@ -113,8 +114,8 @@ export async function buildUnsignedRunePsbt(
     throw err;
   }
 
-  const utxos = await indexer.getBtcAddressUtxos(fromAddress);
-  if (!Array.isArray(utxos) || utxos.length === 0) {
+  const utxos = await loadBtcUtxos(indexer, fromAddress);
+  if (utxos.length === 0) {
     const err = new Error("No UTXOs available for this address");
     (err as any).code = "NO_UTXOS";
     throw err;

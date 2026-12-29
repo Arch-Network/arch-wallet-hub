@@ -96,6 +96,9 @@ export default function SendInscription() {
   const [recipient, setRecipient] = useState<string>("");
   const [preparing, setPreparing] = useState(false);
   const [prepared, setPrepared] = useState<BuildInscriptionPsbtResult | null>(null);
+  // The transaction whose other inscriptions the user agreed to send.
+  const [othersAckFor, setOthersAckFor] = useState<BuildInscriptionPsbtResult | null>(null);
+  const othersUnacked = !!prepared?.otherInscriptionIds.length && othersAckFor !== prepared;
   const [signing, setSigning] = useState(false);
   const [signStatus, setSignStatus] = useState<string>("");
   const [error, setError] = useState<string>("");
@@ -250,7 +253,7 @@ export default function SendInscription() {
   }, [activeAccount, state.network, summary, recipientCheck, inscriptionId, canSign]);
 
   const handleSign = useCallback(async () => {
-    if (!activeAccount || !prepared || !canSign) return;
+    if (!activeAccount || !prepared || !canSign || othersUnacked) return;
     if (busyRef.current) return;
     busyRef.current = true;
     const startedSeq = flowSeqRef.current;
@@ -309,7 +312,7 @@ export default function SendInscription() {
         setSignStatus("");
       }
     }
-  }, [activeAccount, prepared, summary, state.network, inscriptionId, canSign]);
+  }, [activeAccount, prepared, othersUnacked, summary, state.network, inscriptionId, canSign]);
 
   // ── Derived UI values ──────────────────────────────────────────
   const networkPlaceholder = state.network === "mainnet" ? "bc1p\u2026" : "tb1p\u2026";
@@ -431,6 +434,27 @@ export default function SendInscription() {
           </div>
         </div>
 
+        {prepared.otherInscriptionIds.length > 0 && (
+          <div className="approve-risk approve-risk-warn" style={{ marginBottom: 8 }} role="group" aria-label="Other inscriptions sent with this one">
+            <div>These inscriptions are on the same Bitcoin output, so they will be sent too:</div>
+            <ul style={{ margin: "6px 0 8px", paddingLeft: 18, overflowWrap: "anywhere" }}>
+              {prepared.otherInscriptionIds.map((id, i) => (
+                <li key={i}>{id}</li>
+              ))}
+            </ul>
+            <label style={{ display: "flex", gap: 8, alignItems: "flex-start", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={!othersUnacked}
+                disabled={signing}
+                onChange={(e) => setOthersAckFor(e.target.checked ? prepared : null)}
+                style={{ marginTop: 3, flexShrink: 0 }}
+              />
+              <span>I want to send all of them to this address.</span>
+            </label>
+          </div>
+        )}
+
         {signStatus && (
           <div className="form-field-hint" style={{ marginBottom: 8 }}>
             {signStatus}
@@ -442,7 +466,7 @@ export default function SendInscription() {
         <button
           className="btn btn-primary btn-full"
           onClick={handleSign}
-          disabled={signing || !canSign}
+          disabled={signing || !canSign || othersUnacked}
         >
           {signing
             ? (signStatus || "Signing\u2026")

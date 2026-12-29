@@ -649,6 +649,7 @@ describe("inscriptions and runes on signed PSBT inputs", () => {
   const serve = (utxos: () => Promise<unknown>) => {
     h.indexer = {
       getBtcAddressUtxos: utxos,
+      getBtcAddressSummary: async () => ({ spendable_value: 0, protected_value: 0 }),
       getBtcAddressRunes: async () => ({ balances: [{ rune_id: "840000:3", spaced_name: "DOG", amount: "250", divisibility: 2 }] }),
     };
   };
@@ -716,9 +717,11 @@ describe("inscriptions and runes on signed PSBT inputs", () => {
   it.each([
     ["the outputs can't be fetched", async () => Promise.reject(new Error("Indexer unavailable."))],
     ["the response isn't a list", async () => ({})],
+    ["the asset data is missing", async () => [plain], { spendable_value: 99_000, protected_value: 1_000 }],
     ["the asset data is malformed", async () => [{ ...plain, runes: [{ rune_id: "1:1", amount: 5 }] }]],
-  ])("refuses when %s", async (_name, utxos) => {
+  ])("refuses when %s", async (_name, utxos: () => Promise<unknown>, summary?: object) => {
     serve(utxos);
+    if (summary) h.indexer.getBtcAddressSummary = async () => summary;
     await open("SIGN_PSBT", payload);
     expect(el.textContent).toContain("Refusing to sign.");
     expect(approve().disabled).toBe(true);

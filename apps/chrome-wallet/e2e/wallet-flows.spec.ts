@@ -200,7 +200,7 @@ async function installIndexerFixtures(context: BrowserContext): Promise<void> {
       ]);
     }
     if (pathName.includes("/btc/address/")) {
-      return json({ chain_stats: { funded_txo_sum: 100_000, spent_txo_sum: 0 } });
+      return json({ chain_stats: { funded_txo_sum: 100_000, spent_txo_sum: 0 }, spendable_value: 100_000, protected_value: 0 });
     }
     if (pathName.endsWith("/tokens")) return json({ tokens: [] });
     if (pathName.includes("/transactions")) return json({ transactions: [] });

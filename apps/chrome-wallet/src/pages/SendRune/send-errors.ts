@@ -13,6 +13,7 @@
 import { isIndexerAuthError, isIndexerRateLimitError } from "../../utils/indexer";
 import { HubIndexerError, rememberShownError } from "../../utils/hub-error";
 import { log } from "../../utils/log";
+import { AssetDataUnavailableError } from "../../utils/btc-utxos";
 import { BridgeError } from "../../wallets/bridge/errors";
 
 const BUSY = "The network is busy right now. Wait a moment and try again.";
@@ -63,6 +64,7 @@ export function describeLoadError(err: unknown, what: string): string {
 export function describePrepareError(err: unknown): string {
   const code = (err as { code?: unknown })?.code;
   if (code === "INVALID_ADDRESS" && err instanceof Error) return err.message;
+  if (err instanceof AssetDataUnavailableError) return shown(err.message, "prepare", err);
   if (code === "NO_UTXOS") {
     return shown(
       "This address has no Bitcoin to pay the network fee. Send some BTC to it first.",

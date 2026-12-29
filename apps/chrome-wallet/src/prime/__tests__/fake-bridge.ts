@@ -49,6 +49,7 @@ export function fakeBridge(overrides: Record<string, Handler> = {}) {
     "/ausd-bridge/deposit/1": (body) => ({ route_id: 1, destination: body.destination, address: "ab".repeat(20) }),
     "/deposits?route_id=1&limit=20": () => ({ items: [] }),
     "/utxo": () => [{ txid: "11".repeat(32), vout: 0, value: 100_000, status: { confirmed: true } }],
+    [`/btc/address/${SEED_KEYS.mainnet.btcAddress}`]: () => ({ spendable_value: 100_000, protected_value: 0 }),
     "/fee-estimates": () => ({ "1": 2, "3": 5, "6": 8 }),
     "/btc/tx": ({ rawTxHex }) => ({ txid: bitcoin.Transaction.fromHex(rawTxHex).getId() }),
     ...overrides,

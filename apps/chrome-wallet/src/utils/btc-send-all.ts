@@ -3,6 +3,7 @@ import type { BtcUtxo, IndexerClient } from "./indexer";
 import { partitionByProtection } from "./btc-protection";
 import { dustThresholdForAddress } from "./btc-dust";
 import { requireRecipientAddress } from "./btc-address";
+import { loadBtcUtxos } from "./btc-utxos";
 import {
   ensureEccLib,
   estimateTxSize,
@@ -83,8 +84,8 @@ export async function buildSendAllPsbt(params: BuildSendAllParams): Promise<Buil
   const network = networkFromAddress(fromAddress);
   const toAddress = requireRecipientAddress(params.toAddress, network);
 
-  const utxos = await indexer.getBtcAddressUtxos(fromAddress);
-  if (!Array.isArray(utxos) || utxos.length === 0) {
+  const utxos = await loadBtcUtxos(indexer, fromAddress);
+  if (utxos.length === 0) {
     throw codedError("No UTXOs available for this address", "NO_UTXOS");
   }
 

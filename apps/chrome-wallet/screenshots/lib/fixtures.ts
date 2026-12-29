@@ -150,9 +150,8 @@ function addressSummary(address: string): FixtureResponse {
     address,
     chain_stats: { funded_txo_sum: f.confirmed, spent_txo_sum: 0 },
     mempool_stats: { funded_txo_sum: f.pending ?? 0, spent_txo_sum: 0 },
-    ...(f.protectedSats
-      ? { spendable_value: f.confirmed - f.protectedSats, protected_value: f.protectedSats }
-      : {}),
+    spendable_value: f.confirmed - (f.protectedSats ?? 0),
+    protected_value: f.protectedSats ?? 0,
   });
 }
 
