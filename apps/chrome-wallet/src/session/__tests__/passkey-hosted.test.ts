@@ -44,7 +44,7 @@ describe("waiting on the passkey window", () => {
     });
     vi.stubGlobal("chrome", {
       windows: {
-
+        create: vi.fn(async () => ({ id: 7, tabs: [{ id: 11 }] })),
         update: windowsUpdate,
         remove: windowsRemove,
       },
@@ -75,6 +75,10 @@ describe("waiting on the passkey window", () => {
 
     await vi.waitFor(() => expect(getPasskeyWait()).not.toBeNull());
     expect(notified).toHaveBeenCalledTimes(1);
+    expect(chrome.windows.create).toHaveBeenCalledWith({
+      url: PASSKEY_PAGE_URL, type: "popup", focused: true, width: 440, height: 640,
+    });
+    expect(chrome.tabs.create).not.toHaveBeenCalled();
 
     getPasskeyWait()!.focus();
     await vi.waitFor(() => expect(windowsUpdate).toHaveBeenCalledWith(7, { focused: true }));

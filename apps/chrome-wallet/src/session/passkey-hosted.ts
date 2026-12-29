@@ -22,6 +22,7 @@ import { Turnkey, TurnkeyPasskeyClient, type TStamper } from "@turnkey/sdk-brows
 import { WebauthnStamper } from "@turnkey/webauthn-stamper";
 import { PASSKEY_RP_ID } from "./constants";
 import { effectivePasskeyRpId, passkeyCreationSelection } from "./passkey-webauthn";
+import { openSmallWindow } from "../utils/small-window";
 import { withWalletWindowHeld } from "../utils/wallet-autoclose";
 import { TimeoutError } from "../utils/timeout";
 import { getPasskeyWait, setPasskeyWait, type PasskeyWait } from "./passkey-wait";
@@ -300,9 +301,9 @@ async function focusPasskeyPage(opened: { tabId: number }): Promise<void> {
 }
 
 async function openPasskeyPage(): Promise<{ tabId: number }> {
-  const tab = await chrome.tabs.create({ url: PASSKEY_PAGE_URL, active: true });
-  if (tab.id == null) throw new Error("Could not open the passkey page");
-  return { tabId: tab.id };
+  const tabId = await openSmallWindow(PASSKEY_PAGE_URL, { width: 440, height: 640 });
+  if (tabId === undefined) throw new Error("Could not open the passkey page");
+  return { tabId };
 }
 
 async function waitForPasskeyPage(tabId: number): Promise<void> {

@@ -3,14 +3,12 @@ import { generateKeyPairSync } from "node:crypto";
 import { existsSync } from "node:fs";
 
 import { BRIDGE_ORPHANED_ERROR, BRIDGE_REPLACED_ERROR } from "../src/provider/bridge-errors";
-import {
-  EXTENSION_DIR,
+import { callVault, EXTENSION_DIR,
   PASSWORD,
   extensionId,
   launchExtension,
   openDapp,
-  writeKeystore,
-} from "./harness";
+  writeKeystore } from "./harness";
 
 const ACCOUNT = {
   id: "e2e-account",
@@ -109,6 +107,12 @@ async function seedWallet(page: Page, options: SeedOptions = {}): Promise<void> 
       }),
     );
   }
+}
+
+/** What kind of browser window an extension page is in: "popup" or "normal". */
+async function windowType(page: Page): Promise<string | undefined> {
+  await page.waitForURL(/popup\.html/);
+  return page.evaluate(async () => (await chrome.windows.getCurrent()).type);
 }
 
 const PASSKEY_PAGE_URL = "https://wallet.arch.network/passkey.html";
@@ -504,7 +508,7 @@ test.describe("Chrome wallet functional flows", () => {
     await expect.poll(() => dapp.evaluate(() => (window as any).__dismiss)).toMatch(/user rejected/i);
   });
 
-  test("requests that can send the user elsewhere open in a tab, and wait there", async () => {
+  test("signing that can send the user elsewhere opens in a small window, and waits there", async () => {
     await popup.goto(baseUrl);
     await seedWallet(popup, { authMethod: "email" });
     const dapp = await openDapp(context, "toolbar");
@@ -527,6 +531,7 @@ test.describe("Chrome wallet functional flows", () => {
     });
     const approval = await opened;
     await expect(approval.getByText("Sign message").first()).toBeVisible();
+    expect(await windowType(approval)).toBe("popup");
     await popup.bringToFront();
     await dapp.bringToFront();
 
@@ -540,16 +545,82 @@ test.describe("Chrome wallet functional flows", () => {
     await expect.poll(badge).toBe("");
     await expect(popup.locator(".pending-approval")).toBeHidden();
 
-    // So may unlocking.
-    await seedWallet(popup, { unlocked: false });
+    // So may signing with a wallet that is still locked.
+    expect(await callVault(popup, "lock")).toMatchObject({ ok: true });
     opened = context.waitForEvent("page");
     await dapp.evaluate(() => {
-      (window as any).__locked = (window as any).arch.connect().catch((e: Error) => e.message);
+      (window as any).__locked = (window as any).arch.signMessage(new Uint8Array([5])).catch((e: Error) => e.message);
     });
     const unlock = await opened;
     await expect(unlock.getByRole("button", { name: "Unlock" })).toBeVisible();
     await dapp.bringToFront();
     await expect(unlock.getByRole("button", { name: "Unlock" })).toBeVisible();
+  });
+
+  test("connecting a locked passkey wallet stays in the toolbar and asks for no passkey", async () => {
+    await popup.goto(baseUrl);
+    await seedWallet(popup, { unlocked: false, authMethod: "passkey" });
+    const dapp = await openDapp(context, "toolbar");
+    const pages = context.pages().length;
+
+    await dapp.evaluate(() => void ((window as any).__connect = (window as any).arch.connect()));
+    const inToolbar = (step: "unlock" | "approve") => expect.poll(() => popup.evaluate(({ step, password }) => {
+      const view = chrome.extension.getViews({ type: "popup" })[0] as (Window & typeof globalThis) | undefined;
+      if (step === "unlock") {
+        const input = view?.document.querySelector<HTMLInputElement>('input[placeholder="Your password"]');
+        if (!view || !input) return false;
+        Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value")!.set!.call(input, password);
+        input.dispatchEvent(new view.Event("input", { bubbles: true }));
+      }
+      const button = step === "approve"
+        ? view?.document.querySelector<HTMLButtonElement>(".approve-footer .btn-primary")
+        : [...view!.document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Unlock");
+      if (!button || button.disabled) return false;
+      button.click();
+      return true;
+    }, { step, password: PASSWORD })).toBe(true);
+    await inToolbar("unlock");
+    await inToolbar("approve");
+
+    expect(await dapp.evaluate(() => (window as any).__connect)).toMatchObject({ address: ACCOUNT.btcAddress });
+    expect(context.pages().length).toBe(pages);
+  });
+
+  test("a passkey opens in a small window to sign, and not at all to connect", async () => {
+    await stubPasskeyPage(context);
+    await popup.goto(baseUrl);
+    await seedWallet(popup, { unlocked: false, authMethod: "passkey" });
+    // The side panel can't be opened for a site, so its approvals use the window.
+    const dapp = await openDapp(context);
+
+    let opened = context.waitForEvent("page");
+    await dapp.evaluate(() => void ((window as any).__connect = (window as any).arch.connect()));
+    const connect = await opened;
+    expect(await windowType(connect)).toBe("popup");
+    const pages = context.pages().length;
+    await connect.getByPlaceholder("Your password").fill(PASSWORD);
+    await connect.getByRole("button", { name: "Unlock" }).click();
+    await expect(connect.getByText(/wants to connect/i)).toBeVisible();
+    await connect.waitForTimeout(500);
+    expect(context.pages().length).toBe(pages);
+    await connect.getByRole("button", { name: "Approve" }).click();
+    expect(await dapp.evaluate(() => (window as any).__connect)).toMatchObject({ address: ACCOUNT.btcAddress });
+
+    opened = context.waitForEvent("page");
+    await dapp.evaluate(() => {
+      (window as any).__sign = (window as any).arch.signMessage("hello").catch((e: Error) => e.message);
+    });
+    const sign = await opened;
+    opened = context.waitForEvent("page");
+    await sign.getByRole("checkbox").check();
+    await sign.getByRole("button", { name: "Sign anyway" }).click();
+    const passkey = await opened;
+    await expect(passkey.getByRole("button", { name: "Continue" })).toBeVisible();
+    const passkeyWindow = await popup.evaluate(async () =>
+      (await chrome.windows.getAll({ populate: true })).find((w) => w.tabs?.some((t) => t.url?.includes("passkey.html")))?.type,
+    );
+    expect(passkeyWindow).toBe("popup");
+    await passkey.close();
   });
 
   test("a page open across an extension update keeps its wallet bridge", async () => {
@@ -561,7 +632,9 @@ test.describe("Chrome wallet functional flows", () => {
     await dapp.evaluate(() => {
       (window as any).__connect = (window as any).arch.connect().catch((error: Error) => error.message);
     });
-    await (await approvalOpened).waitForLoadState("domcontentloaded");
+    // Wait for the request to be on screen: Chrome can skip the reloaded worker's
+    // onInstalled when the extension reloads while a window of its own is opening.
+    await expect((await approvalOpened).getByText(/wants to connect/i)).toBeVisible();
 
     await reloadExtension(context);
 

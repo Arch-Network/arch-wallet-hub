@@ -594,7 +594,7 @@ describe("while approving", () => {
 
     setPasskeyWait({ focus() {}, cancel() {} });
     await settle();
-    expect(el.textContent).toContain("Waiting for passkey approval. Check the passkey tab.");
+    expect(el.textContent).toContain("Waiting for passkey approval. Check the passkey window.");
     expect(button("Processing...")).toBeUndefined();
 
     setPasskeyWait(null);
