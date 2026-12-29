@@ -40,7 +40,7 @@ import {
 } from "../src/utils/log";
 import { installNotificationClickHandler } from "../src/utils/notifications";
 import { sharedBadgeAction, startApprovalBadge } from "../src/messaging/approval-badge";
-import { APPROVAL_PORT, APPROVAL_SESSION_SPARE_MS, approvalNeedsTab, isApprovalTab, presentApproval } from "../src/messaging/approval-surface";
+import { APPROVAL_PORT, APPROVAL_SESSION_SPARE_MS, approvalNeedsWindow, isApprovalTab, presentApproval } from "../src/messaging/approval-surface";
 import { ArchPrimeClient } from "../src/prime/client";
 import {
   capturePrimeBadgeEpoch,
@@ -554,7 +554,11 @@ function rejectIfOverdue(requestId: string): Promise<boolean> {
 
 async function focusTab(tabId: number): Promise<boolean> {
   try {
-    await chrome.tabs.update(tabId, { active: true });
+    const tab = await chrome.tabs.update(tabId, { active: true });
+    // The approval has its own window, which may be behind the browser's.
+    if (tab?.windowId !== undefined) {
+      await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
+    }
     return true;
   } catch {
     return false;
@@ -1033,7 +1037,7 @@ export default defineBackground(() => {
     const unlocked = !req.siteCheckDeferred && (await keystore.isUnlocked());
     const signer = unlocked && req.type !== "CONNECT" ? await walletStore.getAccountForOrigin(req.origin) : null;
     const sessionLive = !!signer && (await liveSession(signer.id, APPROVAL_SESSION_SPARE_MS)) !== null;
-    await presentApproval(req, approvalNeedsTab(req.type, unlocked, signer, sessionLive));
+    await presentApproval(req, approvalNeedsWindow(req.type, unlocked, signer, sessionLive));
   }
 
   const connectRequests = createConnectRequests({

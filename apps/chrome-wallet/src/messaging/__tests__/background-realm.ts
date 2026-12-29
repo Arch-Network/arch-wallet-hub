@@ -20,7 +20,7 @@ export async function bootBackground(state: StoredState, tabs: object[] = []) {
   const alarms = new Map<string, { name: string; scheduledTime: number }>();
   const sendToTab = vi.fn(async (_tabId: number, _message: any): Promise<unknown> => undefined);
   let windows = 0;
-  // Give each approval tab its own test window with a distinct browser ID.
+  // Give each approval its own test window with a distinct browser ID.
   const opened = new Map<number, { url: string; windowId: number }>();
   Object.assign(chrome, {
     action: { onClicked: event(), setPopup: async () => {} },
@@ -42,7 +42,12 @@ export async function bootBackground(state: StoredState, tabs: object[] = []) {
     },
     scripting: { executeScript: async () => [] },
     windows: {
-      create: async () => ({ id: ++windows, tabs: [{ id: 1000 + windows }] }),
+      create: async ({ url }: { url: string }) => {
+        const id = ++windows;
+        const tab = { id, url, windowId: 1000 + id };
+        opened.set(id, tab);
+        return { id: tab.windowId, tabs: [tab] };
+      },
       get: async () => ({}),
       update: async () => ({}),
       remove: async () => {},

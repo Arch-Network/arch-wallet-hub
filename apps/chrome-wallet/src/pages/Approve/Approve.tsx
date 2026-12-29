@@ -2136,7 +2136,7 @@ export default function Approve() {
 
       {loading && passkeyWait && (
         <div className="approve-passkey-status" role="status">
-          Waiting for passkey approval. Check the passkey tab.
+          Waiting for passkey approval. Check the passkey window.
         </div>
       )}
 
