@@ -52,6 +52,16 @@ describe("selectUtxos protection", () => {
   });
 });
 
+describe("selectUtxos fees", () => {
+  it("covers the fee of every input it picks", () => {
+    const utxos = Array.from({ length: 12 }, () => utxo(10_000));
+    const { selected, totalInput } = selectUtxos(utxos, 99_000, (inputs) => inputs * 300);
+    expect(selected).toHaveLength(11);
+    expect(totalInput).toBeGreaterThanOrEqual(99_000 + 11 * 300);
+    expect(() => selectUtxos(utxos.slice(0, 10), 99_000, (inputs) => inputs * 300)).toThrow(/Insufficient/);
+  });
+});
+
 describe("selectUtxos insufficiency modes", () => {
   it("throws INSUFFICIENT_SPENDABLE_BTC when protected funds would have covered it", () => {
     const utxos = [utxo(1_000), inscribed(100_000)];

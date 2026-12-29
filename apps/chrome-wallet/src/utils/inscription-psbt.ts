@@ -106,26 +106,22 @@ export async function buildUnsignedInscriptionPsbt(
     }
   }
 
-  // First pass: assume 1 fee input (2 inputs total) + 2 outputs, then
-  // refine with the actual input count from the selection.
-  let estimatedFee = Math.ceil(estimateInscriptionTxSize(2, 2) * feeRate);
-  let selection = selectUtxosForInscriptionSend({
-    utxos,
-    inscriptionId,
-    satpoint,
-    feeSats: estimatedFee
-  });
-
-  const firstInputCount = 1 + selection.btcInputs.length;
-  estimatedFee = Math.ceil(estimateInscriptionTxSize(firstInputCount, 2) * feeRate);
-  selection = selectUtxosForInscriptionSend({
-    utxos,
-    inscriptionId,
-    satpoint,
-    feeSats: estimatedFee
-  });
-
-  const inputCount = 1 + selection.btcInputs.length;
+  // Every input adds to the fee, and a larger fee can need another input,
+  // so select again until the fee covers the inputs picked.
+  const select = (inputs: number) =>
+    selectUtxosForInscriptionSend({
+      utxos,
+      inscriptionId,
+      satpoint,
+      feeSats: Math.ceil(estimateInscriptionTxSize(inputs, 2) * feeRate)
+    });
+  let selection = select(2);
+  let inputCount = 1 + selection.btcInputs.length;
+  for (let paidFor = 2; inputCount > paidFor; ) {
+    paidFor = inputCount;
+    selection = select(paidFor);
+    inputCount = 1 + selection.btcInputs.length;
+  }
   const finalFee = Math.ceil(estimateInscriptionTxSize(inputCount, 2) * feeRate);
 
   // Recipient gets the inscribed output whole; the fee comes out of
@@ -172,7 +168,8 @@ export async function buildUnsignedInscriptionPsbt(
     inscriptionId,
     recipientSats,
     changeSats,
-    feeSats: finalFee,
+    // What the transaction really pays, including change too small to return.
+    feeSats: btcInputSats - changeSats,
     feeRate,
     inputCount,
     btcInputCount: selection.btcInputs.length
