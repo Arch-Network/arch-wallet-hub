@@ -73,6 +73,7 @@ function hexToBytes(hex: string): Uint8Array {
 /** Arch Prime's own token marks (`public/tokens/`), so a token looks the same in both products. */
 export const TOKEN_MARKS = {
   btc: "/tokens/btc.svg",
+  archBtc: "/tokens/arch-btc.svg",
   usd: "/tokens/usd.svg",
   primeBtc: "/tokens/prime-btc.svg",
   primeUsd: "/tokens/prime-usd.svg",
@@ -84,7 +85,7 @@ interface TokenDisplay {
   icon?: string;
 }
 
-const ABTC: TokenDisplay = { symbol: "aBTC", name: "Arch Bitcoin", icon: TOKEN_MARKS.btc };
+const ABTC: TokenDisplay = { symbol: "aBTC", name: "Arch Bitcoin", icon: TOKEN_MARKS.archBtc };
 const AUSD: TokenDisplay = { symbol: "aUSD", name: "Arch USD", icon: TOKEN_MARKS.usd };
 
 /**

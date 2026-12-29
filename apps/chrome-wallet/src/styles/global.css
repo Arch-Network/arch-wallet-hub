@@ -430,7 +430,8 @@ a {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 10px 14px;
+  min-height: 46px;
+  padding: 0 10px 10px;
   border-bottom: 1px solid var(--border-primary);
   margin-bottom: 6px;
 }
@@ -456,10 +457,13 @@ a {
 .side-nav-brand-network {
   font-size: 11px;
   font-weight: 700;
-  color: var(--color-primary-text);
+  color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
+
+.app-container[data-network="testnet4"] .side-nav-brand-network { color: var(--color-warning-text); }
+.side-nav-item.active .side-nav-icon { color: var(--color-primary-text); }
 
 .side-nav-item {
   display: flex;
@@ -1372,6 +1376,10 @@ a {
   opacity: 1;
 }
 
+@media (hover: none), (max-width: 359px) {
+  .recent-chip-remove { opacity: 1; }
+}
+
 .recent-chip-remove:hover {
   background: rgba(220, 38, 38, 0.18);
   color: var(--color-negative-text);
@@ -1390,8 +1398,10 @@ a {
   line-height: 1.5;
 }
 
+.form-field-pending svg { flex-shrink: 0; color: var(--color-warning-text); }
+
 .form-field-pending strong {
-  color: var(--success);
+  color: var(--color-warning-text);
   font-weight: 700;
 }
 
@@ -2492,16 +2502,21 @@ a {
 }
 
 .skeleton-balance {
-  height: 36px;
-  width: 160px;
-  margin: 0 auto 8px;
+  height: calc(1.2 * var(--balance-size) - 12px);
+  width: 145px;
+  margin-block: 6px;
   border-radius: var(--radius-md);
 }
 
 .skeleton-balance-label {
   height: 12px;
   width: 110px;
-  margin: 0 auto;
+  margin-block: 9px;
+}
+
+.skeleton-balance-label:last-child {
+  width: 170px;
+  margin-block: 4px;
 }
 
 .skeleton-icon {
@@ -2512,8 +2527,7 @@ a {
 }
 
 .skeleton-action {
-  height: 88px;
-  flex: 1;
+  height: var(--action-height);
   border-radius: var(--radius-tile);
 }
 
@@ -3808,19 +3822,6 @@ a {
   background: black;
   aspect-ratio: 1;
 }
-.qr-scan-btn {
-  background: var(--bg-hover);
-  border: 1px solid var(--border-primary);
-  color: var(--text-secondary);
-  padding: 0 10px;
-  border-radius: 6px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  height: 36px;
-  margin-left: 6px;
-}
-
 /* ---------- Swap page header refresh control ---------- */
 
 .swap-refresh-btn {
@@ -4285,15 +4286,6 @@ a {
   cursor: pointer;
   font-weight: 600;
   color: var(--text-secondary);
-}
-
-.dashboard-empty-guide {
-  margin: 0 0 12px;
-  text-align: center;
-}
-
-.dashboard-empty-guide .empty-state-sub {
-  margin: 6px 0 12px;
 }
 
 /* Everything else in the sheet holds still too. Spinners keep turning:

@@ -60,7 +60,7 @@ export default function AccountSwitcher({ account, accounts, network, primaryNam
   };
 
   const address = account.archAddress || identityAddress(account, network);
-  const signer = signerInfo(account).label;
+  const signer = signerInfo(account);
 
   return (
     <div className="account-switcher" ref={containerRef}>
@@ -71,7 +71,7 @@ export default function AccountSwitcher({ account, accounts, network, primaryNam
         disabled={held}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={`${account.label} · ${signer}`}
+        title={`${account.label} · ${signer.label}`}
       >
         <AccountAvatar id={account.id} label={account.label} />
         <span className="wallet-identity">
@@ -82,7 +82,7 @@ export default function AccountSwitcher({ account, accounts, network, primaryNam
             </svg>
           </span>
           <span className="wallet-meta">
-            <span className="wallet-signer">{signer}</span>
+            <span className="wallet-signer" data-watch={!signer.canSign || undefined}>{signer.canSign ? signer.badge : signer.label}</span>
             {address && <span className="wallet-address">{truncateAddress(address, 4)}</span>}
           </span>
         </span>

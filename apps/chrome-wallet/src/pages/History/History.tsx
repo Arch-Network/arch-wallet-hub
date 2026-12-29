@@ -39,30 +39,28 @@ type FetchBanner =
   | { kind: "auth"; chain: "btc" | "arch" }
   | { kind: "other"; chain: "btc" | "arch"; message: string };
 
-/** Pending first (they have no day yet), then one group per calendar day. `items` is already newest first. */
-function groupByDay(items: TxItem[]): { label: string; items: TxItem[] }[] {
+/** Keep recent days distinct. Older rows show their date under a month heading. */
+function groupActivity(items: TxItem[]) {
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
-  const labelOf = (tx: TxItem): string => {
+  const groups = new Map<string, { label: string; timeOnly: boolean; items: TxItem[] }>();
+  const heading = (tx: TxItem) => {
     if (tx.status === "pending" || tx.status === "unconfirmed") return "Pending";
     const ms = timestampToMs(tx.timestamp);
     if (ms === null) return "Date unavailable";
     const date = new Date(ms);
     if (date.toDateString() === today.toDateString()) return "Today";
     if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
-    return date.toLocaleDateString(undefined, {
-      month: "long",
-      day: "numeric",
-      year: date.getFullYear() === today.getFullYear() ? undefined : "numeric",
-    });
+    return date.toLocaleDateString(undefined, { month: "long", year: "numeric" });
   };
-  const groups = new Map<string, TxItem[]>();
   for (const tx of items) {
-    const label = labelOf(tx);
-    groups.set(label, [...(groups.get(label) ?? []), tx]);
+    const label = heading(tx);
+    const group = groups.get(label);
+    if (group) group.items.push(tx);
+    else groups.set(label, { label, timeOnly: label === "Today" || label === "Yesterday", items: [tx] });
   }
-  return [...groups].map(([label, group]) => ({ label, items: group }));
+  return [...groups.values()];
 }
 
 export default function History() {
@@ -272,7 +270,12 @@ export default function History() {
         archFeed.current = { identity: identityKey, pages: new Map() };
       }
       const archPages = archFeed.current.pages;
-      if (archPageItems) archPages.set(archPage, archPageItems);
+      if (archPageItems) {
+        // A refresh starts a new first page. Discard older pages only once
+        // it succeeds, since new transfers can shift every page boundary.
+        if (archPage === 1) archPages.clear();
+        archPages.set(archPage, archPageItems);
+      }
       const feedTxIds = new Set<string>();
       for (const page of [...archPages.keys()].sort((a, b) => a - b)) {
         for (const item of archPages.get(page) ?? []) {
@@ -426,7 +429,25 @@ export default function History() {
 
   return (
     <>
-      <h2 className="tab-title">Activity</h2>
+      <div className="tab-head">
+        <h2 className="tab-title">Activity</h2>
+        <button
+          type="button"
+          className="refresh-btn history-refresh"
+          title="Refresh activity"
+          aria-label="Refresh activity"
+          disabled={loading || busySeconds !== null}
+          onClick={() => {
+            if (archPage === 1) void fetchTransactions();
+            else setArchPage(1);
+          }}
+        >
+          <svg className={loading ? "refresh-icon spinning" : "refresh-icon"} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-3.6-7.2" />
+            <polyline points="21 4 21 10 15 10" />
+          </svg>
+        </button>
+      </div>
       <SegmentedControl<Tab>
         label="Filter activity by chain"
         className="history-filter"
@@ -440,17 +461,7 @@ export default function History() {
       />
 
       {banner.kind !== "none" && (
-        <div
-          className="card"
-          style={{
-            marginBottom: 10,
-            padding: 10,
-            background: "color-mix(in srgb, var(--color-warning) 10%, transparent)",
-            border: "1px solid color-mix(in srgb, var(--color-warning) 30%, transparent)",
-            fontSize: 12,
-            overflowWrap: "anywhere",
-          }}
-        >
+        <div className="warning-banner history-banner" role="status">
           {banner.kind === "rate-limit" && busySeconds !== null ? (
             <>
               <strong>Busy right now.</strong>{" "}
@@ -520,12 +531,14 @@ export default function History() {
           </div>
         )
       ) : (
-        groupByDay(filtered).map((group) => (
-          <section className="activity-day" key={group.label}>
+        groupActivity(filtered).map((group) => (
+          <section className="activity-group" key={group.label}>
             <h3>{group.label}</h3>
-            {group.items.map((tx) => (
-              <ActivityRow key={`${tx.type}-${tx.txid}`} tx={tx} btcUsd={btcUsd} timeOnly />
-            ))}
+            <div className="activity-group-list">
+              {group.items.map((tx) => (
+                <ActivityRow key={`${tx.type}-${tx.txid}`} tx={tx} btcUsd={btcUsd} timeOnly={group.timeOnly} showChain={tab === "all"} />
+              ))}
+            </div>
           </section>
         ))
       )}

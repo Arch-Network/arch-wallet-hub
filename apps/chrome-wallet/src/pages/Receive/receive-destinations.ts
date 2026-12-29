@@ -39,7 +39,7 @@ export function receiveDestinations(
         address: payment,
         network: btcNetwork,
         accepts: "BTC, Ordinals, and Runes",
-        note: "This one address receives BTC, Ordinals, and Runes for this account.",
+        note: "All three use one address for this account.",
       }
     : {
         id: "btc",

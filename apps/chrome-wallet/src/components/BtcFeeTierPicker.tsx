@@ -33,11 +33,7 @@ export default function BtcFeeTierPicker({
 }: BtcFeeTierPickerProps) {
   return (
     <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(3, 1fr)",
-        gap: 8,
-      }}
+      className="fee-tiers"
       role="radiogroup"
       aria-label="Bitcoin fee priority"
     >
@@ -54,31 +50,11 @@ export default function BtcFeeTierPicker({
             title={`${formatRate(tier.satPerVbyte)} sat/vB`}
             disabled={disabled}
             onClick={() => onSelect(tier.id)}
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "flex-start",
-              gap: 4,
-              padding: "10px 12px",
-              borderRadius: 8,
-              border: selected
-                ? "1px solid var(--color-primary)"
-                : "1px solid var(--border-field)",
-              background: selected
-                ? "var(--color-primary-tint)"
-                : "var(--surface-card)",
-              color: "var(--text-primary)",
-              cursor: disabled ? "not-allowed" : "pointer",
-              textAlign: "left",
-              opacity: disabled ? 0.6 : 1,
-            }}
           >
-            <span style={{ fontSize: 12, fontWeight: 600 }}>{tier.label}</span>
-            <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-              ~{formatEta(tier.etaMinutes)}
-            </span>
+            <strong>{tier.label}</strong>
+            <span>~{formatEta(tier.etaMinutes)}</span>
             {estFeeSats > 0 ? (
-              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+              <span>
                 {usdLabel ? `≈ ${usdLabel}` : formatBtc(estFeeSats)}
               </span>
             ) : null}
