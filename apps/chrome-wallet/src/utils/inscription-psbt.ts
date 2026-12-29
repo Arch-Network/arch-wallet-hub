@@ -20,7 +20,8 @@
  * sat lands in output[0].
  *
  * Unlike rune sends there is NO OP_RETURN, so the standard PSBT
- * signing path works (no raw-sighash bypass).
+ * signing path works (no raw-sighash bypass). For that reason coin
+ * selection refuses an inscribed output that also holds runes.
  */
 import * as bitcoin from "bitcoinjs-lib";
 import * as ecc from "@bitcoinerlab/secp256k1";

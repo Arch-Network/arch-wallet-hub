@@ -6,9 +6,11 @@
  *   - We MUST include UTXOs carrying the target rune (we're spending
  *     a runed asset, not a fungible balance)
  *   - We MAY also include plain BTC UTXOs to cover dust outputs + fee
- *   - We MUST NOT touch inscriptions or other-rune UTXOs (Phase 1
- *     protection, but applied selectively here: target rune is fine,
- *     everything else is off-limits)
+ *   - We MUST NOT touch inscriptions, or other-rune UTXOs as BTC
+ *     top-ups (Phase 1 protection, applied selectively here)
+ *   - A UTXO carrying the target rune MAY also carry other runes.
+ *     The PSBT builder returns those to the sender's change through
+ *     the runestone pointer.
  *
  * Two distinct failure modes the UI must distinguish:
  *   - INSUFFICIENT_RUNE_BALANCE: not enough of the target rune across
@@ -51,7 +53,7 @@ export interface RuneSelectResult {
   totalInputSats: number;
   /** Sum of target-rune amounts across selected runedInputs */
   targetRuneTotal: bigint;
-  /** targetRuneTotal - targetAmount; goes to pointer output if > 0 */
+  /** targetRuneTotal - targetAmount; goes to the pointer output */
   leftoverRune: bigint;
 }
 
@@ -97,7 +99,8 @@ export function getRuneBalanceOnUtxo(utxo: BtcUtxo, runeId: string): bigint {
 /**
  * Returns true if this UTXO is eligible to provide target-rune
  * balance: it carries the target rune, has no inscriptions, and
- * has no mempool-pending rune changes.
+ * has no mempool-pending rune changes. Other runes on the same UTXO
+ * are allowed; the caller must point unallocated runes at change.
  */
 function isEligibleRunedUtxo(utxo: BtcUtxo, runeId: string): boolean {
   if (Array.isArray(utxo.inscriptions) && utxo.inscriptions.length > 0) {

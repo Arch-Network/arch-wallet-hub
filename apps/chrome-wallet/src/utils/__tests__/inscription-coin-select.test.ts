@@ -10,6 +10,7 @@ import { describe, it, expect } from "vitest";
 import type { BtcUtxo } from "../indexer";
 import {
   InscriptionNotFoundError,
+  InscriptionSharesUtxoWithRunesError,
   InsufficientBtcForInscriptionSendError,
   selectUtxosForInscriptionSend
 } from "../inscription-coin-select";
@@ -168,6 +169,27 @@ describe("selectUtxosForInscriptionSend — protection invariants", () => {
     } catch (err) {
       expect(err).toBeInstanceOf(InsufficientBtcForInscriptionSendError);
     }
+  });
+
+  it.each(["runes", "risky_runes"] as const)("refuses an inscribed UTXO that also holds %s", (field) => {
+    const utxos = [
+      utxo("insc", 0, 10000, { inscriptions: [{ id: INSC_ID }], [field]: [{ rune_id: "1:1", amount: "100" }] }),
+      utxo("btc", 0, 50000)
+    ];
+    for (const satpoint of ["insc:0:0", undefined]) {
+      expect(() =>
+        selectUtxosForInscriptionSend({ utxos, inscriptionId: INSC_ID, satpoint, feeSats: 500 })
+      ).toThrow(InscriptionSharesUtxoWithRunesError);
+    }
+  });
+
+  it("ignores a zero rune balance on the inscribed UTXO", () => {
+    const utxos = [
+      utxo("insc", 0, 10000, { inscriptions: [{ id: INSC_ID }], runes: [{ rune_id: "1:1", amount: "0" }] }),
+      utxo("btc", 0, 50000)
+    ];
+    const r = selectUtxosForInscriptionSend({ utxos, inscriptionId: INSC_ID, feeSats: 500 });
+    expect(r.inscribedUtxo.txid).toBe("insc");
   });
 
   it("never uses a runed UTXO as fee fodder", () => {

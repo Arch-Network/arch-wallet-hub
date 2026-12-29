@@ -8,8 +8,11 @@
  * Output layout we always emit (3 outputs):
  *   0: OP_RETURN runestone (value 0)
  *      - Edict points target rune amount at output 1 (recipient)
- *      - Pointer points at output 2 (change) for leftover-rune
- *        balance if any. WITHOUT a pointer, leftover runes BURN.
+ *      - Pointer always points at output 2 (change), so every rune
+ *        the edict doesn't assign returns to the sender. That covers
+ *        leftover target rune and any other rune on the same inputs.
+ *        WITHOUT a pointer, unallocated runes go to the first
+ *        non-OP_RETURN output, which here is the recipient.
  *   1: Recipient (P2TR / P2WPKH / etc) with dust value (546 sats)
  *   2: Sender change with whatever BTC remains after fees
  *
@@ -161,7 +164,7 @@ export async function buildUnsignedRunePsbt(
   // Defense in depth: after selection + final fee, change should
   // be at or above CHANGE_DUST_SATS by construction. If it's not,
   // something drifted between selection and final fee math and we
-  // refuse rather than emitting a tx that burns the leftover rune.
+  // refuse rather than emitting a tx with no output for unallocated runes.
   if (changeSats < CHANGE_DUST_SATS) {
     const err = new Error(
       `Change ${changeSats} sats fell below dust ${CHANGE_DUST_SATS}; ` +
@@ -171,12 +174,12 @@ export async function buildUnsignedRunePsbt(
     throw err;
   }
 
-  // Build the runestone OP_RETURN script. Pointer is set when there's
-  // leftover rune to preserve; omitted when the user sent the full
-  // input balance (no leftover, nothing to pointer).
+  // Build the runestone OP_RETURN script. The pointer is always set:
+  // `leftoverRune` only counts the target rune, and the selected inputs
+  // may carry other runes, which must return to change as well.
   const runestoneScript = buildRunestoneOpReturn(
     [{ runeId, amount, output: 1 }],
-    selection.leftoverRune > 0n ? { pointer: 2 } : {}
+    { pointer: 2 }
   );
 
   const psbt = new bitcoin.Psbt({ network });
@@ -209,7 +212,7 @@ export async function buildUnsignedRunePsbt(
     value: BigInt(RUNE_OUTPUT_DUST_SATS)
   });
 
-  // Output 2: sender's change (pointer target for leftover rune).
+  // Output 2: sender's change (pointer target for all unallocated runes).
   psbt.addOutput({
     address: fromAddress,
     value: BigInt(changeSats)

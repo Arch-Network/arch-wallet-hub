@@ -235,6 +235,8 @@ export default function SendInscription() {
       const msg =
         err?.code === "INSCRIPTION_NOT_FOUND"
           ? "This inscription isn't held by this wallet anymore. Refresh your collectibles."
+          : err?.code === "INSCRIPTION_SHARES_UTXO_WITH_RUNES"
+          ? "This inscription shares a Bitcoin output with runes, which would be sent along with it. The wallet can't send it separately."
           : err?.code === "INSUFFICIENT_BTC_FOR_INSCRIPTION_SEND"
           ? "Not enough plain BTC to cover the network fee. Send some BTC to this address first."
           : describePrepareError(err);

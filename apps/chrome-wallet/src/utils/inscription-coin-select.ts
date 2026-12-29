@@ -16,10 +16,13 @@
  *     touch any other inscription / rune / risky_rune output as fee
  *     fodder (Phase 1 protection).
  *
- * Two distinct failure modes the UI must distinguish:
+ * Distinct failure modes the UI must distinguish:
  *   - INSCRIPTION_NOT_FOUND: the inscription isn't on any UTXO this
  *     address currently holds (already sent, stale gallery, or the
  *     indexer hasn't enriched the UTXO yet). Nothing to spend.
+ *   - INSCRIPTION_SHARES_UTXO_WITH_RUNES: the inscribed output also
+ *     holds runes. This send has no runestone, so those runes would
+ *     go to the recipient with the inscription.
  *   - INSUFFICIENT_BTC_FOR_INSCRIPTION_SEND: the inscribed output is
  *     here, but there isn't enough plain BTC to cover the fee. User
  *     needs to consolidate spare BTC into this address first.
@@ -29,7 +32,7 @@
  * builder.
  */
 import type { BtcUtxo } from "./indexer";
-import { partitionByProtection } from "./btc-protection";
+import { partitionByProtection, reasonsForUtxo } from "./btc-protection";
 
 export interface InscriptionSelectInput {
   utxos: BtcUtxo[];
@@ -75,6 +78,14 @@ export class InsufficientBtcForInscriptionSendError extends Error {
   }
 }
 
+export class InscriptionSharesUtxoWithRunesError extends Error {
+  code = "INSCRIPTION_SHARES_UTXO_WITH_RUNES" as const;
+  constructor(public inscriptionId: string) {
+    super(`Inscription ${inscriptionId} shares its UTXO with runes, which would be sent along with it`);
+    this.name = "InscriptionSharesUtxoWithRunesError";
+  }
+}
+
 /** "txid:vout:offset" -> "txid:vout"; null if not parseable. */
 function outpointFromSatpoint(satpoint?: string): string | null {
   if (!satpoint) return null;
@@ -114,7 +125,8 @@ function findInscribedUtxo(
  *
  * Algorithm:
  *   1. Locate the inscribed UTXO (satpoint outpoint, else id match);
- *      throw INSCRIPTION_NOT_FOUND if absent.
+ *      throw INSCRIPTION_NOT_FOUND if absent, or
+ *      INSCRIPTION_SHARES_UTXO_WITH_RUNES if that UTXO holds runes.
  *   2. The inscribed output value funds the recipient output, so the
  *      remaining budget to cover is just the fee.
  *   3. Pull plain BTC UTXOs (spendable subset, largest first) until
@@ -129,6 +141,16 @@ export function selectUtxosForInscriptionSend(
   const inscribedUtxo = findInscribedUtxo(utxos, inscriptionId, satpoint);
   if (!inscribedUtxo) {
     throw new InscriptionNotFoundError(inscriptionId);
+  }
+
+  // Without a runestone every rune on the inputs follows the
+  // inscription to output[0]. Refuse, as rune sends refuse inscribed
+  // outputs. Any risky_runes entry counts, as in rune-coin-select.
+  const hasRunes =
+    reasonsForUtxo(inscribedUtxo).some((r) => r.kind !== "inscription") ||
+    (Array.isArray(inscribedUtxo.risky_runes) && inscribedUtxo.risky_runes.length > 0);
+  if (hasRunes) {
+    throw new InscriptionSharesUtxoWithRunesError(inscriptionId);
   }
 
   const inscribedValueSats = inscribedUtxo.value;
