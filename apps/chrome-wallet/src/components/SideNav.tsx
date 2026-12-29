@@ -32,10 +32,11 @@ export default function SideNav({ network }: SideNavProps) {
       </div>
 
       {SIDE_NAV_ITEMS.map((item) => {
-        const isActive = location.pathname === item.path;
+        const isActive = location.pathname === item.path || location.pathname.startsWith(`${item.path}/`);
         return (
           <button
             key={item.path}
+            aria-current={isActive ? "page" : undefined}
             className={`side-nav-item ${isActive ? "active" : ""}`}
             onClick={() => navigate(item.path)}
             disabled={held}

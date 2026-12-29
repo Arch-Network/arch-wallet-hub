@@ -33,7 +33,7 @@ const PAIRS: Array<[string, string, string, number]> = [
   ["watch badge", "--text-secondary", "--text-muted", 0.12],
   ["BTC icon", "--color-btc-text", "--color-btc", 0.15],
   ["MAX button", "--color-primary-chip-text", "--color-primary", 0.24],
-  ["tx ref", "--text-muted", "--text-muted", 0],
+  ["muted text", "--text-muted", "--text-muted", 0],
 ];
 const SURFACES = ["--surface-card", "--surface-app", "--surface-subtle", "--surface-input"];
 
@@ -44,8 +44,4 @@ describe.each(Object.entries(themes))("%s theme contrast", (_, theme) => {
       expect(ratio(rgb(theme[text]), background), surface).toBeGreaterThanOrEqual(4.5);
     }
   });
-});
-
-it("the tx ref is not faded below its token", () => {
-  expect(/\.tx-activity-ref\s*{[^}]*}/.exec(css)![0]).not.toContain("opacity");
 });

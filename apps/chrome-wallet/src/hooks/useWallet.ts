@@ -1,3 +1,5 @@
+import { isInToolbarPopup } from "../utils/runtime-context";
+import { isConnectApproval } from "../messaging/approval-surface";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { walletStore } from "../state/wallet-store";
 import { invalidateClientCache } from "../utils/sdk";
@@ -110,8 +112,9 @@ export function useWallet() {
       // Step 1: decrypt the keystore. Throws on bad password.
       await walletStore.unlock(password);
       // Step 2: best-effort, open a Turnkey session for the active
-      // account. Never throws and never re-locks the keystore.
-      await openSigningSessionAfterUnlock();
+      // account. Never throws and never re-locks the keystore. Connecting
+      // a site signs nothing, so it must not ask for a passkey.
+      if (!isInToolbarPopup() && !(await isConnectApproval(window.location.hash))) await openSigningSessionAfterUnlock();
       await refresh();
     },
     sealLegacy: async (password: string) => {

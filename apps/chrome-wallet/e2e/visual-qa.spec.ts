@@ -2,8 +2,9 @@
 import { test, expect, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { existsSync } from "node:fs";
 
-import { approvalFor, ARCH_RECIPIENT, call, HOLDINGS, walletState, type SitePermissions } from "./dapp-fixtures";
-import { FakeHub } from "./fake-hub";
+import { ACCOUNT, approvalFor, ARCH_RECIPIENT, call, HOLDINGS, walletState, type SitePermissions } from "./dapp-fixtures";
+import { FakeHub, HUB_URL } from "./fake-hub";
+import { STORE_ACCOUNT, storeResponse } from "../screenshots/lib/store-fixtures";
 import { EXTENSION_DIR, extensionId, launchExtension, openDapp, writeKeystore } from "./harness";
 
 const POPUP = { width: 400, height: 600 };
@@ -19,9 +20,9 @@ test.describe("Visual QA", () => {
   let popup: Page;
   let baseUrl: string;
 
-  async function start(colorScheme: "light" | "dark" = "light") {
+  async function start(colorScheme: "light" | "dark" = "light", holdings = HOLDINGS) {
     context = await launchExtension(colorScheme);
-    await new FakeHub(HOLDINGS).install(context);
+    await new FakeHub(holdings).install(context);
     baseUrl = `chrome-extension://${await extensionId(context)}/popup.html`;
     popup = await context.newPage();
     await popup.setViewportSize(POPUP);
@@ -81,6 +82,202 @@ test.describe("Visual QA", () => {
     });
   }
 
+  test("ARCH leads the portfolio and the privacy toggle survives reopening", async () => {
+    await start();
+    await open("/dashboard");
+    await expect(popup.locator(".balance-amount")).toContainText("5.25 ARCH");
+    await expect(popup.locator(".dashboard-shell .asset-name").first()).toHaveText("Arch");
+    await popup.getByRole("button", { name: "Hide balances" }).click();
+    await popup.reload();
+    await expect(popup.locator(".balance-amount")).toHaveText("••••••");
+    await expect(popup.locator(".dashboard-shell .asset-balance").first()).toBeHidden();
+    await popup.getByRole("button", { name: "Show balances" }).click();
+    await expect(popup.locator(".dashboard-shell .asset-balance").first()).toBeVisible();
+  });
+
+  async function openStoreWallet(routeName: string) {
+    await start();
+    await popup.emulateMedia({ reducedMotion: "reduce" });
+    await context.route(`${HUB_URL}/**`, async (route) => {
+      const request = route.request();
+      const { status, body } = storeResponse(new URL(request.url()).pathname, request.postDataJSON()?.method);
+      await route.fulfill({ status, json: body });
+    });
+    await open(routeName, {
+      ...walletState(), network: "mainnet", accounts: [STORE_ACCOUNT], activeAccountId: STORE_ACCOUNT.id,
+    });
+  }
+
+  test("four holdings fit Home, align with activity and appear under the right networks in Send", async () => {
+    await openStoreWallet("/dashboard");
+    const rows = popup.locator(".holdings .asset-row");
+    await expect(rows).toHaveCount(4);
+    await expect(popup.getByText("Sent ARCH")).toBeVisible();
+    await popup.evaluate(() => document.fonts.ready);
+    const nav = (await popup.locator(".app-nav").boundingBox())!;
+    const last = (await rows.last().boundingBox())!;
+    const prime = (await popup.getByTestId("prime-summary-slim").boundingBox())!;
+    expect(last.y + last.height).toBeLessThanOrEqual(nav.y);
+    expect(prime.y).toBeGreaterThanOrEqual(nav.y);
+
+    const art = popup.locator(".balance-art");
+    const before = await art.boundingBox();
+    await popup.getByRole("button", { name: "Hide balances" }).click();
+    await expect(popup.locator(".balance-amount")).toHaveText("••••••");
+    expect(await art.boundingBox()).toEqual(before);
+
+    await popup.setViewportSize({ width: 960, height: 720 });
+    const first = (await rows.first().boundingBox())!;
+    const activity = (await popup.locator(".dashboard-grid .tx-row").first().boundingBox())!;
+    expect(Math.abs(first.y - activity.y)).toBeLessThan(1);
+
+    await popup.setViewportSize(POPUP);
+    await popup.getByRole("button", { name: "Show balances" }).click();
+    await popup.locator(".action-bar").getByRole("button", { name: "Send" }).click();
+    const arch = popup.locator(".send-network").filter({ hasText: "Arch Mainnet" });
+    const btc = popup.locator(".send-network").filter({ hasText: "Bitcoin Mainnet" });
+    await expect(arch.getByText("aBTC", { exact: true })).toBeVisible();
+    await expect(btc.getByText("BTC", { exact: true })).toBeVisible();
+    await expect(btc.locator(".send-asset-card")).toHaveCount(1);
+  });
+
+  test("Send keeps the full recipient, ARCH fee and exact total visible", async () => {
+    await openStoreWallet("/send");
+    await popup.locator(".send-asset-card").first().click();
+    await expect(popup.locator(".send-chain")).toHaveText("Arch Mainnet");
+    await popup.getByLabel("Recipient", { exact: true }).fill(ARCH_RECIPIENT);
+    await popup.locator("#send-amount").fill("0.000000001");
+    await popup.getByRole("button", { name: "Review", exact: true }).click();
+    await expect(popup.locator(".transfer-address")).toHaveText(ARCH_RECIPIENT);
+    await expect(popup.locator(".review-total-row .value")).toHaveText("0.000005001 ARCH");
+    await expect(popup.locator(".review-total-row")).toBeInViewport({ ratio: 1 });
+  });
+
+  test("Bitcoin input and fee options fit, with the total above the signing footer", async () => {
+    await start("dark");
+    await open("/send");
+    await popup.locator(".send-asset-card", { hasText: "Bitcoin" }).click();
+    await expect(popup.locator(".send-chain")).toHaveText("Bitcoin Testnet4");
+    const recipient = popup.locator("#send-recipient");
+    await recipient.fill(ACCOUNT.btcAddress);
+    const amount = popup.locator("#send-amount");
+    await amount.fill("0.00051234");
+    await popup.evaluate(() => document.fonts.ready);
+    for (const width of [320, 560, 400]) {
+      await popup.setViewportSize({ width, height: 600 });
+      expect(await recipient.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect(await amount.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+    await popup.getByRole("button", { name: "Review", exact: true }).click();
+    await expect(popup.locator(".review-total-row .value")).toHaveText("0.00052466 BTC");
+    await expect(popup.getByRole("radio")).toHaveCount(3);
+    for (const width of [400, 320]) {
+      await popup.setViewportSize({ width, height: 600 });
+      await expect(popup.locator(".transfer-address")).toBeInViewport({ ratio: 1 });
+      const total = (await popup.locator(".review-total-row").boundingBox())!;
+      const footer = (await popup.locator(".flow-footer").boundingBox())!;
+      // The gradient above the sticky footer can obscure an otherwise visible total.
+      const fade = await popup.locator(".flow-footer").evaluate(el => parseFloat(getComputedStyle(el, "::before").height));
+      expect(total.y + total.height, `at ${width}px`).toBeLessThanOrEqual(footer.y - fade);
+      expect(await popup.getByRole("radio").evaluateAll(els => els.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
+      await shot(popup, `bitcoin-review-${width}`);
+    }
+  });
+
+  test("Activity identifies both chains and keeps the selected filter on refresh", async () => {
+    await openStoreWallet("/history");
+    const sent = popup.locator(".tx-row", { hasText: "Sent ARCH" });
+    const btc = popup.locator(".tx-row", { hasText: "Sent BTC" });
+    await expect(sent.getByRole("img", { name: "Arch" })).toBeVisible();
+    await expect(btc.getByRole("img", { name: "Bitcoin" })).toBeVisible();
+    await expect(btc).toHaveAttribute("target", "_blank");
+    await btc.focus();
+    await expect(btc.locator(".tx-external")).toHaveCSS("opacity", "1");
+    const filter = popup.locator(".history-filter").getByRole("button", { name: "Bitcoin" });
+    await filter.click();
+    await popup.getByRole("button", { name: "Refresh activity" }).click();
+    await expect(popup.locator(".history-refresh")).toBeEnabled();
+    await expect(filter).toHaveAttribute("aria-pressed", "true");
+    await expect(sent).toHaveCount(0);
+    await expect(btc).toBeVisible();
+    await expect(btc.locator(".tx-network")).toHaveCount(0);
+  });
+
+  test("a long ARCH balance and its unit fit on one line, including beside the sidebar", async () => {
+    await start("dark", { ...HOLDINGS, [ACCOUNT.archAddress]: 8_888_888_888_888_888 });
+    await popup.emulateMedia({ reducedMotion: "reduce" });
+    await open("/dashboard");
+    const balance = popup.locator(".balance-amount");
+    await expect(balance).toContainText("8,888,888.888888888 ARCH");
+    await popup.evaluate(() => document.fonts.ready);
+    for (const width of [320, 400, 560, 960]) {
+      await popup.setViewportSize({ width, height: 600 });
+      await shot(popup, `home-long-${width}`);
+      const digits = (await balance.locator(".rolling-number-reels").boundingBox())!;
+      const unit = (await balance.locator(".balance-unit").boundingBox())!;
+      const card = (await popup.locator(".balance-hero").boundingBox())!;
+      expect(unit.y, `at ${width}px`).toBeLessThan(digits.y + digits.height);
+      expect(unit.x, `at ${width}px`).toBeGreaterThanOrEqual(digits.x + digits.width - 1);
+      expect(unit.x + unit.width, `at ${width}px`).toBeLessThan(card.x + card.width);
+    }
+  });
+
+  test("the asset tabs move focus and selection together", async () => {
+    await start();
+    await open("/dashboard");
+    const tokens = popup.getByRole("tab", { name: "Tokens" });
+    await tokens.focus();
+    for (const [key, name] of [["ArrowRight", "Collectibles"], ["ArrowRight", "Tokens"], ["End", "Collectibles"], ["Home", "Tokens"]]) {
+      await popup.keyboard.press(key);
+      await expect(popup.getByRole("tab", { name, selected: true })).toBeFocused();
+      await expect(popup.getByRole("tabpanel", { name })).toBeVisible();
+    }
+  });
+
+  test("the empty wallet shortcut opens Receive for the current network", async () => {
+    await start("light", {});
+    await popup.emulateMedia({ reducedMotion: "reduce" });
+    await open("/dashboard");
+    const receive = popup.getByRole("button", { name: /Add funds to get started.*test ARCH/ });
+    await expect(receive).toBeVisible();
+    await expect(popup.locator(".wallet-signer")).toHaveText("Seed");
+    await shot(popup, "home-empty");
+    await receive.click();
+    await expect(popup.locator(".back-bar-title")).toHaveText("Receive");
+  });
+
+  test("Receive keeps the address, network and copy feedback tied to the selected tab", async () => {
+    await start();
+    await popup.emulateMedia({ reducedMotion: "reduce" });
+    await open("/receive");
+    await popup.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, "writeText", {
+        value: async (text: string) => { document.body.dataset.copied = text; },
+      });
+    });
+    const copy = popup.locator(".receive-copy-full");
+    const address = popup.locator(".receive-address-text");
+    await expect(popup.locator(".receive-owner")).toContainText(ACCOUNT.label);
+    await expect(address).toHaveText(ACCOUNT.archAddress);
+    await copy.click();
+    await expect(copy).toHaveText("Copied");
+    await expect(popup.locator("body")).toHaveAttribute("data-copied", ACCOUNT.archAddress);
+
+    await popup.getByRole("tab", { name: "Arch" }).press("ArrowRight");
+    await expect(popup.getByRole("tab", { name: "Bitcoin", selected: true })).toBeFocused();
+    await expect(copy).toHaveText("Copy address");
+    await expect(address).toHaveText(ACCOUNT.btcAddress);
+    await expect(popup.locator(".receive-accepts")).toContainText("Bitcoin Testnet4");
+    for (const [width, height] of [[400, 600], [320, 530]]) {
+      await popup.setViewportSize({ width, height });
+      await expect(popup.locator(".receive-qr-frame")).toBeInViewport({ ratio: 1 });
+      await expect(copy).toBeInViewport({ ratio: 1 });
+      await shot(popup, `receive-bitcoin-${width}`);
+    }
+    await copy.click();
+    await expect(popup.locator("body")).toHaveAttribute("data-copied", ACCOUNT.btcAddress);
+  });
+
   test("copying the Dashboard balance yields only the formatted value", async () => {
     await start();
     await open("/dashboard");
@@ -94,22 +291,33 @@ test.describe("Visual QA", () => {
     await popup.mouse.move(box.x + box.width + 6, box.y + box.height / 2, { steps: 8 });
     await popup.mouse.up();
     const selected = await popup.evaluate(() => window.getSelection()!.toString());
-    expect(selected.trim()).toBe(value);
+    expect(selected.trim()).toBe(`${value} ARCH`);
   });
 
-  test("the Testnet4 ribbon stays clear of the lock button", async () => {
+  test("Testnet4 is named in the header on tabs and by the ribbon on other screens", async () => {
     await start();
-    await open("/dashboard");
-    const lock = popup.locator(".header-lock-btn");
-    for (const width of [320, 360, 400, 560, 900]) {
-      await popup.setViewportSize({ width, height: 600 });
-      await expect(lock).toBeVisible();
-      const ribbonBottom = await popup.locator(".app-container").evaluate((el) => {
+    const ribbon = () =>
+      popup.locator(".app-container").evaluate((el) => {
         const s = getComputedStyle(el, "::before");
-        return parseFloat(s.top) + parseFloat(s.height) + parseFloat(s.paddingTop) + parseFloat(s.paddingBottom);
+        const px = [s.top, s.height, s.paddingTop, s.paddingBottom].map(parseFloat);
+        return { content: s.content, bottom: px.reduce((a, b) => a + b, 0) };
       });
-      expect((await lock.boundingBox())!.y, `at ${width}px`).toBeGreaterThanOrEqual(ribbonBottom + 2);
+    for (const width of [320, 360, 400]) {
+      await popup.setViewportSize({ width, height: 600 });
+      await open("/dashboard");
+      await expect(popup.locator(".header-lock-btn")).toBeInViewport({ ratio: 1 });
+      await expect(popup.locator(".header-controls").getByText("Testnet")).toBeVisible();
+      expect((await ribbon()).content, `at ${width}px`).toBe("none");
       if (width === 400) await shot(popup, "l6-testnet4-header-400x600");
+
+      await open("/receive");
+      await expect(popup.locator(".app-header")).toBeHidden();
+      const { content, bottom } = await ribbon();
+      expect(content, `at ${width}px`).toBe('"TESTNET"');
+      const title = (await popup.locator(".back-bar-title").boundingBox())!;
+      const button = (await popup.locator(".back-link").boundingBox())!;
+      expect(button.x + button.width, `at ${width}px`).toBeLessThan(width / 2);
+      expect(title.y + title.height, `at ${width}px`).toBeGreaterThan(bottom);
     }
   });
 
@@ -137,7 +345,7 @@ test.describe("Visual QA", () => {
   });
 
   for (const scheme of ["light", "dark"] as const) {
-    test(`text and BTC icon contrast meets AA in ${scheme} mode`, async () => {
+    test(`text contrast meets AA in ${scheme} mode`, async () => {
       await start(scheme);
       // Entrance fades would otherwise be measured part way through.
       await popup.emulateMedia({ reducedMotion: "reduce" });
@@ -145,11 +353,15 @@ test.describe("Visual QA", () => {
       const ratios: Record<string, number> = {};
 
       await open("/dashboard", state);
-      ratios["signer badge"] = await contrast(popup.locator(".account-switcher-btn .signer-badge"));
-      ratios["BTC icon"] = await contrast(popup.locator(".asset-icon.btc").first());
+      ratios["balance label"] = await contrast(popup.locator(".balance-label"));
+      ratios["active navigation"] = await contrast(popup.locator(".app-nav .active"));
+      ratios["signer badge"] = await contrast(popup.locator(".account-switcher-btn .wallet-signer"));
+      ratios["ticker"] = await contrast(popup.locator(".holdings .asset-sub").first());
+      ratios["wallet initial"] = await contrast(popup.locator(".wallet-avatar").first());
 
-      await popup.goto(`${baseUrl}#/settings`);
-      const recoveryBadge = popup.getByText(/^Recovery phrase$/).first();
+      await popup.goto(`${baseUrl}#/settings/wallets`);
+      const recoveryBadge = popup.locator('.settings-wallet .signer-badge[data-kind="seed"]').first();
+      await expect(recoveryBadge).toHaveAttribute("title", "Recovery phrase");
       ratios["Recovery phrase badge"] = await contrast(recoveryBadge);
 
       // Neither the fake indexer nor the bridge yields a history row or a MAX
@@ -159,11 +371,11 @@ test.describe("Visual QA", () => {
         const probe = document.createElement("div");
         probe.className = "card";
         probe.innerHTML =
-          '<div class="tx-activity-meta"><span class="tx-activity-ref mono">abc123...def456</span></div>' +
+          '<div class="tx-row"><span class="tx-time">Dec 21, 05:40 PM</span></div>' +
           '<div class="form-field-input"><button type="button" class="form-field-action">MAX</button></div>';
         document.querySelector(".app-body")!.prepend(probe);
       });
-      ratios["tx ref"] = await contrast(popup.locator(".tx-activity-ref"));
+      ratios["tx time"] = await contrast(popup.locator(".tx-time"));
       const max = popup.getByRole("button", { name: "MAX" });
       ratios["MAX"] = await contrast(max);
       await max.hover();

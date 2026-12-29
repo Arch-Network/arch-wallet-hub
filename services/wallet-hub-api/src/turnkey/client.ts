@@ -394,8 +394,9 @@ export class TurnkeyService {
   async createSubOrganizationWithWalletApiKey(
     params: CreateSubOrganizationWithWalletApiKeyParams,
   ): Promise<CreateSubOrganizationWithWalletApiKeyResult> {
-    const res = await (this.client as any).createSubOrganization({
-      type: "ACTIVITY_TYPE_CREATE_SUB_ORGANIZATION_V4",
+    // V4 has no API key curve field and rejects Solana's 32-byte Ed25519 public key.
+    const res = await this.client.createSubOrganization({
+      type: "ACTIVITY_TYPE_CREATE_SUB_ORGANIZATION_V8",
       timestampMs: nowMs(),
       organizationId: this.organizationId,
       parameters: {
@@ -411,6 +412,7 @@ export class TurnkeyService {
               },
             ],
             authenticators: [],
+            oauthProviders: [],
           },
         ],
         rootQuorumThreshold: 1,
@@ -437,11 +439,11 @@ export class TurnkeyService {
     }
 
     const result =
-      (activity.result as any).createSubOrganizationResultV4 ??
-      (activity.result as any).createSubOrganizationResultV5 ??
-      (activity.result as any).createSubOrganizationResultV6 ??
-      (activity.result as any).createSubOrganizationResultV7 ??
-      null;
+      activity.result?.createSubOrganizationResultV8 ??
+      activity.result?.createSubOrganizationResultV7 ??
+      activity.result?.createSubOrganizationResultV6 ??
+      activity.result?.createSubOrganizationResultV5 ??
+      activity.result?.createSubOrganizationResultV4;
     if (!result?.subOrganizationId) {
       throw new Error(
         "Turnkey createSubOrganization (wallet) did not return subOrganizationId",

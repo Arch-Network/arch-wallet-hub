@@ -21,13 +21,13 @@ type Props = {
 };
 
 function formatRate(sellSymbol: string, buySymbol: string, rate: number): string {
-  if (!Number.isFinite(rate) || rate <= 0) return "—";
+  if (!Number.isFinite(rate) || rate <= 0) return "-";
   return `1 ${sellSymbol} ≈ ${formatSwapRate(rate)} ${buySymbol}`;
 }
 
 // The floor a swap is reviewed on: shown to the token's full precision.
 function formatBuyAmount(amount: number, symbol: string, precision: SwapPrecision): string {
-  if (!Number.isFinite(amount) || amount <= 0) return "—";
+  if (!Number.isFinite(amount) || amount <= 0) return "-";
   return formatSwapBalance(amount, symbol, precision.display, precision.full);
 }
 

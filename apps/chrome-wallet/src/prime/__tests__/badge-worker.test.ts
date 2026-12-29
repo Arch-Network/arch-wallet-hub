@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bootBackground, PASSWORD } from "../../messaging/__tests__/background-realm";
 import { stubExtensionStorage, stubWebLocks, walletAccount, walletState } from "../../state/__tests__/extension-realms";
+import type { PendingRequest } from "../../messaging/types";
 import { PRIME_BADGE_ALARM, PRIME_GET_PORTFOLIO_MESSAGE } from "../types";
 
 const reads = vi.hoisted(() => [] as Array<() => void>);
@@ -87,5 +88,47 @@ describe("a Prime read that outlives what it was read for", () => {
     held!();
     await settle();
     expect(worker.setBadgeText).not.toHaveBeenCalledWith({ text: "!" });
+  });
+});
+
+describe("the badge while requests wait for an answer", () => {
+  beforeEach(() => {
+    stubExtensionStorage();
+    stubWebLocks();
+    reads.length = 0;
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const request = (id: string): PendingRequest => ({
+    id,
+    type: "CONNECT",
+    origin: "https://app.example",
+    payload: {},
+    createdAt: Date.now(),
+  });
+
+  it("counts them, holds Prime's badge back, and gives it back after the last one", async () => {
+    const worker = await boot();
+    await worker.pendingRequestsStore.set(request("1"));
+    await settle();
+    expect(worker.badgeText()).toBe("1");
+
+    void worker.runAlarm(PRIME_BADGE_ALARM);
+    await settle();
+    reads.splice(0).forEach((answer) => answer());
+    await settle();
+    expect(worker.badgeText()).toBe("1");
+
+    await worker.pendingRequestsStore.set(request("2"));
+    await settle();
+    expect(worker.badgeText()).toBe("2");
+
+    await worker.pendingRequestsStore.remove("1");
+    await worker.pendingRequestsStore.remove("2");
+    await settle();
+    expect(worker.badgeText()).toBe("");
+    reads.splice(0).forEach((answer) => answer());
+    await settle();
+    expect(worker.badgeText()).toBe("!");
   });
 });

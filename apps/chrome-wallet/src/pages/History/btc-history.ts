@@ -1,6 +1,6 @@
 import type { BtcInscriptionSummary, BtcRuneTransaction, IndexerClient } from "../../utils/indexer";
 import type { ActivityRowTx } from "../../components/ActivityRow";
-import { truncateAddress, formatBtc } from "../../utils/format";
+import { formatBtc } from "../../utils/format";
 import { resolveBtcTxTimestampMs } from "../../utils/btc-timestamps";
 import { txHasRunestone } from "../../utils/btc-tx-classify";
 import { indexRuneTxsByTxid, runeRowLabel, formatRuneDelta } from "../../utils/rune-history";
@@ -296,7 +296,6 @@ export async function loadBtcHistory(
     const showBtcAmount = !isRune && !inscriptionHit && amountSats > 0;
     items.push({
       txid,
-      displayTxid: truncateAddress(txid, 8),
       type: "btc",
       direction: rowDirection,
       label: rowLabel,

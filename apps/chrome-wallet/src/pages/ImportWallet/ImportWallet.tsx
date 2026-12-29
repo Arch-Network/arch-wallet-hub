@@ -28,7 +28,7 @@ import {
 import { deriveArchAccountAddress, getClient, getExternalUserId } from "../../utils/sdk";
 import { ensureHubSession } from "../../utils/hub-session";
 import { readHubToken } from "../../utils/hub-session-store";
-import { isInSidePanel, openWalletPopup } from "../../utils/runtime-context";
+import { isInSidePanel, isInToolbarPopup, openWalletPopup } from "../../utils/runtime-context";
 
 interface ImportedKey {
   address: string;
@@ -122,9 +122,9 @@ export default function ImportWallet() {
     const target = host;
     try {
       const existing = await sessionManager.ensureClient(target.id);
-      if (!existing && target.authMethod === "passkey" && isInSidePanel()) {
+      if (!existing && target.authMethod === "passkey" && (isInSidePanel() || isInToolbarPopup())) {
         await openWalletPopup({ path: "/import" });
-        setError("Continue in the popup window. The side panel can't show the passkey prompt.");
+        setError("Continue in the wallet tab. The side panel can't show the passkey prompt.");
         return;
       }
       await ensureSigningSessionForAccount(target);
@@ -201,13 +201,10 @@ export default function ImportWallet() {
   if (!host) {
     return (
       <>
-        <BackBar onBack={() => navigate("/settings")} />
-        <div className="page-header" style={{ marginBottom: 16 }}>
-          <h2 className="page-title">Import a seed</h2>
-          <div className="page-subtitle">
+        <BackBar title="Import a recovery phrase" onBack={() => navigate("/settings/wallets")} />
+        <p className="page-subtitle">
             A seed is stored in a passkey or email wallet. Create one of those first
-          </div>
-        </div>
+          </p>
         <button type="button" className="btn btn-primary btn-full" onClick={() => navigate("/add-wallet")}>
           Create a wallet
         </button>
@@ -219,13 +216,10 @@ export default function ImportWallet() {
 
   return (
     <>
-      <BackBar onBack={() => navigate("/settings")} disabled={phase === "saving"} />
-      <div className="page-header" style={{ marginBottom: 16 }}>
-        <h2 className="page-title">Import a seed</h2>
-        <div className="page-subtitle">
+      <BackBar title="Import a recovery phrase" onBack={() => navigate("/settings/wallets")} disabled={phase === "saving"} />
+      <p className="page-subtitle">
           First Taproot address at {spec.path} on {networkLabel}. Approved with the {authLabel} on {host.label}
-        </div>
-      </div>
+        </p>
       <div className="card" style={{ marginBottom: 12 }}>
         <label className="input-label" htmlFor="import-label">Name</label>
         <input

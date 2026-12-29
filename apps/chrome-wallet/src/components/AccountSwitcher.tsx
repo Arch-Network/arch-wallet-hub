@@ -6,6 +6,7 @@ import { identityAddress } from "../state/account-addresses";
 import { signerInfo } from "../wallets/capabilities";
 import { truncateAddress } from "../utils/format";
 import { openAnsManager } from "../utils/name-service";
+import AccountAvatar from "./AccountAvatar";
 import CopyButton from "./CopyButton";
 
 interface AccountSwitcherProps {
@@ -58,6 +59,9 @@ export default function AccountSwitcher({ account, accounts, network, primaryNam
     if (id !== account.id) await onSelect(id);
   };
 
+  const address = account.archAddress || identityAddress(account, network);
+  const signer = signerInfo(account);
+
   return (
     <div className="account-switcher" ref={containerRef}>
       <button
@@ -67,36 +71,43 @@ export default function AccountSwitcher({ account, accounts, network, primaryNam
         disabled={held}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={`${account.label} · ${signerInfo(account).label}`}
+        title={`${account.label} · ${signer.label}`}
       >
-        <span className="account-switcher-label">{account.label}</span>
-        <SignerBadge account={account} />
-        <svg className="account-switcher-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
+        <AccountAvatar id={account.id} label={account.label} />
+        <span className="wallet-identity">
+          <span className="account-switcher-name">
+            <span className="account-switcher-label">{account.label}</span>
+            <svg className="account-switcher-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </span>
+          <span className="wallet-meta">
+            <span className="wallet-signer" data-watch={!signer.canSign || undefined}>{signer.canSign ? signer.badge : signer.label}</span>
+            {address && <span className="wallet-address">{truncateAddress(address, 4)}</span>}
+          </span>
+        </span>
       </button>
+      {address && (
+        <CopyButton
+          key={address}
+          text={address}
+          iconOnly
+          className="header-copy"
+          label={account.archAddress ? "Copy Arch address" : "Copy address"}
+        />
+      )}
 
       {open && (
         <div className="network-menu account-menu" role="menu" aria-label="Wallets">
-          {account.archAddress && (
-            <div className="account-menu-current">
-              <span className="account-menu-current-label">Arch address</span>
-              <span className="account-menu-current-value mono" title={account.archAddress}>
-                {truncateAddress(account.archAddress, 8)}
-              </span>
-              <CopyButton text={account.archAddress} label="Copy" />
-              {primaryName && (
-                <button type="button" className="link-btn" onClick={() => void openAnsManager({ view: primaryName })}>
-                  {primaryName}
-                </button>
-              )}
-            </div>
+          {primaryName && (
+            <button type="button" className="account-menu-name" onClick={() => void openAnsManager({ view: primaryName })}>
+              {primaryName}
+            </button>
           )}
-
           <div className="network-menu-header">Wallets</div>
           {accounts.map((a) => {
             const active = a.id === account.id;
-            const address = identityAddress(a, network);
+            const address = a.archAddress || identityAddress(a, network);
             return (
               <button
                 key={a.id}
@@ -106,6 +117,7 @@ export default function AccountSwitcher({ account, accounts, network, primaryNam
                 className={`network-menu-item${active ? " active" : ""}`}
                 onClick={() => void select(a.id)}
               >
+                <AccountAvatar id={a.id} label={a.label} />
                 <span className="network-menu-text">
                   <span className="network-menu-label account-menu-label">
                     {a.label} <SignerBadge account={a} />
@@ -129,7 +141,7 @@ export default function AccountSwitcher({ account, accounts, network, primaryNam
             <button type="button" className="link-btn" role="menuitem" onClick={() => go("/add-wallet")}>
               Add wallet
             </button>
-            <button type="button" className="link-btn" role="menuitem" onClick={() => go("/settings")}>
+            <button type="button" className="link-btn" role="menuitem" onClick={() => go("/settings/wallets")}>
               Manage wallets
             </button>
           </div>

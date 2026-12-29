@@ -57,29 +57,12 @@ export function formatTokenAmountDisplay(
   return { kind: "raw", amount: formatBaseUnits(raw, 0) };
 }
 
-export interface AddressRun {
-  text: string;
-  strong: boolean;
-}
-
 /**
- * Split an address into `size`-character groups for reading aloud and
- * comparing, marking the first and last `emphasize` characters strong.
- * Each group is a list of runs so a group can straddle the boundary.
+ * Split an address into its first `edge` characters, the middle, and its
+ * last `edge`, so the ends can be emphasized. Joined, they are the address
+ * unchanged. One too short to have a middle comes back whole as `start`.
  */
-export function groupAddress(address: string, size = 4, emphasize = 6): AddressRun[][] {
-  const chars = [...address];
-  const strongAt = (i: number) => i < emphasize || i >= chars.length - emphasize;
-  const groups: AddressRun[][] = [];
-  for (let start = 0; start < chars.length; start += size) {
-    const runs: AddressRun[] = [];
-    for (let i = start; i < Math.min(start + size, chars.length); i++) {
-      const strong = strongAt(i);
-      const last = runs[runs.length - 1];
-      if (last && last.strong === strong) last.text += chars[i];
-      else runs.push({ text: chars[i]!, strong });
-    }
-    groups.push(runs);
-  }
-  return groups;
+export function splitAddressEnds(address: string, edge = 6): { start: string; middle: string; end: string } {
+  if (address.length <= edge * 2) return { start: address, middle: "", end: "" };
+  return { start: address.slice(0, edge), middle: address.slice(edge, -edge), end: address.slice(-edge) };
 }

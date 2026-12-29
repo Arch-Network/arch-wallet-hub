@@ -1,0 +1,376 @@
+send ARCH (mainnet)
+- [out] Send ARCH: 2.5 ARCH
+    To 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR
+  leaves: 2.5 ARCH
+
+send aUSD (mainnet)
+- [out] Send aUSD: 12.5 aUSD
+    To token account 25NXV9iJPC4Tpm97FPYBHNxBJtVmNZfJvbHSbeB6PG2n
+  leaves: 12.5 aUSD
+
+first send ARCH (mainnet)
+- [neutral] Set up your account's transaction counter
+    (Needed once. It keeps a 0.000000392 ARCH deposit.)
+- [out] Send ARCH: 2.5 ARCH
+    To 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR
+  leaves: 2.5 ARCH
+
+first send ARCH, part-funded counter (mainnet)
+- [neutral] Set up your account's transaction counter
+    (Needed once. It keeps a 0.000000292 ARCH deposit.)
+- [out] Send ARCH: 2.5 ARCH
+    To 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR
+  leaves: 2.5 ARCH
+
+send ARCH under a sponsored counter (mainnet)
+- [out] Send ARCH: 2.5 ARCH
+    To 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR
+  leaves: 2.5 ARCH
+
+quote swap-aUSD-aBTC (mainnet)
+- [out] Pay aUSD to Arch Prime's market maker: 1,000.000008 aUSD
+    To token account F49WGwEHaHhq4SDpkTGX3mwpMw6axmVdLv6c7gVPXbFL
+- [in] Receive aBTC: 0.02184774 aBTC
+    From token account 747DfxdJsbX4hsNDGSqbHyRrGAiR2RpCcnyMPqFVceFs
+- [neutral] Open accounts for aUSD and aBTC
+    (You pay a 0.000000586 ARCH deposit for each one that doesn't exist yet.)
+  leaves: 1,000.000008 aUSD
+  gets: 0.02184774 aBTC
+
+quote swap-primeUSD-aBTC (mainnet)
+- [out] Pay primeUSD to Arch Prime's market maker: 1,000.000008 primeUSD
+    To token account 28nmA1gp11VBdmbzdrGTNHe7h2Yo5PagxeJvV6vSC6P9
+- [in] Receive aUSD: 1,005.438008 aUSD
+    From GPoZuMS41Ct92nUUqWyu8dqCY74QkfHRX8N3RsYiTCAT
+- [out] Pay aUSD to Arch Prime's market maker: 1,005.438008 aUSD
+    To token account F49WGwEHaHhq4SDpkTGX3mwpMw6axmVdLv6c7gVPXbFL
+- [in] Receive aBTC: 0.02196655 aBTC
+    From token account 747DfxdJsbX4hsNDGSqbHyRrGAiR2RpCcnyMPqFVceFs
+- [neutral] Open accounts for primeUSD, aUSD, and aBTC
+    (You pay a 0.000000586 ARCH deposit for each one that doesn't exist yet.)
+  leaves: 1,000.000008 primeUSD
+  gets: 0.02196655 aBTC
+
+quote swap-primeUSD-aETH (mainnet)
+- [out] Pay primeUSD to Arch Prime's market maker: 1,000.000008 primeUSD
+    To token account 28nmA1gp11VBdmbzdrGTNHe7h2Yo5PagxeJvV6vSC6P9
+- [in] Receive aUSD: 1,005.438008 aUSD
+    From GPoZuMS41Ct92nUUqWyu8dqCY74QkfHRX8N3RsYiTCAT
+- [out] Pay aUSD to Arch Prime's market maker: 1,005.438008 aUSD
+    To token account F49WGwEHaHhq4SDpkTGX3mwpMw6axmVdLv6c7gVPXbFL
+- [in] Receive aETH: 0.722988725 aETH
+    From GPoZuMS41Ct92nUUqWyu8dqCY74QkfHRX8N3RsYiTCAT
+- [neutral] Open accounts for primeUSD, aUSD, and aETH
+    (You pay a 0.000000586 ARCH deposit for each one that doesn't exist yet.)
+  leaves: 1,000.000008 primeUSD
+  gets: 0.722988725 aETH
+
+quote bridge-aBTC-aUSD (mainnet)
+- [out] Pay aBTC to Arch Prime's market maker: 0.02 aBTC
+    To token account GXVzrCLYteNkr5smuqRYFeEDMNUmubuDwysiCpTfLGGc
+- [in] Receive aUSD: 1,000.6366 aUSD
+    From GPoZuMS41Ct92nUUqWyu8dqCY74QkfHRX8N3RsYiTCAT
+- [neutral] Open accounts for aBTC and aUSD
+    (You pay a 0.000000586 ARCH deposit for each one that doesn't exist yet.)
+  leaves: 0.02 aBTC
+  gets: 1,000.6366 aUSD
+
+quote bridge-aUSD-aBTC (mainnet)
+- [out] Pay aUSD to Arch Prime's market maker: 1,000.000008 aUSD
+    To token account F49WGwEHaHhq4SDpkTGX3mwpMw6axmVdLv6c7gVPXbFL
+- [in] Receive aBTC: 0.01995424 aBTC
+    From GPoZuMS41Ct92nUUqWyu8dqCY74QkfHRX8N3RsYiTCAT
+- [neutral] Open accounts for aUSD and aBTC
+    (You pay a 0.000000586 ARCH deposit for each one that doesn't exist yet.)
+  leaves: 1,000.000008 aUSD
+  gets: 0.01995424 aBTC
+
+quote bridge-primeUSD-aBTC (mainnet)
+- [out] Swap primeUSD for aUSD: 1,000.000008 primeUSD -> at least 1,009.668497 aUSD
+- [out] Pay aUSD to Arch Prime's market maker: 1,009.668497 aUSD
+    To token account F49WGwEHaHhq4SDpkTGX3mwpMw6axmVdLv6c7gVPXbFL
+- [in] Receive aBTC: 0.02014716 aBTC
+    From GPoZuMS41Ct92nUUqWyu8dqCY74QkfHRX8N3RsYiTCAT
+- [neutral] Open accounts for primeUSD, aUSD, and aBTC
+    (You pay a 0.000000586 ARCH deposit for each one that doesn't exist yet.)
+  leaves: 1,000.000008 primeUSD
+  gets: 0.02014716 aBTC
+
+router swap mainnet (mainnet)
+- [out] Swap aUSD for primeBTC: 100 aUSD -> at least 0.00098765 primeBTC
+  leaves: 100 aUSD
+  gets: at least 0.00098765 primeBTC
+
+router swap testnet (testnet4)
+- [out] Swap aUSD for primeBTC: 100 aUSD -> at least 0.00098765 primeBTC
+  leaves: 100 aUSD
+  gets: at least 0.00098765 primeBTC
+
+vault mint (mainnet)
+- [out] Swap aUSD for primeUSD: 100 aUSD -> at least 97.123456 primeUSD
+  leaves: 100 aUSD
+  gets: at least 97.123456 primeUSD
+
+vault mint testnet (testnet4)
+- [out] Swap aBTC for primeBTC: 0.0015 aBTC -> at least 0.00149 primeBTC
+  leaves: 0.0015 aBTC
+  gets: at least 0.00149 primeBTC
+
+vault redeem now (mainnet)
+- [out] Swap primeUSD for aUSD: 97.123456 primeUSD -> at least 99.876543 aUSD
+  leaves: 97.123456 primeUSD
+  gets: at least 99.876543 aUSD
+
+vault redeem queued (mainnet)
+- [out] Swap primeBTC for aBTC: 0.001 primeBTC -> at least 0.00100321 aBTC now or later
+    (If the vault is short of cash, it pays you later. If the price is lower than this by then, you get your primeBTC back instead. It also takes an ARCH deposit of less than 0.00001 ARCH.)
+  leaves: 0.001 primeBTC
+  gets: at least 0.00100321 aBTC now or later
+
+vault cancel (mainnet)
+- [in] Cancel your primeBTC withdrawal: The primeBTC in the queue
+  gets: The primeBTC in the queue
+
+lend: open and supply (mainnet)
+- [neutral] Open a lending account
+    (It takes an ARCH deposit of less than 0.00001 ARCH.)
+- [out] Supply aBTC to lending: 0.0015 aBTC
+  leaves: 0.0015 aBTC
+
+lend: borrow (mainnet)
+- [in] Borrow aUSD: 50 aUSD
+    (You will owe this, any fee the market adds, and interest.)
+  gets: 50 aUSD
+  owes: at least 50 aUSD
+
+lend: withdraw some (mainnet)
+- [in] Withdraw aBTC from lending: 0.001 aBTC
+  gets: 0.001 aBTC
+
+lend: withdraw all (mainnet)
+- [in] Withdraw aBTC from lending: All the aBTC you supplied
+  gets: All the aBTC you supplied
+
+lend: repay some (mainnet)
+- [out] Pay back aUSD: 20 aUSD
+  leaves: 20 aUSD
+
+lend: repay all (mainnet)
+- [out] Pay back aUSD: All the aUSD you owe
+  leaves: All the aUSD you owe
+
+lend: supply to numbered account 0 (mainnet)
+- [out] Supply aBTC to lending: 0.0015 aBTC
+  leaves: 0.0015 aBTC
+
+lend: supply to numbered account 1 (mainnet)
+- [out] Supply aBTC to lending: 0.0015 aBTC
+  leaves: 0.0015 aBTC
+
+lend: supply to numbered account 7 (mainnet)
+- [out] Supply aBTC to lending: 0.0015 aBTC
+  leaves: 0.0015 aBTC
+
+lend: supply to a Bitcoin bridge account (mainnet)
+- [out] Supply aBTC to lending: 0.0015 aBTC
+  leaves: 0.0015 aBTC
+
+lend: supply to a dollar bridge account (mainnet)
+- [out] Supply aUSD to lending: 5 aUSD
+  leaves: 5 aUSD
+
+lend: open and supply a far numbered account (mainnet)
+- [neutral] Open a lending account
+    (It takes an ARCH deposit of less than 0.00001 ARCH.)
+- [out] Supply aBTC to lending: 0.0015 aBTC
+  leaves: 0.0015 aBTC
+
+bad: supply to a stranger (mainnet)
+- [danger] Put aBTC in someone else's lending account: 0.0015 aBTC
+    Lending account 7dsmmpEndN7WpcWK7diopQyMtr5CT3kVQ8tVCgeUcKf2
+    (The wallet can't tell that this lending account is yours.)
+  leaves: 0.0015 aBTC
+
+bad: repay a stranger (mainnet)
+- [danger] Pay back someone else's aUSD loan: All the aUSD that account owes
+    Lending account 6pWMCF4Wk8AiF3pdedVgc7MspEYt3V3fR9xSFNQ5on2H
+    (The wallet can't tell that this lending account is yours.)
+  leaves: All the aUSD that account owes
+
+bad: borrow to a stranger (mainnet)
+- [danger] Borrow aUSD, paid to someone else: 50 aUSD
+    To token account 25NXV9iJPC4Tpm97FPYBHNxBJtVmNZfJvbHSbeB6PG2n
+    (You will owe this, any fee the market adds, and interest.)
+  leaves: 50 aUSD
+  owes: at least 50 aUSD
+
+bad: withdraw to a stranger (mainnet)
+- [danger] Withdraw aBTC from lending, paid to someone else: All the aBTC you supplied
+    To token account 31dou2zUARdi2P4zuwNyBL152hsbgcaqvyQCje6asQ2Y
+  leaves: All the aBTC you supplied
+
+boost open (mainnet)
+- [in] Borrow aUSD: 200 aUSD
+    (You will owe this, any fee the market adds, and interest.)
+- [out] Swap aUSD for primeUSD: 300 aUSD -> at least 290 primeUSD
+- [out] Supply primeUSD to lending: up to 291 primeUSD
+  leaves: 100 aUSD; up to 1 primeUSD
+  owes: at least 200 aUSD
+
+boost close (mainnet)
+- [in] Withdraw primeUSD from lending: All the primeUSD you supplied
+- [out] Swap primeUSD for aUSD: 291 primeUSD -> at least 299 aUSD
+- [out] Pay back aUSD: All the aUSD you owe
+  leaves: 291 primeUSD; All the aUSD you owe
+  gets: All the primeUSD you supplied; at least 299 aUSD
+
+leverage open (mainnet)
+- [in] Borrow aUSD: 100 aUSD
+    (You will owe this, any fee the market adds, and interest.)
+- [out] Swap aUSD for aBTC: up to 150 aUSD -> 0.00145 aBTC
+- [out] Supply aBTC to lending: up to 0.00145 aBTC
+  leaves: up to 50 aUSD
+  owes: at least 100 aUSD
+
+pool swap (mainnet)
+- [out] Swap aBTC for aUSD: up to 0.001 aBTC -> at least 99 aUSD
+  leaves: up to 0.001 aBTC
+  gets: at least 99 aUSD
+
+bad: pool swap to a stranger (mainnet)
+- [danger] Swap aBTC for aUSD, paid to someone else: up to 0.001 aBTC
+    To token account 25NXV9iJPC4Tpm97FPYBHNxBJtVmNZfJvbHSbeB6PG2n
+  leaves: up to 0.001 aBTC
+
+maker buy with a deadline (mainnet)
+- [out] Swap aUSD for aBTC: 100 aUSD -> at least 0.00111111 aBTC
+- [neutral] Open accounts for aUSD and aBTC
+    (You pay a 0.000000586 ARCH deposit for each one that doesn't exist yet.)
+  leaves: 100 aUSD
+  gets: at least 0.00111111 aBTC
+
+maker sell (mainnet)
+- [out] Swap aBTC for aUSD: 0.001 aBTC -> at least 89 aUSD
+- [neutral] Open accounts for aBTC and aUSD
+    (You pay a 0.000000586 ARCH deposit for each one that doesn't exist yet.)
+  leaves: 0.001 aBTC
+  gets: at least 89 aUSD
+
+limit order buy mainnet (mainnet)
+- [out] Place an order to swap aUSD for aBTC: 100 aUSD -> at least 0.00111111 aBTC later
+    (Your aUSD is held until the order fills or you cancel it. So is 0.00002 ARCH, which pays for filling it. It also takes an ARCH deposit of less than 0.00001 ARCH.)
+  leaves: 100 aUSD; 0.00002 ARCH
+  gets: at least 0.00111111 aBTC later
+
+limit order sell mainnet (mainnet)
+- [out] Place an order to swap aBTC for aUSD: 0.001 aBTC -> at least 95 aUSD later
+    (Your aBTC is held until the order fills or you cancel it. So is 0.00002 ARCH, which pays for filling it. It also takes an ARCH deposit of less than 0.00001 ARCH.)
+  leaves: 0.001 aBTC; 0.00002 ARCH
+  gets: at least 95 aUSD later
+
+limit order cancel mainnet (mainnet)
+- [in] Cancel a limit order: The aUSD left in it
+    (The ARCH set aside for filling it goes back to whoever paid it.)
+  gets: The aUSD left in it
+
+limit order buy testnet (testnet4)
+- [out] Place an order to swap aUSD for aBTC: 100 aUSD -> at least 0.00111111 aBTC later
+    (Your aUSD is held until the order fills or you cancel it. So is 0.00002 ARCH, which pays for filling it. It also takes an ARCH deposit of less than 0.00001 ARCH.)
+  leaves: 100 aUSD; 0.00002 ARCH
+  gets: at least 0.00111111 aBTC later
+
+limit order sell testnet (testnet4)
+- [out] Place an order to swap aBTC for aUSD: 0.001 aBTC -> at least 95 aUSD later
+    (Your aBTC is held until the order fills or you cancel it. So is 0.00002 ARCH, which pays for filling it. It also takes an ARCH deposit of less than 0.00001 ARCH.)
+  leaves: 0.001 aBTC; 0.00002 ARCH
+  gets: at least 95 aUSD later
+
+limit order cancel testnet (testnet4)
+- [in] Cancel a limit order: The aUSD left in it
+    (The ARCH set aside for filling it goes back to whoever paid it.)
+  gets: The aUSD left in it
+
+perps start mainnet (mainnet)
+- [neutral] Open a perps account
+    (It takes an ARCH deposit of less than 0.00001 ARCH.)
+- [danger] Let a key trade perps for you
+    Trading key 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR
+    (It can open and close trades with your perps collateral until January 15, 2027, without asking you. It can't withdraw.)
+- [out] Add aUSD to your perps account: 50 aUSD
+  leaves: 50 aUSD
+
+perps withdraw mainnet (mainnet)
+- [in] Withdraw aUSD from perps: 25 aUSD
+  gets: 25 aUSD
+
+perps deposit coin (mainnet)
+- [out] Add aBTC to your perps account: 0.001 aBTC
+    (The first time you add a coin, it also takes an ARCH deposit of less than 0.00001 ARCH.)
+  leaves: 0.001 aBTC
+
+perps withdraw coin (mainnet)
+- [in] Withdraw aBTC from perps: 0.001 aBTC
+  gets: 0.001 aBTC
+
+bad: perps deposit for a stranger (mainnet)
+- [danger] Put aUSD in someone else's perps account: 50 aUSD
+    Perps account 5reyjs7ycsEbqWkteSD655KM4ztgQU78VSEsdP1Dq8UR
+  leaves: 50 aUSD
+
+bad: perps withdraw to a stranger (mainnet)
+- [danger] Withdraw aUSD from perps, paid to someone else: 25 aUSD
+    To token account 25NXV9iJPC4Tpm97FPYBHNxBJtVmNZfJvbHSbeB6PG2n
+  leaves: 25 aUSD
+
+perps start testnet (testnet4)
+- [neutral] Open a perps account
+    (It takes an ARCH deposit of less than 0.00001 ARCH.)
+- [danger] Let a key trade perps for you
+    Trading key 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR
+    (It can open and close trades with your perps collateral until January 15, 2027, without asking you. It can't withdraw.)
+- [out] Add aUSD to your perps account: 50 aUSD
+  leaves: 50 aUSD
+
+perps withdraw testnet (testnet4)
+- [in] Withdraw aUSD from perps: 25 aUSD
+  gets: 25 aUSD
+
+name: register and show (mainnet)
+- [out] Register alice.arch for 2 years: The name's price in aUSD
+    (The name service sets the price. The transaction doesn't state it.)
+- [neutral] Show alice.arch as your name
+  leaves: The name's price in aUSD
+
+name: show (mainnet)
+- [neutral] Change the name shown for your account
+    Name record 6j1vufK67tdzgKtoPupRpNpo52UwAKR9DSwpPmFE16bP
+
+withdraw to Bitcoin mainnet (mainnet)
+- [out] Withdraw aBTC to Bitcoin: 0.0025 aBTC
+    To Bitcoin address bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4
+    (The bridge takes its fee out of this before paying the address. It also takes an ARCH deposit of less than 0.00001 ARCH.)
+  leaves: 0.0025 aBTC
+
+withdraw to Bitcoin testnet (testnet4)
+- [out] Withdraw aBTC to Bitcoin: 0.0025 aBTC
+    To Bitcoin address tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx
+    (The bridge takes its fee out of this before paying the address. It also takes an ARCH deposit of less than 0.00001 ARCH.)
+  leaves: 0.0025 aBTC
+
+withdraw aUSD to Base (mainnet)
+- [out] Withdraw aUSD to Base: 25 aUSD
+    To Base address 0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed
+    (The bridge takes its fee out of this before paying the address. It also takes an ARCH deposit of less than 0.00001 ARCH.)
+  leaves: 25 aUSD
+
+withdraw aSOL to Solana (mainnet)
+- [out] Withdraw aSOL to Solana: 1.5 aSOL
+    To Solana address 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR
+    (The bridge takes its fee out of this before paying the address. It also takes an ARCH deposit of less than 0.00001 ARCH.)
+  leaves: 1.5 aSOL
+
+withdraw by a new route (mainnet)
+- [out] Withdraw aUSD to another chain: 25 aUSD
+    To address 0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed
+    (The bridge takes its fee out of this before paying the address. The wallet doesn't know which chain route 99 pays out on. It also takes an ARCH deposit of less than 0.00001 ARCH.)
+  leaves: 25 aUSD

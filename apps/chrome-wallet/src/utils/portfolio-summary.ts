@@ -6,7 +6,8 @@
  */
 import type { NetworkId } from "../state/types";
 import type { PortfolioValuation } from "./prices";
-import { formatBtc, formatUsd } from "./format";
+import { formatAmountText, formatUsd } from "./format";
+import { rawTokenAmountToInput } from "./send-amounts";
 
 export interface HoldingsSnapshot {
   network: NetworkId;
@@ -36,32 +37,28 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-function unpricedNote(snapshot: HoldingsSnapshot, valuation: PortfolioValuation): string | null {
-  const parts: string[] = [];
-  if ((snapshot.archLamports ?? 0) > 0 && !valuation.archPriced) parts.push("ARCH");
-  const unpricedTokens = Object.values(valuation.tokenBreakdown).filter((t) => t.unpriced).length;
-  if (unpricedTokens > 0) parts.push(plural(unpricedTokens, "token"));
-  return parts.length ? `Excludes ${parts.join(" and ")} with no price` : null;
-}
-
 function timeOf(ms: number): string {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 export function describePortfolio(
   snapshot: HoldingsSnapshot,
+  /** Null while prices load. */
   valuation: PortfolioValuation | null,
+  /** Age of the prices when they are old and couldn't be refreshed. */
+  staleSince: number | null = null,
 ): PortfolioHeadline {
   const { btcSats, archLamports } = snapshot;
   if (btcSats === null && archLamports === null) {
     return {
       tone: "unavailable",
       primary: "Balances unavailable",
-      secondary: "Couldn't reach the indexer",
+      secondary: "Couldn't reach the network",
       notes: [],
     };
   }
 
+  const primary = archLamports === null ? "-" : `${formatAmountText(rawTokenAmountToInput(String(archLamports), 9), 9)} ARCH`;
   const notes: string[] = [];
   if (btcSats === null) notes.push("Bitcoin balance couldn't be loaded");
   else if (snapshot.btcPartial) notes.push("Some Bitcoin addresses couldn't be loaded");
@@ -71,34 +68,40 @@ export function describePortfolio(
   // Unknown tokens are not "no tokens": a token-only wallet must not read as empty.
   const isEmpty = (btcSats ?? 0) === 0 && (archLamports ?? 0) === 0 && snapshot.tokenCount === 0;
   if (isEmpty && notes.length === 0) {
-    return { tone: "empty", primary: formatBtc(0), secondary: "No assets yet", notes };
+    return { tone: "empty", primary, secondary: "No assets yet", notes };
   }
 
   if (snapshot.network !== "mainnet") {
     return {
       tone: "test",
-      primary: btcSats === null ? "—" : formatBtc(btcSats),
+      primary,
       secondary: "Test assets · no monetary value",
       notes,
     };
   }
 
-  if (!valuation || ((btcSats ?? 0) > 0 && !valuation.btcPriced)) {
-    return {
-      tone: "value",
-      primary: btcSats === null ? "—" : formatBtc(btcSats),
-      secondary: "USD price unavailable",
-      notes,
-    };
+  if (!valuation) return { tone: "value", primary, secondary: "Getting prices…", notes };
+
+  const { totalUsd, unpricedTokens } = valuation;
+  if (((btcSats ?? 0) > 0 && !valuation.btcPriced) || (totalUsd === 0 && unpricedTokens > 0)) {
+    return { tone: "value", primary, secondary: "USD price unavailable", notes };
   }
 
-  const unpriced = unpricedNote(snapshot, valuation);
-  if (unpriced) notes.push(unpriced);
-  if (valuation.stale && valuation.pricedAt !== null) notes.push(`Prices from ${timeOf(valuation.pricedAt)}`);
+  // The headline is the ARCH balance. It has no price, so the dollars are
+  // everything else the account holds.
+  const holdsArch = (archLamports ?? 0) > 0;
+  if (holdsArch && totalUsd === 0 && notes.length === 0 && snapshot.tokenCount === 0) {
+    return { tone: "value", primary, secondary: "No other assets", notes };
+  }
+  // Anything that couldn't be read or priced makes the figure a part, not the whole.
+  const partial = notes.length > 0 || unpricedTokens > 0;
+  if (unpricedTokens > 0) notes.push(`Excludes ${plural(unpricedTokens, "token")} with no price`);
+  if (staleSince !== null) notes.push(`Prices from ${timeOf(staleSince)}`);
+  const usd = formatUsd(totalUsd);
   return {
     tone: "value",
-    primary: formatUsd(valuation.totalUsd),
-    secondary: notes.length ? "Partial value" : "Portfolio value",
+    primary,
+    secondary: holdsArch ? `+ ${usd} in other assets` : partial ? `Partial value · ${usd}` : `Portfolio value · ${usd}`,
     notes,
   };
 }

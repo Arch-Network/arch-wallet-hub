@@ -65,6 +65,8 @@ export interface BtcUsdResult {
   fromCache: boolean;
   /** When the cached value was originally fetched. */
   fetchedAt: number | null;
+  /** Set when `price` is past its age limit: settles with the new one, or null if that failed. */
+  refresh?: Promise<number | null>;
 }
 
 /**
@@ -95,9 +97,8 @@ export async function getBtcUsdPrice(): Promise<BtcUsdResult> {
   }
 
   if (cached && now - cached.fetchedAt < STALE_BUDGET_MS) {
-    // Kick off the refresh but serve cached value immediately
-    void inflight;
-    return { price: cached.price, fromCache: true, fetchedAt: cached.fetchedAt };
+    // Serve the cached value now; the caller can wait for the new one.
+    return { price: cached.price, fromCache: true, fetchedAt: cached.fetchedAt, refresh: inflight };
   }
 
   const fresh = await inflight;

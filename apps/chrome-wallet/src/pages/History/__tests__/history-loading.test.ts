@@ -132,7 +132,7 @@ async function renderHistory() {
 }
 
 const shownTxids = (el: HTMLElement) =>
-  [...el.querySelectorAll(".tx-activity-ref")].map((n) => n.textContent);
+  [...el.querySelectorAll<HTMLAnchorElement>("a.tx-row")].map((n) => n.href.split("/").pop());
 
 const button = (el: HTMLElement, text: string) =>
   [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
@@ -231,6 +231,27 @@ describe("History loading", () => {
     expect(button(el, "Load more")).toBeUndefined();
   });
 
+  it("refreshes from page one, retaining loaded pages until a successful response", async () => {
+    h.archFeed = async (_address, page) => page === 1 ? fullPage("old") : feedOf("older");
+    const el = await renderHistory();
+    button(el, "Load more")!.click();
+    await settle();
+    expect(shownTxids(el)).toHaveLength(21);
+
+    const refresh = el.querySelector<HTMLButtonElement>('button[aria-label="Refresh activity"]')!;
+    const pending = deferred<ArchFeed>();
+    h.archFeed = async (_address, page) => page === 1 ? pending.promise : feedOf("wrong-page");
+    refresh.click();
+    await settle();
+    expect(refresh.disabled).toBe(true);
+    expect(shownTxids(el)).toHaveLength(21);
+
+    pending.resolve(feedOf("new"));
+    await settle();
+    expect(shownTxids(el)).toEqual(["new"]);
+    expect(refresh.disabled).toBe(false);
+  });
+
   it("asks again for a page that failed before moving past it", async () => {
     const pagesAsked: number[] = [];
     let failPageTwo = true;
@@ -283,7 +304,7 @@ describe("History loading", () => {
     h.archFeed = async () => feedOf("tx-a-1");
 
     const el = await renderHistory();
-    button(el, "₿ Bitcoin")!.click();
+    button(el, "Bitcoin")!.click();
     await settle(20);
 
     expect(el.querySelector(".empty-state")?.textContent).toContain("No Bitcoin transactions");

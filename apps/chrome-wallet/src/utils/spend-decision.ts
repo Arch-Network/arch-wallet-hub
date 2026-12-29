@@ -3,12 +3,12 @@
  * the site's daily spend caps, and how that reads on screen. The rules are
  * in `state/spend-policy.ts`.
  */
-import { ARCH_DECIMALS, formatBaseUnits } from "./amount-display";
+import { ARCH_DECIMALS, BTC_DECIMALS, formatBaseUnits } from "./amount-display";
 
 export type SpendAsset = "arch" | "btc";
 
 /** A request whose cost the wallet can't express in ARCH or BTC. */
-export type UnvaluedKind = "token" | "blind" | "psbt";
+export type UnvaluedKind = "token" | "blind" | "psbt" | "arch-tx";
 
 /** Amounts are decimal strings: extension messages can't carry a bigint. */
 export type SpendRefusal =
@@ -31,11 +31,14 @@ const WHERE = "Settings → Connected Sites";
 const UNVALUED: Record<UnvaluedKind, string> = {
   token: "The caps count ARCH and BTC, so they can't measure this token transfer.",
   blind: "The wallet can't read what this signature authorizes, so it can't count it against the cap.",
+  "arch-tx": "The caps only count plain ARCH sends on Mainnet, so they can't measure this transaction.",
   psbt: "The wallet can't tell exactly how much this transaction spends, so it can't count it against the cap.",
 };
 
 function amountText(asset: SpendAsset, amount: string): string {
-  return asset === "arch" ? `${formatBaseUnits(BigInt(amount), ARCH_DECIMALS)} ARCH` : `${amount} sats`;
+  return asset === "arch"
+    ? `${formatBaseUnits(BigInt(amount), ARCH_DECIMALS)} ARCH`
+    : `${formatBaseUnits(BigInt(amount), BTC_DECIMALS)} BTC`;
 }
 
 export function spendRefusalMessage(refusal: SpendRefusal): string {

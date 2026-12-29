@@ -108,8 +108,8 @@ describe("formatSwapRate", () => {
   });
 
   it("has nothing to show without a rate", () => {
-    expect(formatSwapRate(0)).toBe("—");
-    expect(formatSwapRate(Number.NaN)).toBe("—");
+    expect(formatSwapRate(0)).toBe("-");
+    expect(formatSwapRate(Number.NaN)).toBe("-");
   });
 });
 

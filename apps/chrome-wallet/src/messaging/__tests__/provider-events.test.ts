@@ -143,6 +143,32 @@ describe("dapp events", () => {
     ]);
   });
 
+  it("tell a site only of the account it was connected with, when that wasn't the active one", async () => {
+    const { worker, flush } = await boot();
+    const other = "https://unconnected.example";
+    await worker.connectSite(other, { origin: other, connectedAt: 2, accountId: "b" });
+    await flush();
+
+    expect((await worker.getState()).activeAccountId).toBe("b");
+    expect(sent.filter((m) => m.origin === other).map((m) => [m.event, m.data?.archAddress])).toEqual([
+      ["accountChanged", "arch-b"],
+    ]);
+    // The site connected with the account that stopped being active.
+    expect(sent.filter((m) => m.origin === SITE).map((m) => [m.tabId, m.event, m.data])).toEqual([
+      [1, "accountChanged", null],
+      [2, "accountChanged", null],
+    ]);
+  });
+
+  it("leave the active account alone when the connected one is no longer in the wallet", async () => {
+    const { worker, flush } = await boot();
+    await worker.connectSite(SITE, { origin: SITE, connectedAt: 2, accountId: "gone" });
+    // Left unsent, these events would reach the next test.
+    await flush();
+
+    expect((await worker.getState()).activeAccountId).toBe("a");
+  });
+
   it("report the lock that a restarted service worker comes up with", async () => {
     const { popup } = await boot();
 

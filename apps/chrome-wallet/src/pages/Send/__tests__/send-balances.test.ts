@@ -22,7 +22,7 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock("../../../hooks/useWallet", () => ({ useWallet: () => h.wallet }));
-vi.mock("../../../hooks/useBtcUsdPrice", () => ({ useBtcUsdPrice: () => ({ price: null }) }));
+vi.mock("../../../hooks/useUsdPrices", () => ({ useUsdPrices: () => ({ btcUsd: null, shares: {}, loading: false, staleSince: null }) }));
 vi.mock("../../../utils/log", () => ({
   log: { debug() {}, info() {}, warn() {}, error() {} },
   applyDiagnosticsRuntime() {},
@@ -105,7 +105,7 @@ afterEach(() => {
 describe("Send balances", () => {
   it("an answered read shows the balances and an empty token list", async () => {
     await open();
-    expect(balances()).toEqual(["0.00150000 BTC", "2.0000 ARCH"]);
+    expect(balances()).toEqual(["2", "0.0015"]);
     expect(el.textContent).toContain("No tokens held");
     expect(errorText()).toBeUndefined();
   });
@@ -113,7 +113,7 @@ describe("Send balances", () => {
   it("an address the indexer has never seen really holds 0", async () => {
     h.btc = h.arch = h.tokens = unseen;
     await open();
-    expect(balances()).toEqual(["0.00000000 BTC", "0.0000 ARCH"]);
+    expect(balances()).toEqual(["0", "0"]);
     expect(el.textContent).toContain("No tokens held");
     expect(errorText()).toBeUndefined();
   });
@@ -130,7 +130,7 @@ describe("Send balances", () => {
     h.tokens = tokensOk;
     button("Retry")!.click();
     await settle();
-    expect(balances()).toEqual(["0.00150000 BTC", "2.0000 ARCH"]);
+    expect(balances()).toEqual(["2", "0.0015"]);
     expect(el.textContent).toContain("No tokens held");
     expect(errorText()).toBeUndefined();
   });
@@ -138,25 +138,25 @@ describe("Send balances", () => {
   it("one failed read doesn't hide the others", async () => {
     h.tokens = fail;
     await open();
-    expect(balances()).toEqual(["0.00150000 BTC", "2.0000 ARCH"]);
+    expect(balances()).toEqual(["2", "0.0015"]);
     expect(el.textContent).not.toContain("No tokens held");
     expect(errorText()).toMatch(/Couldn't load some balances/);
   });
 
-  it("the form says the balance is unavailable and offers no MAX", async () => {
+  it("the form says the balance is unavailable and offers no Max", async () => {
     h.btc = fail;
     await open();
     button("Bitcoin")!.click();
     await settle();
-    expect(el.querySelector(".asset-summary-chip-balance-value")?.textContent).toBe("Unavailable");
+    expect(el.querySelector(".send-available")?.textContent).toBe("Balance unavailable");
     expect(errorText()).toMatch(/Couldn't load your Bitcoin balance/);
-    expect(button("MAX")).toBeUndefined();
+    expect(button("Max")).toBeUndefined();
 
     h.btc = btcOk;
     button("Retry")!.click();
     await settle();
-    expect(el.querySelector(".asset-summary-chip-balance-value")?.textContent).toBe("0.00150000 BTC");
-    expect(button("MAX")).toBeDefined();
+    expect(el.querySelector(".send-available")?.textContent).toBe("Available 0.0015 BTC");
+    expect(button("Max")).toBeDefined();
   });
 
   it("a read that never answers times out, and a late answer still lands", async () => {

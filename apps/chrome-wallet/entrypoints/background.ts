@@ -11,7 +11,7 @@ import { isPendingRequestOverdue } from "../src/messaging/request-timing";
 import { keystore } from "../src/crypto/keystore";
 import { answerVaultRequest, startVaultHost } from "../src/messaging/vault-host";
 import { errorToMessage, VAULT_MESSAGE } from "../src/messaging/vault-rpc";
-import { isSigningBridgeMethod, signFromWindow } from "../src/messaging/signing-gate";
+import { isSigningBridgeMethod, signFromContext } from "../src/messaging/signing-gate";
 import { createConnectRequests } from "../src/messaging/connect-requests";
 import { startProviderEvents } from "../src/messaging/provider-events";
 import { toProviderAccount } from "../src/messaging/provider-view";
@@ -39,17 +39,8 @@ import {
   installGlobalErrorHandlers,
 } from "../src/utils/log";
 import { installNotificationClickHandler } from "../src/utils/notifications";
-import { readPopupBounds } from "../src/utils/popup-bounds";
-import {
-  forgetWalletWindowId,
-  openOrFocusWalletWindow,
-} from "../src/utils/wallet-window";
-import {
-  CLOSE_THIS_WINDOW_MESSAGE,
-  SHOULD_CLOSE_WALLET_WINDOW_MESSAGE,
-  suppressWalletAutoClose,
-  walletDismissAllowed,
-} from "../src/utils/wallet-autoclose";
+import { sharedBadgeAction, startApprovalBadge } from "../src/messaging/approval-badge";
+import { APPROVAL_PORT, APPROVAL_SESSION_SPARE_MS, approvalNeedsWindow, isApprovalTab, presentApproval } from "../src/messaging/approval-surface";
 import { ArchPrimeClient } from "../src/prime/client";
 import {
   capturePrimeBadgeEpoch,
@@ -59,6 +50,8 @@ import {
   refreshPrimeBadge,
 } from "../src/prime/badge";
 import { readPrimeBadgeAlertsEnabled } from "../src/prime/alerts-preference";
+import { liveSession } from "../src/prime/turnkey-stamp";
+import { archMessageMismatch } from "../src/prime/arch-message";
 import { createFunding } from "../src/prime/funding-service";
 import { PRIME_FUND_MESSAGE } from "../src/prime/funding-types";
 import { evaluatePrimeHealth } from "../src/prime/health";
@@ -84,6 +77,7 @@ const primeBadgeDeps = {
   isUnlocked: () => keystore.isUnlocked(),
   isAlertsEnabled: readPrimeBadgeAlertsEnabled,
   getState: () => walletStore.getState(),
+  action: sharedBadgeAction,
 };
 
 function refreshPrimeBadgeNow(force = false) {
@@ -126,6 +120,12 @@ function isOwnSender(sender: chrome.runtime.MessageSender): boolean {
   return sender?.id === chrome.runtime.id;
 }
 
+// Chrome omits documentId on messages from its toolbar bubble. Only one
+// approval can own that surface. Extension tabs use their browser-issued ID.
+function signingContext(sender: chrome.runtime.MessageSender) {
+  return sender.tab?.id ?? (sender.url?.startsWith(chrome.runtime.getURL("/popup.html")) ? "toolbar" : undefined);
+}
+
 /**
  * Approve-popup messages additionally must come from an extension
  * page (popup.html / sidepanel.html), not a content script. Content
@@ -142,20 +142,19 @@ function isInternalUiSender(sender: chrome.runtime.MessageSender): boolean {
 }
 
 /**
- * Configure the toolbar action so clicking the icon opens either a
- * resizable window or the Chrome side panel, per the user's preference.
- *
- * The anchored toolbar bubble cannot be resized — Chrome sizes it to the
- * page and ignores dragging. Popup mode therefore leaves the action
- * without a popup so `action.onClicked` can open a real window.
+ * Configure the toolbar action so clicking the icon opens either the native
+ * popup or the Chrome side panel, per the user's preference.
  */
 async function applyOpenAsPreference(mode: OpenAsMode): Promise<void> {
   try {
-    await chrome.action.setPopup({ popup: "" });
     if (mode === "sidepanel" && chrome.sidePanel?.setPanelBehavior) {
+      await chrome.action.setPopup({ popup: "" });
       await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
-    } else if (chrome.sidePanel?.setPanelBehavior) {
-      await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
+    } else {
+      if (chrome.sidePanel?.setPanelBehavior) {
+        await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
+      }
+      await chrome.action.setPopup({ popup: "popup.html" });
     }
   } catch (err) {
     console.warn("[arch-wallet] applyOpenAsPreference failed", err);
@@ -236,7 +235,7 @@ async function lockNow(): Promise<void> {
   primeFunding.wipe();
   invalidatePrimeReads();
   const wasUnlocked = await keystore.isUnlocked();
-  await clearPrimeBadge();
+  await clearPrimeBadge(sharedBadgeAction);
   await walletStore.lock();
   // Requests the user was looking at when the wallet locked are
   // answered and their windows closed, rather than dropped (which left
@@ -284,25 +283,8 @@ function answerRequest(
   }
 }
 
-// ── External-wallet connector window ─────────────────────────────────
-//
-// Rather than depending on whatever tab the user happens to have
-// active, we open a small popup window on a URL we control
-// (/v1/extension/connect on the configured Hub). External wallets
-// (Xverse / UniSat) inject their providers into that page
-// because it's a normal http(s) origin, our content script attaches
-// automatically (host_permissions: <all_urls>), and we get a stable,
-// scriptable target for every bridge call until the flow completes.
-//
-// Lifecycle:
-//   - opened lazily on first bridge call
-//   - reused across subsequent calls in the same flow
-//   - closed when the popup signals CLOSE_EXTERNAL_CONNECTOR
-//   - closed on idle (no bridge call for CONNECTOR_IDLE_MS after the last one settles)
-//   - cleared if the user closes the window manually, failing any
-//     request still waiting on it
-
-type ConnectorTab = { windowId: number; tabId: number };
+// Reuse the connector tab only while it still hosts the wallet bridge.
+type ConnectorTab = { tabId: number; url: string };
 let connectorTab: ConnectorTab | null = null;
 let connectorIdleAlarmName = "arch-wallet-external-connector-idle";
 const CONNECTOR_IDLE_MS = 90_000;
@@ -355,30 +337,33 @@ function waitForTabComplete(tabId: number, timeoutMs = 15_000): Promise<void> {
   });
 }
 
+async function stillConnector({ tabId, url }: ConnectorTab): Promise<boolean> {
+  const tab = await chrome.tabs.get(tabId);
+  return (tab.pendingUrl || tab.url) === url;
+}
+
 async function ensureConnectorTab(): Promise<ConnectorTab> {
+  const url = await getConnectorUrl();
   if (connectorTab) {
     try {
-      const tab = await chrome.tabs.get(connectorTab.tabId);
-      if (tab?.id) return connectorTab;
+      if (connectorTab.url === url && await stillConnector(connectorTab)) return connectorTab;
     } catch {
       /* tab gone, fall through */
     }
     connectorTab = null;
   }
-  const url = await getConnectorUrl();
-  const win = await chrome.windows.create({
-    url,
-    type: "popup",
-    width: 360,
-    height: 440,
-    focused: true,
-  });
-  const tab = win?.tabs?.[0];
-  if (!win?.id || !tab?.id) {
-    throw new Error("Failed to open Arch Wallet connector window");
+  const tab = await chrome.tabs.create({ url, active: true });
+  if (tab.id === undefined) throw new Error("Failed to open the wallet connector tab");
+  try {
+    await waitForTabComplete(tab.id);
+    if (!await stillConnector({ tabId: tab.id, url })) throw new Error("The wallet connection tab navigated away.");
+  } catch (error) {
+    if (await stillConnector({ tabId: tab.id, url }).catch(() => false)) {
+      await chrome.tabs.remove(tab.id).catch(() => {});
+    }
+    throw error;
   }
-  await waitForTabComplete(tab.id);
-  connectorTab = { windowId: win.id, tabId: tab.id };
+  connectorTab = { tabId: tab.id, url };
   return connectorTab;
 }
 
@@ -388,7 +373,7 @@ async function closeConnectorTab(): Promise<void> {
   failConnectorInFlight(CONNECTOR_CLOSED);
   if (!tab) return;
   try {
-    await chrome.windows.remove(tab.windowId);
+    if (await stillConnector(tab)) await chrome.tabs.remove(tab.tabId);
   } catch {
     /* already closed */
   }
@@ -458,31 +443,22 @@ async function requestExternalWalletViaConnector(message: any): Promise<BridgeRe
     `external-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const payload = { type: "EXTERNAL_WALLET_PAGE_REQUEST", requestId, request: message.request };
   await chrome.alarms.clear(connectorIdleAlarmName);
-  // Refocus the connector window before each bridge call. The
-  // external wallet's confirmation UI (Xverse / UniSat)
-  // mounts inside the connector page; if the window is in the
-  // background the prompt is invisible to the user, which presents
-  // as a silent hang while we wait for a response.
-  try {
-    await chrome.windows.update(target.windowId, { focused: true, drawAttention: true });
-  } catch {
-    /* window may have been closed between ensureConnectorTab and now */
-  }
+  await chrome.tabs.update(target.tabId, { active: true });
   const closed = new Promise<BridgeResponse>((resolve) => connectorInFlight.set(requestId, resolve));
   try {
     return await Promise.race([
       sendToConnector(target, payload).catch((err): BridgeResponse => {
         // Closing the window tears down the message port; report that, not the port error.
         // Chrome often rejects `tabs.sendMessage` with a closed-channel error before
-        // `windows.onRemoved` fires and clears `connectorTab`.
+        // `tabs.onRemoved` fires and clears `connectorTab`.
         const msg = String(err?.message ?? "");
         if (
-          connectorTab?.windowId !== target.windowId ||
+          connectorTab?.tabId !== target.tabId ||
           msg.includes("No tab with id") ||
           msg.includes("message channel closed") ||
           msg.includes("message port closed")
         ) {
-          if (connectorTab?.windowId === target.windowId) connectorTab = null;
+          if (connectorTab?.tabId === target.tabId) connectorTab = null;
           return CONNECTOR_CLOSED;
         }
         throw err;
@@ -512,30 +488,16 @@ async function relinkExternalAddresses(accountId: string): Promise<BridgeRespons
   return { success: true, data: null };
 }
 
-/**
- * Reject every still-pending dapp request that originated from a window
- * we're about to close. Called both on chrome.windows.onRemoved and on
- * the alarms-based GC sweep.
- */
-/** How long the "Approved" checkmark stays up before the prompt window closes. */
 const APPROVAL_DISMISS_MS = 1_500;
 
-/**
- * Close a window we opened. `window.close()` from the page is a no-op
- * on Brave for these windows, so the service worker removes it.
- * Already-closed ids reject; that's fine.
- */
-function closeOwnedWindow(windowId: number | undefined, delayMs = 0): void {
-  if (typeof windowId !== "number" || windowId < 0 || !chrome.windows?.remove) return;
-  const run = () => {
-    void Promise.resolve()
-      .then(() => chrome.windows.remove(windowId))
-      .catch(() => {
-        /* already closed */
-      });
+function closeApproval(req: PendingRequest, delayMs = 0): void {
+  const id = req.approvalTabId;
+  if (id === undefined) return;
+  const close = async () => {
+    if (await isApprovalTab(req)) await chrome.tabs.remove(id);
   };
-  if (delayMs > 0) setTimeout(run, delayMs);
-  else run();
+  if (delayMs) setTimeout(() => void close().catch(() => {}), delayMs);
+  else void close().catch(() => {});
 }
 
 /** A transfer that `claimId` isn't reporting on, and that may have been sent. */
@@ -551,7 +513,7 @@ async function refundUnsigned(claim: PendingRequest["inFlight"]): Promise<void> 
 }
 
 async function rejectAndCleanup(
-  requestId: string,
+  requestId: string | { approvalTabId: number },
   reason: string,
   opts: {
     closeWindow?: boolean;
@@ -578,7 +540,7 @@ async function rejectAndCleanup(
   );
   // Pending is gone before the window closes, so onRemoved does not
   // deliver a second rejection.
-  if (opts.closeWindow !== false) closeOwnedWindow(pending.windowId);
+  if (opts.closeWindow !== false) closeApproval(pending);
   await refundUnsigned(pending.inFlight);
   return true;
 }
@@ -590,18 +552,13 @@ function rejectIfOverdue(requestId: string): Promise<boolean> {
   });
 }
 
-async function windowExists(windowId: number): Promise<boolean> {
+async function focusTab(tabId: number): Promise<boolean> {
   try {
-    await chrome.windows.get(windowId);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function focusWindow(windowId: number): Promise<boolean> {
-  try {
-    await chrome.windows.update(windowId, { focused: true });
+    const tab = await chrome.tabs.update(tabId, { active: true });
+    // The approval has its own window, which may be behind the browser's.
+    if (tab?.windowId !== undefined) {
+      await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
+    }
     return true;
   } catch {
     return false;
@@ -617,7 +574,9 @@ async function sweepPendingRequestsOnBoot(): Promise<void> {
   await pendingRequestsStore.dropLegacyMap();
   for (const req of await pendingRequestsStore.list()) {
     if (await rejectIfOverdue(req.id)) continue;
-    if (typeof req.windowId === "number" && !(await windowExists(req.windowId))) {
+    if (req.toolbarBound && !(await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.POPUP] })).length) {
+      await rejectAndCleanup(req.id, "User rejected the request");
+    } else if (req.approvalTabId !== undefined && !(await isApprovalTab(req))) {
       await rejectAndCleanup(req.id, "User rejected the request");
     }
   }
@@ -637,28 +596,14 @@ export default defineBackground(() => {
     invalidatePrimeReads();
     if (!unlocked) {
       primeFunding.wipe();
-      void clearPrimeBadge();
+      void clearPrimeBadge(sharedBadgeAction);
     }
   });
-  void clearPrimeBadge();
+  void clearPrimeBadge(sharedBadgeAction);
+  startApprovalBadge(() => void refreshPrimeBadgeNow());
   walletStore.initialize();
   syncOpenAsFromStorage();
 
-  chrome.action.onClicked.addListener(() => {
-    // Synchronous: the click already blurred the wallet window. The
-    // in-memory flag is set before the listener yields, so the blur
-    // check cannot dismiss the window and have us open a second one.
-    const suppressed = suppressWalletAutoClose();
-    void (async () => {
-      await suppressed;
-      const saved = await readOpenAsPreference();
-      const mode = saved ?? (await walletStore.getState()).openAs;
-      if (mode === "sidepanel") return;
-      await openOrFocusWalletWindow();
-    })().catch((err) => {
-      console.warn("[arch-wallet] could not open wallet window", err);
-    });
-  });
   // Not clearAll(): a worker restarted by the user's click on Approve,
   // or by the Approve window closing, must still find its request.
   void sweepPendingRequestsOnBoot().catch(() => undefined);
@@ -727,21 +672,31 @@ export default defineBackground(() => {
     });
   }
 
-  if (chrome.windows?.onRemoved) {
-    chrome.windows.onRemoved.addListener(async (windowId) => {
-      void forgetWalletWindowId(windowId);
-      if (connectorTab && connectorTab.windowId === windowId) {
-        connectorTab = null;
-        failConnectorInFlight(CONNECTOR_CLOSED);
-      }
-      const all = await pendingRequestsStore.list();
-      for (const req of all) {
-        if (req.windowId === windowId) {
-          await rejectAndCleanup(req.id, "User rejected the request");
-        }
-      }
+  chrome.tabs.onRemoved?.addListener(async (tabId) => {
+    if (connectorTab?.tabId === tabId) {
+      connectorTab = null;
+      failConnectorInFlight(CONNECTOR_CLOSED);
+    }
+    await rejectAndCleanup({ approvalTabId: tabId }, "User rejected the request", { closeWindow: false });
+  });
+
+  chrome.runtime.onConnect?.addListener((port) => {
+    const sender = port.sender;
+    if (!port.name.startsWith(APPROVAL_PORT)) return;
+    if (!sender || !isInternalUiSender(sender) || signingContext(sender) !== "toolbar") {
+      port.disconnect();
+      return;
+    }
+    const id = port.name.slice(APPROVAL_PORT.length);
+    const dismiss = () => rejectAndCleanup(id, "User rejected the request", {
+      onlyIf: (req) => req.toolbarWindowId !== undefined,
     });
-  }
+    port.onDisconnect.addListener(() => void dismiss());
+    void pendingRequestsStore.bindToolbar(id).then((bound) => {
+      if (bound) port.postMessage("ready");
+      else port.disconnect();
+    }).catch(dismiss);
+  });
 
   chrome.runtime.onMessage.addListener(
     (message: any, sender, sendResponse: (r: any) => void) => {
@@ -764,7 +719,7 @@ export default defineBackground(() => {
       // from a content script. `isInternalUiSender` enforces that.
 
       if (message?.type === VAULT_MESSAGE) {
-        answerVaultRequest(message, isInternalUiSender(sender), sender.tab?.windowId)
+        answerVaultRequest(message, isInternalUiSender(sender), signingContext(sender))
           .then(sendResponse)
           .catch((err) => sendResponse({ ok: false, error: errorToMessage(err) }));
         return true;
@@ -832,7 +787,7 @@ export default defineBackground(() => {
         }
         (async () => {
           if (!(await keystore.isUnlocked())) {
-            await clearPrimeBadge();
+            await clearPrimeBadge(sharedBadgeAction);
             return { ok: false, error: "Wallet locked" };
           }
           const state = await walletStore.getState();
@@ -861,8 +816,8 @@ export default defineBackground(() => {
           return false;
         }
         // A window opened for a site's request may only sign within that site's spend caps.
-        signFromWindow(
-          sender.tab?.windowId,
+        signFromContext(
+          signingContext(sender),
           () => primeFunding.answer(message),
           (response) => response.ok && message.method === "confirm",
         )
@@ -889,7 +844,7 @@ export default defineBackground(() => {
         }
         const run = () => requestExternalWalletViaConnector(message);
         (isSigningBridgeMethod(message.request?.method)
-          ? signFromWindow(sender.tab?.windowId, run, (response) => response.success)
+          ? signFromContext(signingContext(sender), run, (response) => response.success)
           : run()
         )
           .then(sendResponse)
@@ -928,38 +883,6 @@ export default defineBackground(() => {
           return false;
         }
         closeConnectorTab().finally(() => sendResponse({ ok: true }));
-        return true;
-      }
-
-      // Brave ignores window.close() on windows we created. The page
-      // asks us to remove its own window; the id comes from the sender,
-      // not the message body.
-      if (message?.type === SHOULD_CLOSE_WALLET_WINDOW_MESSAGE) {
-        if (!isInternalUiSender(sender)) {
-          sendResponse({ close: false });
-          return false;
-        }
-        walletDismissAllowed().then(
-          (close) => sendResponse({ close }),
-          () => sendResponse({ close: false }),
-        );
-        return true;
-      }
-
-      if (message?.type === CLOSE_THIS_WINDOW_MESSAGE) {
-        if (!isInternalUiSender(sender)) {
-          sendResponse({ ok: false, error: "Not authorized" });
-          return false;
-        }
-        const windowId = sender.tab?.windowId;
-        if (typeof windowId !== "number") {
-          sendResponse({ ok: false, error: "No window" });
-          return false;
-        }
-        void Promise.resolve()
-          .then(() => chrome.windows.remove(windowId))
-          .then(() => sendResponse({ ok: true }))
-          .catch(() => sendResponse({ ok: false }));
         return true;
       }
 
@@ -1016,7 +939,7 @@ export default defineBackground(() => {
               success: true,
               data: message.account && { ...message.account, network },
             });
-            closeOwnedWindow(pending.windowId, APPROVAL_DISMISS_MS);
+            closeApproval(pending, APPROVAL_DISMISS_MS);
             sendResponse({ ok: true });
           } catch (err) {
             const reason = err instanceof Error ? err.message : "Failed to connect site";
@@ -1055,7 +978,7 @@ export default defineBackground(() => {
           });
           // `keepOpen`: the window is following a submitted transfer and
           // closes itself (or the user closes it) once that resolves.
-          if (message.keepOpen !== true) closeOwnedWindow(pending.windowId, APPROVAL_DISMISS_MS);
+          if (message.keepOpen !== true) closeApproval(pending, APPROVAL_DISMISS_MS);
           sendResponse({ ok: true });
         })().catch(() => sendResponse({ ok: false, error: "Could not deliver the approval" }));
         return true;
@@ -1110,50 +1033,17 @@ export default defineBackground(() => {
     }
   });
 
-  async function openApprovalPopup(req: PendingRequest): Promise<number | undefined> {
-    const url = chrome.runtime.getURL(`/popup.html#/approve/${req.id}`);
-    const bounds = await readPopupBounds();
-    const win = await chrome.windows.create({
-      url,
-      type: "popup",
-      width: bounds.width,
-      height: bounds.height,
-      focused: true,
-    });
-    return win?.id;
-  }
-
-  /**
-   * Store the request, then open its Approve window. Stored first so
-   * the page never asks for a request that isn't there yet.
-   */
-  async function storeAndOpenApproval(req: PendingRequest): Promise<void> {
-    const saved = await pendingRequestsStore.set(req);
-    if (!saved) {
-      throw new Error("Could not store pending request");
-    }
-    let windowId: number | undefined;
-    try {
-      windowId = await openApprovalPopup(req);
-    } catch (err) {
-      await pendingRequestsStore.remove(req.id);
-      throw err;
-    }
-    if (typeof windowId !== "number") return;
-    const stored = await pendingRequestsStore.update(req.id, { windowId });
-    if (!stored) {
-      // Answered while the window was opening (lock, GC).
-      closeOwnedWindow(windowId);
-    } else if (!(await windowExists(windowId))) {
-      // Closed before onRemoved could match it to this request.
-      await rejectAndCleanup(req.id, "User rejected the request");
-    }
+  async function storeAndOpenApproval(req: PendingRequest) {
+    const unlocked = !req.siteCheckDeferred && (await keystore.isUnlocked());
+    const signer = unlocked && req.type !== "CONNECT" ? await walletStore.getAccountForOrigin(req.origin) : null;
+    const sessionLive = !!signer && (await liveSession(signer.id, APPROVAL_SESSION_SPARE_MS)) !== null;
+    await presentApproval(req, approvalNeedsWindow(req.type, unlocked, signer, sessionLive));
   }
 
   const connectRequests = createConnectRequests({
     store: pendingRequestsStore,
     openApproval: storeAndOpenApproval,
-    focusWindow,
+    focusTab,
   });
 
   async function handleProviderRequest(msg: any, sender: chrome.runtime.MessageSender) {
@@ -1277,6 +1167,9 @@ export default defineBackground(() => {
                 "SIGN_ARCH_MESSAGE_HASH requires payload.messageHashHex = 64 lowercase hex chars (32-byte hash)",
             };
           }
+          const messageHex = (msg as any).payload.messageHex;
+          const mismatch = messageHex === undefined ? null : archMessageMismatch(messageHex, hex);
+          if (mismatch) return { id: msg.id, success: false, error: `SIGN_ARCH_MESSAGE_HASH refused. ${mismatch}` };
         }
         if (msg.type === "SEND_TRANSFER" && parseU64DecimalString((msg as any).payload?.lamports) === null) {
           return {
@@ -1330,7 +1223,7 @@ export default defineBackground(() => {
           createdAt: Date.now(),
           sourceTabId,
           // UI-only hint; the background NEVER acts on this flag
-          // (popup is always opened above via `openApprovalPopup`).
+          // The approval is displayed by storeAndOpenApproval.
           autoApproveAllowed: !!allowsAuto,
           siteCheckDeferred: access === "connected-locked",
         };

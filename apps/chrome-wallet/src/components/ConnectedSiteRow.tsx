@@ -5,7 +5,7 @@
  *   - Five capability toggles mirroring the SitePermissions struct:
  *     read state, sign message, sign Arch hash, send transfer,
  *     sign PSBT.
- *   - Daily spend caps in ARCH (stored as lamports) and sats. Empty
+ *   - Daily spend caps in ARCH (stored as lamports) and BTC (stored as sats). Empty
  *     input means "no cap". A typed cap of 0 is honored as a kill
  *     switch. The service worker enforces them (spend-policy.ts).
  *   - Disconnect button -- final escape hatch when the user wants
@@ -23,6 +23,8 @@ import type { ConnectedSite, SiteCapabilities, SitePermissions, SiteSpendingCaps
 import { DEFAULT_SITE_PERMISSIONS } from "../state/types";
 import { walletStore } from "../state/wallet-store";
 import SpendCapField from "./SpendCapField";
+import { ARCH_DECIMALS, BTC_DECIMALS } from "../utils/amount-display";
+import { rawTokenAmountToInput } from "../utils/send-amounts";
 
 interface Props {
   origin: string;
@@ -30,39 +32,19 @@ interface Props {
   onDisconnect: (origin: string) => Promise<void> | void;
 }
 
-const LAMPORTS_PER_ARCH = 1_000_000_000;
-
-function lamportsToArchString(lamports: number | undefined): string {
-  if (lamports === undefined || lamports === null) return "";
-  // Display with up to 9 decimals, trimming trailing zeros. We never
-  // toFixed because lamports values can be exact powers of ten that
-  // shouldn't display as "1.000000000".
-  const whole = Math.floor(lamports / LAMPORTS_PER_ARCH);
-  const frac = lamports % LAMPORTS_PER_ARCH;
-  if (frac === 0) return whole.toString();
-  const fracStr = frac.toString().padStart(9, "0").replace(/0+$/, "");
-  return `${whole}.${fracStr}`;
+function capText(units: number | undefined, decimals: number): string {
+  return units === undefined || units === null ? "" : rawTokenAmountToInput(String(units), decimals);
 }
 
-/** An empty input means "no cap". Throws on anything but a non-negative ARCH amount. */
-function parseArchCap(text: string): number | undefined {
+/** An empty input means "no cap". Throws on anything but a non-negative amount. */
+function parseCap(text: string, decimals: number, invalid: string): number | undefined {
   const trimmed = text.trim();
   if (!trimmed) return undefined;
-  const [whole, frac = ""] = trimmed.split(".");
-  const lamports = Number(whole + frac.padEnd(9, "0"));
-  if (!/^\d+(\.\d{0,9})?$/.test(trimmed) || !Number.isSafeInteger(lamports)) {
-    throw new Error("Enter an ARCH amount up to 9,000,000, or leave blank for no cap.");
-  }
-  return lamports;
-}
-
-function parseSatsCap(text: string): number | undefined {
-  const trimmed = text.trim();
-  if (!trimmed) return undefined;
-  if (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(Number(trimmed))) {
-    throw new Error("Enter a whole satoshi amount, or leave blank for no cap.");
-  }
-  return Number(trimmed);
+  const match = /^(\d+)(?:\.(\d*))?$/.exec(trimmed);
+  const frac = match?.[2] ?? "";
+  const units = Number((match?.[1] ?? "") + frac.padEnd(decimals, "0"));
+  if (!match || frac.length > decimals || !Number.isSafeInteger(units)) throw new Error(invalid);
+  return units;
 }
 
 const CAPABILITY_TOGGLES: Array<{
@@ -72,30 +54,30 @@ const CAPABILITY_TOGGLES: Array<{
 }> = [
   {
     key: "readState",
-    label: "Read state",
-    description: "getAccount / getBalance — never signs.",
+    label: "See your address and balance",
+    description: "Without asking each time. Never signs anything.",
   },
   {
     key: "signMessage",
     label: "Auto-sign messages",
-    description: "Auto-approves Sign Message + SIWA challenges.",
+    description: "Includes requests to sign in to the site.",
   },
   {
     key: "signArchMessageHash",
-    label: "Auto-sign Arch message hash",
-    description: "Auto-approves raw 32-byte hash sign requests.",
+    label: "Auto-sign Arch transactions",
+    description: "Includes ones the wallet can't read. Only for sites you fully trust.",
   },
   {
     key: "sendTransfer",
     label: "Auto-approve transfers",
     description:
-      "ARCH + APL token transfers. The daily caps below still apply.",
+      "ARCH and token transfers. The daily caps below still apply.",
   },
   {
     key: "signPsbt",
-    label: "Auto-sign PSBTs",
+    label: "Auto-sign Bitcoin transactions",
     description:
-      "PSBT signing. The large-outflow gate still asks for confirmation when the spend exceeds the wallet's safety threshold.",
+      "The wallet still asks you to confirm large amounts.",
   },
 ];
 
@@ -116,12 +98,7 @@ export function ConnectedSiteRow({ origin, site, onDisconnect }: Props) {
     walletStore.setSiteSpendingCaps(origin, caps, password);
 
   return (
-    <div
-      style={{
-        padding: "8px 0",
-        borderBottom: "1px solid var(--border-primary)",
-      }}
-    >
+    <div className="connected-site">
       <div
         style={{
           display: "flex",
@@ -135,24 +112,16 @@ export function ConnectedSiteRow({ origin, site, onDisconnect }: Props) {
             target="_blank"
             rel="noopener noreferrer"
             style={{
-              fontSize: 13,
-              fontWeight: 500,
-              color: "var(--color-primary-text)",
+              fontSize: 14,
+              fontWeight: 600,
+              color: "var(--text-primary)",
               textDecoration: "none",
               overflowWrap: "anywhere",
             }}
           >
             {site.name || origin} {"\u2197"}
           </a>
-          <div
-            style={{
-              fontSize: 11,
-              color: "var(--text-muted)",
-              overflowWrap: "anywhere",
-            }}
-          >
-            {origin}
-          </div>
+          {site.name && site.name !== origin && <div className="asset-sub">{origin}</div>}
         </div>
         <div style={{ display: "flex", gap: 6 }}>
           <button
@@ -165,7 +134,7 @@ export function ConnectedSiteRow({ origin, site, onDisconnect }: Props) {
           </button>
           <button
             type="button"
-            className="btn btn-sm btn-danger"
+            className="btn btn-sm btn-secondary connected-site-remove"
             onClick={() => onDisconnect(origin)}
           >
             Disconnect
@@ -184,7 +153,7 @@ export function ConnectedSiteRow({ origin, site, onDisconnect }: Props) {
           }}
         >
           <div style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 8 }}>
-            Capabilities — what this site can do without prompting.
+            What this site can do without asking you.
           </div>
           {CAPABILITY_TOGGLES.map((t) => (
             <div
@@ -220,7 +189,7 @@ export function ConnectedSiteRow({ origin, site, onDisconnect }: Props) {
                   }
                 />
                 <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                  {permissions[t.key] ? "Auto" : "Prompt"}
+                  {permissions[t.key] ? "Auto" : "Ask"}
                 </span>
               </label>
             </div>
@@ -231,17 +200,19 @@ export function ConnectedSiteRow({ origin, site, onDisconnect }: Props) {
             description="ARCH transfers from this site are refused once they exceed the cap within 24 hours. Leave blank for no cap; set to 0 to block them all."
             unit="ARCH"
             inputMode="decimal"
-            value={lamportsToArchString(permissions.spendingLimitSatsPerDay)}
-            parse={parseArchCap}
+            value={capText(permissions.spendingLimitSatsPerDay, ARCH_DECIMALS)}
+            parse={(text) =>
+              parseCap(text, ARCH_DECIMALS, "Enter an ARCH amount up to 9,000,000, or leave blank for no cap.")
+            }
             onSave={(cap, password) => saveCaps({ spendingLimitSatsPerDay: cap }, password)}
           />
           <SpendCapField
             title="Daily Bitcoin spend cap"
-            description="Bitcoin transactions (PSBTs) from this site are refused once they exceed the cap within 24 hours, fees included."
-            unit="sats"
-            inputMode="numeric"
-            value={permissions.btcSpendingLimitSatsPerDay?.toString() ?? ""}
-            parse={parseSatsCap}
+            description="Bitcoin transactions from this site are refused once they exceed the cap within 24 hours, fees included."
+            unit="BTC"
+            inputMode="decimal"
+            value={capText(permissions.btcSpendingLimitSatsPerDay, BTC_DECIMALS)}
+            parse={(text) => parseCap(text, BTC_DECIMALS, "Enter a BTC amount, or leave blank for no cap.")}
             onSave={(cap, password) => saveCaps({ btcSpendingLimitSatsPerDay: cap }, password)}
           />
           <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 10 }}>

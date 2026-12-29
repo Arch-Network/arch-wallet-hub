@@ -18,6 +18,8 @@ import {
 } from "./harness";
 
 const TESTNET_ADDRESS = "tb1p8wpt9v4frpf3tkn0srd97pksgsxc5hs52lafxwru9kgeephvs7rqlqt9zj";
+// What the second phrase below derives.
+const SECOND_TESTNET_ADDRESS = "tb1p9y6pr3ec7jfdg6aaa282eu6pxn630ujlmkuwzvmdc6lam3t7dy7qrvhl3c";
 
 const account = (id: string, label: string, btcAddress: string) => ({
   id,
@@ -40,7 +42,7 @@ const WALLET = {
   activeAccountId: "first",
   accounts: [
     account("first", "First", TESTNET_ADDRESS),
-    account("second", "Second", "tb1prmkx3hvhttcga8z0n28jalzca0wemn8fp5gaj5lncw6cy4lcrnnszpve2m"),
+    account("second", "Second", SECOND_TESTNET_ADDRESS),
   ],
   localSeeds: {
     first: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
@@ -156,6 +158,34 @@ test.describe("Dapp events", () => {
       await expectHeard([["unlock", null]]);
 
       expect(await everythingHeard(stranger)).toEqual([[], []]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("connecting with another account makes it the active one, which the page can then use", async () => {
+    const context = await launchExtension();
+    try {
+      const wallet = await openWallet(context, WALLET);
+      const dapp = await openDapp(context);
+      await listen(dapp);
+
+      const opened = context.waitForEvent("page");
+      const connecting = dapp.evaluate(() => (window as any).arch.connect());
+      const approve = await opened;
+      await approve.locator("select").selectOption("second");
+      await expect(approve.getByText("Your wallet will switch to Second.")).toBeVisible();
+      await approve.getByRole("button", { name: "Approve" }).click();
+
+      expect(await connecting).toMatchObject({ address: SECOND_TESTNET_ADDRESS });
+      await expectations(dapp)([["accountChanged", SECOND_TESTNET_ADDRESS]]);
+      await expect(wallet.locator(".account-switcher-btn")).toContainText("Second");
+
+      const signing = context.waitForEvent("page");
+      await dapp.evaluate(() => {
+        void (window as any).arch.signMessage("hello").catch(() => {});
+      });
+      await expect((await signing).locator(".approve-signer-name")).toHaveText("Second");
     } finally {
       await context.close();
     }

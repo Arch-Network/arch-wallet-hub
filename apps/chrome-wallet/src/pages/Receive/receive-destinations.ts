@@ -39,7 +39,7 @@ export function receiveDestinations(
         address: payment,
         network: btcNetwork,
         accepts: "BTC, Ordinals, and Runes",
-        note: "This one address receives BTC, Ordinals, and Runes for this account.",
+        note: "All three use one address for this account.",
       }
     : {
         id: "btc",
@@ -50,7 +50,7 @@ export function receiveDestinations(
         accepts: "BTC",
         note:
           payment && payment !== identity
-            ? `Spend BTC received here in ${signerLabel}. Arch Wallet sends BTC from your Taproot address.`
+            ? `BTC received here can only be sent from ${signerLabel}. Arch Wallet sends BTC from another address.`
             : undefined,
       };
 
@@ -65,7 +65,7 @@ export function receiveDestinations(
       accepts: "Ordinals and Runes",
     });
   }
-  destinations.push({
+  destinations.unshift({
     id: "arch",
     tabLabel: "Arch",
     title: "Arch address",

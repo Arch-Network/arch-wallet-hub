@@ -10,7 +10,7 @@
  *           until icons and copy land).
  */
 
-import { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { useParams } from "react-router-dom";
 import { computeDisplayHash } from "@arch-network/wallet-hub-sdk";
 import { useWallet } from "../../hooks/useWallet";
@@ -28,9 +28,10 @@ import {
 } from "../../utils/arch-rpc";
 import { getIndexer } from "../../utils/indexer";
 import { deriveAssociatedTokenAddress } from "../../utils/associated-token";
-import BlindSignWarning from "../../components/Approve/BlindSignWarning";
+import BlindSignWarning, { type SigningRisk } from "../../components/Approve/BlindSignWarning";
 import DappHeader from "../../components/Approve/DappHeader";
 import SpendCapNotice from "../../components/Approve/SpendCapNotice";
+import AccountAvatar from "../../components/AccountAvatar";
 import TransferSummary, { AddressText } from "../../components/Approve/TransferSummary";
 import {
   ARCH_DECIMALS,
@@ -68,6 +69,10 @@ import { isExternalAccount, isWatchAccount, type NetworkId, type WalletAccount }
 import { getExternalWalletAdapter } from "../../wallets/external-wallets";
 import { signerInfo, supports } from "../../wallets/capabilities";
 import { signArchMessageHashWithExternalWallet } from "../../utils/external-arch-message-hash";
+import { archMessageMismatch } from "../../prime/arch-message";
+import { networkRuns } from "../../utils/arch-tx-network";
+import { previewArchMessage, type ArchTxPreview } from "../../utils/arch-tx-preview";
+import ArchTxPreviewCard from "../../components/Approve/ArchTxPreviewCard";
 import { extractSchnorrHexFromWalletSignature } from "../../utils/bip322-witness";
 import { buildSessionSigner } from "../../utils/hub-session";
 import { hubSignerForAccount } from "../../utils/hub-signer";
@@ -248,7 +253,7 @@ function MessageSummary({ payload, origin }: { payload: any; origin: string }) {
 
       {summary.kind === "json" && (
         <>
-          <div className="input-label">Structured payload</div>
+          <div className="input-label">Message contents</div>
           <pre style={{ background: "var(--bg-secondary)", padding: 8, borderRadius: 6, fontSize: 11, overflowX: "auto" }}>
             {JSON.stringify(summary.json, null, 2)}
           </pre>
@@ -356,31 +361,41 @@ function MessageSummary({ payload, origin }: { payload: any; origin: string }) {
   );
 }
 
-/**
- * Render the approval card for SIGN_ARCH_MESSAGE_HASH.
- *
- * This is always a blind-sign from the wallet's perspective: we hold
- * a 32-byte transaction-message hash with no decoded instructions to
- * preview. The dapp is responsible for showing a human-readable
- * preview in its own UI; the user's job here is to confirm (a) the
- * dapp origin in the header above and (b) that the hash shown here
- * matches what the dapp claims to be signing.
- *
- * Linked external accounts sign via their source wallet's BIP-322
- * `signMessage`, so Approve opens a second confirmation there.
- */
+/** The hash being signed, under the preview when there is one. */
 function ArchMessageHashSummary({
   payload,
   account,
+  previewed,
 }: {
   payload: any;
   account: WalletAccount | null | undefined;
+  previewed: boolean;
 }) {
-  const messageHashHex: string = payload?.messageHashHex ?? "";
   const externalLabel =
     account && isExternalAccount(account)
       ? getExternalWalletAdapter(account.externalProvider).label
       : null;
+  const hash = (
+    <div className="mono" style={{ wordBreak: "break-all", fontSize: 11, lineHeight: 1.4 }}>
+      {payload?.messageHashHex ?? ""}
+    </div>
+  );
+  const externalNote = externalLabel ? (
+    <div className="approve-risk approve-risk-warn" style={{ marginBottom: 8 }}>
+      Approving will open {externalLabel} to confirm this signature.
+    </div>
+  ) : null;
+  if (previewed) {
+    return (
+      <>
+        {externalNote}
+        <details className="tx-hash">
+          <summary>Transaction hash</summary>
+          {hash}
+        </details>
+      </>
+    );
+  }
   return (
     <div className="card">
       <div style={{ marginBottom: 8 }}>
@@ -389,24 +404,14 @@ function ArchMessageHashSummary({
       </div>
 
       <div className="approve-risk approve-risk-warn" style={{ marginBottom: 8 }}>
-        Verify the hash matches the preview shown by the dapp before approving.
+        This site sent only the transaction&apos;s hash, so the wallet can&apos;t show what it does. Check that the
+        hash matches the one the site shows.
       </div>
 
-      {externalLabel ? (
-        <div className="approve-risk approve-risk-warn" style={{ marginBottom: 8 }}>
-          Approving will open {externalLabel} to confirm this signature.
-        </div>
-      ) : null}
+      {externalNote}
 
-      <div>
-        <div className="input-label">Transaction message hash</div>
-        <div
-          className="mono"
-          style={{ wordBreak: "break-all", fontSize: 11, lineHeight: 1.4 }}
-        >
-          {messageHashHex}
-        </div>
-      </div>
+      <div className="input-label">Transaction hash</div>
+      {hash}
     </div>
   );
 }
@@ -473,15 +478,15 @@ function ArchBalanceCard({
   if (gate.state === "loading") {
     return (
       <div className="card" style={{ marginTop: 8 }}>
-        <div className="input-label">Pre-flight balance</div>
-        <div style={{ fontSize: 12, opacity: 0.7 }}>Checking on-chain balance...</div>
+        <div className="input-label">Your balance</div>
+        <div style={{ fontSize: 12, opacity: 0.7 }}>Checking your balance…</div>
       </div>
     );
   }
   if (gate.state === "invalid-amount" || gate.state === "fee-unknown") {
     return (
       <div className="card" style={{ marginTop: 8 }}>
-        <div className="input-label">Pre-flight balance</div>
+        <div className="input-label">Your balance</div>
         <div className="approve-risk approve-risk-danger">
           {gate.state === "invalid-amount" ? INVALID_AMOUNT_MESSAGE : ARCH_FEE_UNKNOWN_MESSAGE}
         </div>
@@ -498,7 +503,7 @@ function ArchBalanceCard({
       {gate.state === "ok" && gate.recipientUnverified && (
         <div className="approve-risk approve-risk-warn" style={{ marginTop: 6 }}>
           Couldn&apos;t read the recipient&apos;s balance. If its account is empty, a send under{" "}
-          {MIN_WALLET_BALANCE_LAMPORTS.toString()} lamports will fail on chain.
+          {archFeeText(MIN_WALLET_BALANCE_LAMPORTS)} will fail.
         </div>
       )}
     </>
@@ -506,9 +511,9 @@ function ArchBalanceCard({
   if (gate.snapshot.kind === "not_found") {
     return (
       <div className="card" style={{ marginTop: 8 }}>
-        <div className="input-label">Pre-flight balance</div>
+        <div className="input-label">Your balance</div>
         <div style={{ fontSize: 12, opacity: 0.85 }}>
-          No on-chain balance found for this account yet. If it&apos;s a fresh
+          No ARCH found in this account yet. If it&apos;s a fresh
           wallet, the transfer may fail until it&apos;s funded.
         </div>
         {notices}
@@ -518,7 +523,7 @@ function ArchBalanceCard({
   if (gate.snapshot.kind === "error") {
     return (
       <div className="card" style={{ marginTop: 8 }}>
-        <div className="input-label">Pre-flight balance</div>
+        <div className="input-label">Your balance</div>
         <div className="approve-risk approve-risk-warn">
           Could not check current balance ({gate.snapshot.reason}). Proceed
           with caution.
@@ -530,7 +535,7 @@ function ArchBalanceCard({
   const current = gate.snapshot.lamports;
   return (
     <div className="card" style={{ marginTop: 8 }}>
-      <div className="input-label">Pre-flight balance</div>
+      <div className="input-label">Your balance</div>
       <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginTop: 4 }}>
         <span>Current</span>
         <span className="mono">{formatArch(current.toString())}</span>
@@ -573,12 +578,12 @@ function ArchBalanceCard({
 }
 
 function archGateBlockedMessage(gate: Extract<ArchBalanceGate, { state: "blocked" }>): string {
-  const min = `${MIN_WALLET_BALANCE_LAMPORTS.toString()} lamports`;
+  const min = archFeeText(MIN_WALLET_BALANCE_LAMPORTS);
   if (gate.reason === "sender-dust") {
-    return `This would leave your account with ${gate.dustLamports} lamports; Arch requires 0 or at least ${min}. Refusing to sign.`;
+    return `This would leave your account with ${archFeeText(gate.dustLamports ?? 0n)}. An Arch account must hold nothing or at least ${min}. Refusing to sign.`;
   }
   if (gate.reason === "recipient-dust") {
-    return `This would leave the recipient with ${gate.dustLamports} lamports; Arch requires 0 or at least ${min}. Refusing to sign.`;
+    return `This would leave the recipient with ${archFeeText(gate.dustLamports ?? 0n)}. An Arch account must hold nothing or at least ${min}. Refusing to sign.`;
   }
   const deposit = gate.depositLamports > 0n ? ` + ${archFeeText(gate.depositLamports)} token account deposit` : "";
   return `Insufficient balance: requested ${formatArch(gate.requestedLamports.toString())} + ${archFeeText(gate.feeLamports)} network fee${deposit}, available ${formatArch(gate.availableLamports.toString())}. Refusing to sign.`;
@@ -594,18 +599,18 @@ function TokenBalanceCard({
   meta: KnownTokenMeta | null;
 }) {
   if (gate.state === "loading") {
-    return <div className="card" style={{ marginTop: 8 }}><div className="input-label">Pre-flight token balance</div><div style={{ fontSize: 12, opacity: 0.7 }}>Checking associated token account...</div></div>;
+    return <div className="card" style={{ marginTop: 8 }}><div className="input-label">Your token balance</div><div style={{ fontSize: 12, opacity: 0.7 }}>Checking your balance…</div></div>;
   }
   if (gate.state === "invalid-amount") {
-    return <div className="card" style={{ marginTop: 8 }}><div className="input-label">Pre-flight token balance</div><div className="approve-risk approve-risk-danger">{INVALID_AMOUNT_MESSAGE}</div></div>;
+    return <div className="card" style={{ marginTop: 8 }}><div className="input-label">Your token balance</div><div className="approve-risk approve-risk-danger">{INVALID_AMOUNT_MESSAGE}</div></div>;
   }
   if (gate.snapshot.kind !== "found") {
     return (
       <div className="card" style={{ marginTop: 8 }}>
-        <div className="input-label">Pre-flight token balance</div>
+        <div className="input-label">Your token balance</div>
         <div className="approve-risk approve-risk-warn">
           {gate.snapshot.kind === "not_found"
-            ? "No matching associated token account was found. The transfer may fail."
+            ? "This wallet doesn't seem to hold this token. The transfer may fail."
             : `Could not verify this token balance (${gate.snapshot.reason}). Proceed with caution.`}
         </div>
       </div>
@@ -614,7 +619,7 @@ function TokenBalanceCard({
   const fmt = (raw: bigint) => tokenAmountText(formatTokenAmountDisplay(raw, meta));
   return (
     <div className="card" style={{ marginTop: 8 }}>
-      <div className="input-label">Pre-flight token balance</div>
+      <div className="input-label">Your token balance</div>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, marginTop: 4 }}><span>Current</span><span className="mono" style={{ minWidth: 0, wordBreak: "break-all", textAlign: "right" }}>{fmt(gate.snapshot.amount)}</span></div>
       {requestedAmount !== null && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, marginTop: 2 }}><span>This transfer</span><span className="mono" style={{ minWidth: 0, wordBreak: "break-all", textAlign: "right" }}>- {fmt(requestedAmount)}</span></div>}
       {gate.state === "ok" && gate.postAmount !== null && <div style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 13, marginTop: 4, paddingTop: 4, borderTop: "1px solid var(--border-divider)", fontWeight: 600 }}><span>After</span><span className="mono" style={{ minWidth: 0, wordBreak: "break-all", textAlign: "right" }}>{fmt(gate.postAmount)}</span></div>}
@@ -628,10 +633,10 @@ function archFeeText(lamports: bigint): string {
 }
 
 /** Fee row for a Hub-built Arch transfer; the fee is only the user's when they are `account_keys[0]`. */
-function archFeeRow(fee: ArchFee | null, archAddress: string | undefined, extraNote?: string): { value: string; note?: string } {
+function archFeeRow(fee: ArchFee | null, archAddress: string | undefined, extraNote?: string): { value: string; note?: ReactNode } {
   if (!fee) return { value: "Unknown", note: ARCH_FEE_UNKNOWN_MESSAGE };
   if (fee.feePayer !== archAddress) {
-    return { value: "Not charged to you", note: `Paid by ${truncateAddress(fee.feePayer)}.` };
+    return { value: "Not charged to you", note: <>Paid by <AddressText address={fee.feePayer} /></> };
   }
   return {
     value: archFeeText(fee.feeLamports),
@@ -640,7 +645,7 @@ function archFeeRow(fee: ArchFee | null, archAddress: string | undefined, extraN
 }
 
 function tokenAmountText(display: TokenAmountDisplay): string {
-  return display.kind === "scaled" ? `${display.amount} ${display.symbol}` : `${display.amount} raw units`;
+  return display.kind === "scaled" ? `${display.amount} ${display.symbol}` : `${display.amount} (decimals unknown)`;
 }
 
 function btcText(sats: number): string {
@@ -659,7 +664,7 @@ function PsbtSummaryCard({
     return (
       <div className="card">
         <div className="approve-risk approve-risk-danger" style={{ marginBottom: 8 }}>
-          Could not decode this PSBT: {decodeError}. We will not let you sign it.
+          The wallet can&apos;t read this Bitcoin transaction, so it can&apos;t be signed. ({decodeError})
         </div>
       </div>
     );
@@ -676,7 +681,7 @@ function PsbtSummaryCard({
 
   return (
     <TransferSummary
-      title="Sign Bitcoin transaction (PSBT)"
+      title="Bitcoin transaction"
       amountLabel={isOutflow ? "Leaves your wallet" : "Net change for your wallet"}
       amount={netBtc === null ? null : `${isOutflow || summary.netUserSats === 0 ? "" : "+"}${netBtc}`}
       symbol="BTC"
@@ -686,7 +691,7 @@ function PsbtSummaryCard({
           : "Not verified: some input amounts are missing, so this may be understated."
       }
       recipients={external.map((o) => ({ label: "Sending to", address: o.address, amount: btcText(o.valueSats) }))}
-      fee={summary.exactFee ? { value: btcText(summary.feeSats) } : { value: "Unknown", note: "Some inputs have no prevout amount." }}
+      fee={summary.exactFee ? { value: btcText(summary.feeSats) } : { value: "Unknown", note: "The site left out some of the amounts." }}
     >
       {external.length === 0 && (
         <div className="transfer-note">No outputs go to addresses outside this wallet.</div>
@@ -718,7 +723,7 @@ function PsbtSummaryCard({
 
       {!summary.exactFee && (
         <div className="approve-risk approve-risk-warn" style={{ marginTop: 8 }}>
-          Some inputs are missing prevout amounts. Fee is unknown — proceed with caution.
+          The site left out some of the amounts, so the wallet can&apos;t work out the fee. Only continue if you trust it.
         </div>
       )}
     </TransferSummary>
@@ -728,15 +733,18 @@ function PsbtSummaryCard({
 function AccountPicker({
   accounts,
   selectedId,
+  activeId,
   network,
   onSelect,
 }: {
   accounts: WalletAccount[];
   selectedId: string;
+  activeId: string | null;
   network: NetworkId;
   onSelect: (id: string) => void;
 }) {
   if (accounts.length <= 1) return null;
+  const switchesTo = selectedId === activeId ? undefined : accounts.find((a) => a.id === selectedId);
   return (
     <div style={{ marginBottom: 10 }}>
       <div className="input-label">Connect with</div>
@@ -752,12 +760,17 @@ function AccountPicker({
           </option>
         ))}
       </select>
+      {switchesTo && (
+        <p role="status" style={{ marginTop: 6, fontSize: 12, color: "var(--text-muted)" }}>
+          Your wallet will switch to {switchesTo.label}.
+        </p>
+      )}
     </div>
   );
 }
 
 function identityAddressLabel(account: WalletAccount, network: NetworkId): string {
-  const address = identityAddress(account, network);
+  const address = account.archAddress || identityAddress(account, network);
   return address ? truncateAddress(address, 8) : "not linked on this network";
 }
 
@@ -800,9 +813,15 @@ function ConnectNetworkCard({
           </button>
         )}
       </div>
+      {account?.archAddress && (
+        <div style={{ marginTop: 10 }}>
+          <div className="input-label">Arch address shared with this site</div>
+          <div className="mono" style={{ fontSize: 11, overflowWrap: "anywhere" }}>{account.archAddress}</div>
+        </div>
+      )}
       {previewAddress && (
         <div style={{ marginTop: 10 }}>
-          <div className="input-label">Address this site will see</div>
+          <div className="input-label">Bitcoin address shared with this site</div>
           <div className="mono" style={{ fontSize: 11, wordBreak: "break-all" }}>
             {previewAddress}
           </div>
@@ -940,7 +959,7 @@ export default function Approve() {
   }>(() => {
     if (request?.type !== "SIGN_PSBT") return { summary: null, error: null };
     const psbtPayload: string = (request.payload as any)?.psbt;
-    if (!psbtPayload) return { summary: null, error: "Missing PSBT payload" };
+    if (!psbtPayload) return { summary: null, error: "The site sent no transaction" };
     try {
       return {
         summary: summarizePsbt(
@@ -951,7 +970,7 @@ export default function Approve() {
         error: null,
       };
     } catch (e: any) {
-      return { summary: null, error: e?.message || "Could not decode PSBT" };
+      return { summary: null, error: e?.message || "Unknown format" };
     }
   }, [request, selectedAccount, state.network]);
 
@@ -972,7 +991,7 @@ export default function Approve() {
         inputsToSign: selectPsbtInputsToSign(psbt, selectedAccount.btcAddress, (request.payload as any)?.signInputs),
       };
     } catch (e: any) {
-      return { ok: false, error: e?.message || "Could not check this PSBT" };
+      return { ok: false, error: e?.message || "Could not check this transaction." };
     }
   }, [request, selectedAccount?.btcAddress]);
 
@@ -1016,10 +1035,58 @@ export default function Approve() {
 
   // No origin is exempt, Arch Prime included: code injected there could
   // otherwise get any transaction signed with one ordinary-looking click.
-  const blindSign = useMemo(() => request !== null && isBlindSignRequest(request), [request]);
+  const signsUnread = useMemo(() => request !== null && isBlindSignRequest(request), [request]);
+
+  // A site can send the transaction along with its hash. It is only shown
+  // once it is proven to be the transaction behind the hash being signed.
+  const archTx = useMemo<{ preview: ArchTxPreview | null; refusal: string | null }>(() => {
+    const p = request?.type === "SIGN_ARCH_MESSAGE_HASH" ? (request.payload as any) : null;
+    const archAddress = selectedAccount?.archAddress;
+    if (p?.messageHex === undefined || p?.messageHex === null) return { preview: null, refusal: null };
+    const refusal = archMessageMismatch(p.messageHex, p.messageHashHex);
+    if (refusal || !archAddress) return { preview: null, refusal };
+    try {
+      return { preview: previewArchMessage(p.messageHex, archAddress, state.network), refusal: null };
+    } catch {
+      return { preview: null, refusal: "This isn't a transaction Arch can run." };
+    }
+  }, [request, selectedAccount?.archAddress, state.network]);
+
+  const recentBlockhashHex = archTx.preview?.recentBlockhashHex;
+  const nonceAccount = archTx.preview?.nonceAccount ?? null;
+  const [archTxNetwork, setArchTxNetwork] = useState<{ key: string; has: boolean | null } | null>(null);
+  const archTxNetworkKey = `${state.network}:${nonceAccount}:${recentBlockhashHex}`;
+  const onNetwork = archTxNetwork?.key === archTxNetworkKey ? archTxNetwork.has : undefined;
+  useEffect(() => {
+    if (!recentBlockhashHex) return;
+    let cancelled = false;
+    void networkRuns(state.network, { recentBlockhashHex, nonceAccount }).then((has) => {
+      if (!cancelled) setArchTxNetwork({ key: archTxNetworkKey, has });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [archTxNetworkKey, recentBlockhashHex, nonceAccount, state.network]);
+
+  /** Mainnet is already treated as real funds; Testnet waits to learn that this isn't. */
+  const networkCheckPending = signsUnread && !!archTx.preview && state.network !== "mainnet" && onNetwork === undefined;
+  const signingRisk: SigningRisk | null = !signsUnread
+    ? null
+    : !archTx.preview
+      ? "blind"
+      : !archTx.preview.complete
+        ? "partial"
+        : archTx.preview.dangerous
+          ? "control"
+          : state.network !== "mainnet" && onNetwork !== undefined && !onNetwork
+            ? "network"
+            : null;
+  const blindSign = signingRisk !== null;
+  /** Changes what the warning says, so it has to be accepted again. Mainnet's never does. */
+  const mayBeMainnet = state.network !== "mainnet" && onNetwork !== true;
   useEffect(() => {
     setBlindSignAck(false);
-  }, [requestId, selectedAccount?.id, state.network]);
+  }, [requestId, selectedAccount?.id, state.network, signingRisk, mayBeMainnet]);
 
   // Pre-flight Arch balance check for SEND_TRANSFER. Re-fetches
   // whenever the active account changes; cancellation guard avoids
@@ -1320,11 +1387,15 @@ export default function Approve() {
     // directly. Refuse here too so a UI bug can't produce a confusing
     // session error from deeper in the signing path.
     if (isWatchAccount(selectedAccount)) {
-      setError("Watch-only wallet — cannot sign or send transactions.");
+      setError("Watch-only wallet. Cannot sign or send transactions.");
+      return;
+    }
+    if (archTx.refusal || networkCheckPending) {
+      setError(archTx.refusal ?? "Still checking which network this transaction is for.");
       return;
     }
     if (blindSign && !blindSignAck) {
-      setError("Tick the box to accept the risk of signing something the wallet can't read.");
+      setError("Tick the box to accept the risk first.");
       return;
     }
     if (request.type === "SEND_TOKEN_TRANSFER" && tokenTransferGate?.state === "blocked") {
@@ -1537,7 +1608,7 @@ export default function Approve() {
             : `${formatArch(request.payload.lamports)} ARCH sent via ${hostnameFromOrigin(request.origin) || "dapp"}`;
         void notifyTxBroadcast({
           title: notifTitle,
-          message: confirmed ? notifMessage : `${notifMessage} — confirming`,
+          message: confirmed ? notifMessage : `${notifMessage}. Confirming`,
           ...(outcome.txid || confirmed
             ? { explorerUrl: buildExplorerUrl({ kind: "arch", txid, network: submitNetwork }) }
             : {}),
@@ -1598,11 +1669,11 @@ export default function Approve() {
         const psbtPayload: string = request.payload?.psbt;
         if (!psbtPayload) throw new Error("SIGN_PSBT missing payload.psbt");
         if (isExternalAccount(selectedAccount)) {
-          throw new Error("Raw PSBT signing is not supported for linked external wallets yet. Open the source wallet directly.");
+          throw new Error("Linked wallets can't sign this kind of Bitcoin transaction here yet. Use that wallet directly.");
         }
-        if (!psbtPolicy?.ok) throw new Error(psbtPolicy?.error ?? "This PSBT has not been checked.");
+        if (!psbtPolicy?.ok) throw new Error(psbtPolicy?.error ?? "This transaction has not been checked.");
         if (psbtPrevouts.state !== "ok") {
-          throw new Error("This PSBT's inputs have not been confirmed on the selected network. Refusing to sign.");
+          throw new Error("This transaction hasn't been confirmed for the selected network. Refusing to sign.");
         }
 
         // Same path for both auth methods now: the session-stamped
@@ -1651,7 +1722,7 @@ export default function Approve() {
       approvingRef.current = false;
       setLoading(false);
     }
-  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, blindSign, blindSignAck, tokenTransferGate, archTransferGate, archBalance, archFee, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state, spendCapPassword, setSpendDecision]);
+  }, [request, selectedAccount, requestId, sendApproved, signPsbtLocally, state.network, blindSign, blindSignAck, archTx.refusal, networkCheckPending, tokenTransferGate, archTransferGate, archBalance, archFee, requestedArchLamports, requestedTokenAmount, psbtPolicy, psbtPrevouts.state, spendCapPassword, setSpendDecision]);
 
   const handleOtpReady = useCallback(() => {
     // Session is now open. Drop the bootstrapper and re-attempt the
@@ -1782,7 +1853,7 @@ export default function Approve() {
     selectedAccount && isWatchAccount(selectedAccount)
       ? {
           level: "warn" as const,
-          label: "Watch-only wallet — cannot sign or send transactions. Switch accounts to approve.",
+          label: "Watch-only wallet. Cannot sign or send transactions. Switch accounts to approve.",
         }
       : undefined;
   const psbtSupport =
@@ -1807,6 +1878,12 @@ export default function Approve() {
     requestedTokenAmount === null ? null : formatTokenAmountDisplay(requestedTokenAmount, tokenMeta);
 
   const signer = selectedAccount && signerInfo(selectedAccount);
+  // The address on the chain the request touches: Bitcoin for a PSBT or a
+  // BIP-322 message, Arch for everything else.
+  const signsOnBitcoin = request.type === "SIGN_PSBT" || request.type === "SIGN_MESSAGE";
+  const signerAddress = originAccount?.account
+    ? (!signsOnBitcoin && originAccount.account.archAddress) || identityAddress(originAccount.account, state.network)
+    : null;
   const approveLabel =
     !signer || (request.type === "CONNECT" && signer.canSign)
       ? "Approve"
@@ -1834,12 +1911,17 @@ export default function Approve() {
         )}
 
         {request.type !== "CONNECT" && originAccount?.account && (
-          <div className="card" style={{ marginBottom: 10 }}>
-            <div className="input-label">Signing with</div>
-            <div style={{ fontWeight: 600 }}>{originAccount.account.label}</div>
-            <div className="mono" style={{ fontSize: 11, wordBreak: "break-all" }}>
-              {identityAddress(originAccount.account, state.network) ?? "No address on this network"}
-            </div>
+          <div className="approve-signer">
+            <AccountAvatar id={originAccount.account.id} label={originAccount.account.label} />
+            <span className="approve-signer-copy">
+              <span className="input-label">Signing with</span>
+              <span className="approve-signer-name">{originAccount.account.label}</span>
+              {signerAddress ? (
+                <AddressText address={signerAddress} />
+              ) : (
+                <span className="transfer-note">No address on this network</span>
+              )}
+            </span>
           </div>
         )}
 
@@ -1848,6 +1930,7 @@ export default function Approve() {
             <AccountPicker
               accounts={state.accounts}
               selectedId={selectedAccountId || activeAccount?.id || ""}
+              activeId={activeAccount?.id ?? null}
               network={state.network}
               onSelect={setSelectedAccountId}
             />
@@ -1900,14 +1983,14 @@ export default function Approve() {
         {request.type === "SEND_TOKEN_TRANSFER" && request.payload && (
           <>
             <TransferSummary
-              title="Send APL token"
+              title="Send token"
               amountLabel="You send"
               amount={tokenDisplay?.amount ?? null}
               symbol={tokenDisplay?.kind === "scaled" ? tokenDisplay.symbol : undefined}
-              amountTag={tokenDisplay?.kind === "raw" ? "raw units" : undefined}
+              amountTag={tokenDisplay?.kind === "raw" ? "decimals unknown" : undefined}
               amountNote={
                 tokenDisplay?.kind === "raw"
-                  ? "Unknown token: its decimals and symbol aren't known to this wallet, so the amount is shown unscaled."
+                  ? "The wallet doesn't know this token, so it can't place the decimal point. The real amount may be smaller than it looks."
                   : undefined
               }
               recipients={[
@@ -1935,7 +2018,7 @@ export default function Approve() {
             >
               <div className="transfer-row">
                 <div className="transfer-row-head">
-                  <span className="input-label">Token mint</span>
+                  <span className="input-label">Token address</span>
                   <span className="transfer-row-amount">{tokenMeta ? tokenMeta.name : "Unknown token"}</span>
                 </div>
                 <AddressText address={request.payload.mint} />
@@ -1948,8 +2031,20 @@ export default function Approve() {
           </>
         )}
 
-        {blindSign && (
-          <BlindSignWarning network={state.network} acknowledged={blindSignAck} onAcknowledge={setBlindSignAck} />
+        {archTx.refusal && (
+          <div className="approve-risk approve-risk-danger" style={{ marginBottom: 10 }}>
+            {archTx.refusal} Refusing to sign.
+          </div>
+        )}
+
+        {signingRisk && !archTx.refusal && (
+          <BlindSignWarning
+            risk={signingRisk}
+            network={state.network}
+            networkConfirmed={!mayBeMainnet}
+            acknowledged={blindSignAck}
+            onAcknowledge={setBlindSignAck}
+          />
         )}
 
         {request.type === "SIGN_MESSAGE" && request.payload && (
@@ -1957,7 +2052,23 @@ export default function Approve() {
         )}
 
         {request.type === "SIGN_ARCH_MESSAGE_HASH" && request.payload && (
-          <ArchMessageHashSummary payload={request.payload} account={selectedAccount} />
+          <>
+            {archTx.preview && (
+              <ArchTxPreviewCard
+                preview={archTx.preview}
+                networkName={state.network === "mainnet" ? "Mainnet" : "Testnet"}
+                onNetwork={onNetwork}
+                fee={archFeeRow(archTx.preview.fee, selectedAccount?.archAddress)}
+              />
+            )}
+            {!archTx.refusal && (
+              <ArchMessageHashSummary
+                payload={request.payload}
+                account={selectedAccount}
+                previewed={archTx.preview !== null}
+              />
+            )}
+          </>
         )}
 
         {request.type === "SIGN_PSBT" && request.payload && (
@@ -1970,7 +2081,7 @@ export default function Approve() {
             )}
             {psbtPrevouts.state === "loading" && (
               <div className="approve-risk approve-risk-warn" style={{ marginTop: 8 }}>
-                Confirming this PSBT&apos;s inputs on the selected network…
+                Checking this transaction on the selected network…
               </div>
             )}
             {psbtPrevouts.state === "blocked" && (
@@ -2000,8 +2111,8 @@ export default function Approve() {
             )}
             {psbtSpendIsAmbiguous && (
               <div className="approve-risk approve-risk-warn" style={{ marginTop: 8 }}>
-                The wallet can&apos;t tell exactly how much this PSBT spends.
-                Review the inputs and outputs before approving.
+                The wallet can&apos;t tell exactly how much this transaction spends.
+                Check the addresses and amounts before approving.
               </div>
             )}
           </>
@@ -2019,7 +2130,7 @@ export default function Approve() {
 
       {loading && passkeyWait && (
         <div className="approve-passkey-status" role="status">
-          Waiting for passkey approval. Check the passkey tab.
+          Waiting for passkey approval. Check the passkey window.
         </div>
       )}
 
@@ -2046,6 +2157,8 @@ export default function Approve() {
             isWatchAccount(selectedAccount) ||
             !!signerRefusal ||
             (blindSign && !blindSignAck) ||
+            !!archTx.refusal ||
+            networkCheckPending ||
             // Phishing: a `danger` verdict (blocklist hit or close
             // lookalike of a trusted host) hard-blocks Approve. The
             // risk banner above explains why; the user must navigate to

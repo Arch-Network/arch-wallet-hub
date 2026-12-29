@@ -1,6 +1,6 @@
 /**
  * Sell-side amount card. Combines a free-text amount input with a
- * token chip and a balance row that doubles as a MAX shortcut.
+ * token chip and a balance row that doubles as a Max shortcut.
  */
 import type { ChangeEvent } from "react";
 
@@ -73,7 +73,7 @@ export function SellAmountCard({
                   className="swap-card-max"
                   onClick={onMax}
                 >
-                  MAX
+                  Max
                 </button>
               )}
             </>

@@ -75,6 +75,14 @@ it("removes a cap when the field is cleared", async () => {
   expect(setSiteSpendingCaps).toHaveBeenCalledWith(ORIGIN, { spendingLimitSatsPerDay: undefined }, "right");
 });
 
+it("takes a Bitcoin cap in BTC and stores it in sats", async () => {
+  await type(input(BTC, "text")!, "0.015");
+  await click(button(BTC, "Save"));
+  await type(input(BTC, "password")!, "right");
+  await click(button(BTC, "Save cap"));
+  expect(setSiteSpendingCaps).toHaveBeenCalledWith(ORIGIN, { btcSpendingLimitSatsPerDay: 1_500_000 }, "right");
+});
+
 it("editing the amount after the password prompt opened asks again", async () => {
   await type(input(BTC, "text")!, "10");
   await click(button(BTC, "Save"));
@@ -89,7 +97,7 @@ it.each([
   [ARCH, "-1"],
   [ARCH, "9999999999"],
   [ARCH, "1e3"],
-  [BTC, "1.5"],
+  [BTC, "0.000000001"],
   [BTC, "99999999999999999999"],
 ])("%s refuses %s", async (title, text) => {
   await type(input(title, "text")!, text);

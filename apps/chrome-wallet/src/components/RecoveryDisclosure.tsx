@@ -67,15 +67,11 @@ export default function RecoveryDisclosure({
         </li>
         <li style={{ marginBottom: 6 }}>
           <strong>Lost this device entirely:</strong> Reinstall the
-          extension and choose &quot;Recover wallet&quot; on the
-          unlock screen. You&apos;ll need access to your recovery
-          email.
+          extension and choose &quot;I already have a wallet&quot;.
+          You&apos;ll need access to your recovery email.
         </li>
         <li style={{ color: "var(--text-muted)" }}>
-          <em>Without a recovery email, none of the above is
-          possible</em> -- your wallet would be permanently
-          inaccessible if you lose the passkey. That&apos;s why we
-          recommend setting one even though it&apos;s optional.
+          Add an email so you can get back in from another device.
         </li>
       </ul>
     </details>

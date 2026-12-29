@@ -36,19 +36,21 @@ const h = vi.hoisted(() => {
     builds: [] as Array<{ fromAddress: string; resolve: (v: unknown) => void }>,
     signs: [] as Array<{ accountId: string; psbtHex: string; resolve: (v: { signedPsbtHex: string }) => void }>,
     broadcasts: 0,
+    /** What the last page saved for the next one. */
+    parked: null as any,
   };
 });
 
 vi.mock("../../../hooks/useWallet", () => ({ useWallet: () => h.wallet }));
-vi.mock("../../../hooks/useBtcUsdPrice", () => ({ useBtcUsdPrice: () => ({ price: null }) }));
+vi.mock("../../../hooks/useUsdPrices", () => ({ useUsdPrices: () => ({ btcUsd: null, shares: {}, loading: false, staleSince: null }) }));
 vi.mock("../../../utils/log", () => ({
   log: { debug() {}, info() {}, warn() {}, error() {} },
   applyDiagnosticsRuntime() {},
 }));
 vi.mock("../../../state/send-form-session", () => ({
-  loadSendForm: async () => null,
-  saveSendForm: async () => {},
-  clearSendForm: async () => {},
+  loadSendForm: async () => h.parked,
+  saveSendForm: async (checkpoint: any) => void (h.parked = checkpoint),
+  clearSendForm: async () => void (h.parked = null),
 }));
 vi.mock("../../../utils/indexer", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../utils/indexer")>()),
@@ -177,8 +179,8 @@ async function click(text: string) {
 }
 
 async function type(id: string, value: string) {
-  const input = el.querySelector<HTMLInputElement>(`#${id}`)!;
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  const input = el.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${id}`)!;
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
   await tick();
 }
@@ -195,6 +197,7 @@ beforeEach(async () => {
   h.builds.length = 0;
   h.signs.length = 0;
   h.broadcasts = 0;
+  h.parked = null;
   setWallet(ACCOUNT_A);
   el = document.createElement("div");
   document.body.appendChild(el);
@@ -222,7 +225,7 @@ describe("Send: account / network switch", () => {
 
     expect(title()).toBe("Send Bitcoin");
     expect(button("Confirm & Sign")).toBeUndefined();
-    expect(el.textContent).toContain("Account changed — review again.");
+    expect(el.textContent).toContain("Account changed. Review again.");
     // The form is kept; Review builds a fresh PSBT from the new account.
     await click("Review");
     expect(h.builds.at(-1)!.fromAddress).toBe(ACCOUNT_B.btcAddress);
@@ -238,7 +241,7 @@ describe("Send: account / network switch", () => {
     await switchTo(ACCOUNT_A, "mainnet");
 
     expect(title()).toBe("Send Bitcoin");
-    expect(el.textContent).toContain("Network changed — review again.");
+    expect(el.textContent).toContain("Network changed. Review again.");
     expect(button("Confirm & Sign")).toBeUndefined();
   });
 
@@ -267,7 +270,7 @@ describe("Send: account / network switch", () => {
     await switchTo(ACCOUNT_B);
 
     expect(title()).toBe("Send ARCH");
-    expect(el.textContent).toContain("Account changed — review again.");
+    expect(el.textContent).toContain("Account changed. Review again.");
     expect(button("Confirm & Sign")).toBeUndefined();
   });
 
@@ -292,5 +295,65 @@ describe("Send: account / network switch", () => {
     // The explorer link is for the network the send went out on.
     const link = el.querySelector<HTMLAnchorElement>("a[href*='mempool.space']");
     expect(link?.href).toContain("/testnet4/tx/");
+  });
+});
+
+describe("Send: the popup closes on the review", () => {
+  /** The next popup starts over from what the last one saved. */
+  async function reopen(ms = 50) {
+    root!.unmount();
+    root = createRoot(el);
+    render();
+    await tick(ms);
+  }
+
+  it("reviews a Bitcoin send again, with a fresh transaction", async () => {
+    await startBtcReview();
+    h.builds[0]!.resolve(undefined);
+    await tick();
+    expect(title()).toBe("Review");
+
+    await reopen();
+    expect(h.builds).toHaveLength(2);
+    h.builds[1]!.resolve(undefined);
+    await tick();
+    expect(title()).toBe("Review");
+    expect(el.textContent).toContain("0.001 BTC");
+  });
+
+  it("reviews an ARCH send again once its recipient is checked", async () => {
+    await click("ARCH");
+    await type("send-recipient", "ArchRecipient1111");
+    await tick(400);
+    await type("send-amount", "1");
+    await click("Review");
+
+    await reopen(500);
+    expect(title()).toBe("Review");
+    expect(el.textContent).toContain("ArchRecipient1111");
+  });
+
+  it("goes back to the form when the user had left the review", async () => {
+    await startBtcReview();
+    h.builds[0]!.resolve(undefined);
+    await tick();
+    el.querySelector<HTMLButtonElement>(".back-link")!.click();
+    await tick();
+
+    await reopen();
+    expect(title()).toBe("Send Bitcoin");
+    expect(h.builds).toHaveLength(1);
+  });
+
+  it("doesn't come back to the review of a send that may have gone out", async () => {
+    await startBtcReview();
+    h.builds[0]!.resolve(undefined);
+    await tick();
+    await click("Confirm & Sign");
+    expect(h.signs).toHaveLength(1);
+
+    await reopen();
+    expect(title()).toBe("Send Bitcoin");
+    expect(button("Confirm & Sign")).toBeUndefined();
   });
 });

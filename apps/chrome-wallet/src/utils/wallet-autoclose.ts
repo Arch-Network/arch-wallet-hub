@@ -202,30 +202,16 @@ async function writeHold(
   return run;
 }
 
-/**
- * Close the window this page is running in. Asks the service worker
- * first — that path works on Brave — then tries the windows API locally,
- * then `window.close()` for the toolbar bubble.
- */
+/** Dismiss only the extension page. Its window may contain the user's tabs. */
 export async function closeThisExtensionWindow(): Promise<boolean> {
   try {
-    if (typeof chrome !== "undefined" && chrome.runtime?.sendMessage) {
-      const res = await chrome.runtime.sendMessage({ type: CLOSE_THIS_WINDOW_MESSAGE });
-      if (res?.ok) return true;
+    const tab = await chrome.tabs.getCurrent();
+    if (tab?.id !== undefined) {
+      await chrome.tabs.remove(tab.id);
+      return true;
     }
   } catch {
-    /* the window may already be going away */
-  }
-  try {
-    if (typeof chrome !== "undefined" && chrome.windows?.getCurrent && chrome.windows.remove) {
-      const win = await chrome.windows.getCurrent();
-      if (typeof win?.id === "number") {
-        await chrome.windows.remove(win.id);
-        return true;
-      }
-    }
-  } catch {
-    /* fall through */
+    // A toolbar bubble has no tab.
   }
   try {
     if (typeof window !== "undefined") window.close();

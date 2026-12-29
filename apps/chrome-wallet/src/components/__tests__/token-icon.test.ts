@@ -45,7 +45,7 @@ describe("TokenIcon", () => {
       show("https://tokens.example/broken.png", wrapperClassName);
       failImage();
       expect(el.querySelector("img")).toBeNull();
-      expect(el.querySelector("svg")).not.toBeNull();
+      expect(el.textContent).toBe("aU");
 
       show("https://tokens.example/usdc.png", wrapperClassName);
       expect(el.querySelector("img")?.getAttribute("src")).toBe("https://tokens.example/usdc.png");
@@ -65,6 +65,12 @@ describe("TokenIcon", () => {
     const { el, show } = mount();
     show(null);
     expect(el.querySelector("img")).toBeNull();
-    expect(el.querySelector("svg")).not.toBeNull();
+    expect(el.textContent).toBe("aU");
+  });
+
+  it("never vouches for an unknown token with the Arch mark", () => {
+    const { el, show } = mount();
+    show(null);
+    expect(el.querySelector("svg")).toBeNull();
   });
 });

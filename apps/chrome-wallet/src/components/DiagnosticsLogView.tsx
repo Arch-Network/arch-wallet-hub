@@ -98,7 +98,7 @@ export default function DiagnosticsLogView() {
         }}
       >
         {entries.length === 0
-          ? "(no log entries yet — interact with the wallet to populate)"
+          ? "(no log entries yet. Interact with the wallet to populate)"
           : entries.map((e, i) => formatEntry(e, i)).join("\n")}
       </pre>
     </div>

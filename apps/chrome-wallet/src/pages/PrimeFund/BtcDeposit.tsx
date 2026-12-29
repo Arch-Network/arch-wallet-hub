@@ -74,7 +74,7 @@ export default function BtcDeposit({ account, initial, onReviewing }: FormProps)
           ]}
           fee={{
             value: formatPrimeSats(preview.networkFeeSats),
-            note: `${preview.feeRate} sat/vB, paid on top of the amount.`,
+            note: "Paid on top of the amount.",
           }}
         >
           <SummaryRow label="Bridge fee" value={formatPrimeSats(preview.bridgeFeeSats)} />

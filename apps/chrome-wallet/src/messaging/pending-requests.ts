@@ -95,6 +95,28 @@ function updateClaim(
 }
 
 export const pendingRequestsStore = {
+  bindToolbar(id: string): Promise<boolean> {
+    return serialized(async () => {
+      const current = await readOne(id);
+      if (current?.toolbarWindowId === undefined || current.toolbarBound) return false;
+      await sessionArea()!.set({ [keyFor(id)]: { ...current, toolbarBound: true } });
+      return true;
+    });
+  },
+
+  reserveToolbar(id: string, toolbarWindowId: number): Promise<boolean> {
+    return serialized(async () => {
+      const area = sessionArea();
+      const current = await readOne(id);
+      if (!area || !current) return false;
+      const entries = await area.get(null);
+      if (Object.entries(entries).some(([key, req]) =>
+        key.startsWith(PENDING_REQUEST_KEY_PREFIX) && req?.toolbarWindowId !== undefined)) return false;
+      await area.set({ [keyFor(id)]: { ...current, toolbarWindowId } });
+      return true;
+    });
+  },
+
   get(id: string): Promise<PendingRequest | null> {
     // Reads wait for queued writes so a caller never sees a request
     // it just removed, or misses one it just stored.
@@ -215,13 +237,17 @@ export const pendingRequestsStore = {
    * callers gets the request back, so it is answered once. If `predicate`
    * returns false, the request is left untouched and null is returned.
    */
-  take(id: string, predicate?: (req: PendingRequest) => boolean): Promise<PendingRequest | null> {
+  take(key: string | { approvalTabId: number }, predicate?: (req: PendingRequest) => boolean): Promise<PendingRequest | null> {
     return serialized(async () => {
-      const current = await readOne(id);
+      // Resolve and remove a closed tab in the same operation. A signature
+      // finishing after onRemoved must see that the request is gone.
+      const current = typeof key === "string"
+        ? await readOne(key)
+        : Object.values(await readAll()).find((req) => req.approvalTabId === key.approvalTabId);
       if (!current) return null;
       if (predicate && !predicate(current)) return null;
       try {
-        await sessionArea()?.remove(keyFor(id));
+        await sessionArea()?.remove(keyFor(current.id));
       } catch {
         /* ignore */
       }

@@ -11,32 +11,30 @@ import type { LocalAccountKey, NetworkId } from "../state/types";
 import { bitcoinTaprootAccount } from "./turnkey-material";
 import { deriveArchAccountAddress } from "../utils/arch-address";
 import { bytesToHex } from "../utils/hex";
+import { normalizeMnemonicPhrase } from "./mnemonic-parse";
+
+export {
+  analyzeMnemonicInput,
+  normalizeMnemonicPhrase,
+  parseMnemonicWords,
+  suggestMnemonicWords,
+  validateMnemonicPhrase,
+} from "./mnemonic-parse";
 
 bitcoin.initEccLib(ecc);
-
-/** Normalize user-entered mnemonic text (trim, collapse whitespace, lowercase). */
-export function normalizeMnemonicPhrase(phrase: string): string {
-  return phrase.trim().toLowerCase().replace(/\s+/g, " ");
-}
 
 /** Generate a fresh 12-word (128-bit entropy) BIP-39 English mnemonic. */
 export function generateMnemonic12(): string {
   return generateMnemonic(wordlist, 128);
 }
 
-/** True iff `phrase` is a valid BIP-39 English mnemonic (12 or 24 words, valid checksum). */
-export function validateMnemonicPhrase(phrase: string): boolean {
-  const normalized = normalizeMnemonicPhrase(phrase);
-  if (!normalized) return false;
-  return validateMnemonic(normalized, wordlist);
-}
-
-export function rootFromMnemonic(mnemonic: string): HDKey {
+/** Takes every BIP-39 length: wallets imported from 15, 18 and 21 words sign here too. */
+export function rootFromMnemonic(mnemonic: string, passphrase = ""): HDKey {
   const normalized = normalizeMnemonicPhrase(mnemonic);
   if (!validateMnemonic(normalized, wordlist)) {
-    throw new Error("Invalid BIP-39 recovery phrase");
+    throw new Error("Invalid recovery phrase");
   }
-  return HDKey.fromMasterSeed(mnemonicToSeedSync(normalized));
+  return HDKey.fromMasterSeed(mnemonicToSeedSync(normalized, passphrase));
 }
 
 export function deriveTaprootChild(root: HDKey, network: NetworkId): {
@@ -77,13 +75,17 @@ export function deriveTaprootChild(root: HDKey, network: NetworkId): {
 export function deriveLocalTaprootAccount(
   mnemonic: string,
   network: NetworkId,
+  passphrase = "",
 ): LocalAccountKey {
-  return accountKeyFor(rootFromMnemonic(mnemonic), network);
+  return accountKeyFor(rootFromMnemonic(mnemonic, passphrase), network);
 }
 
 /** {@link deriveLocalTaprootAccount} for every network, stretching the phrase once. */
-export function deriveLocalTaprootAccounts(mnemonic: string): Record<NetworkId, LocalAccountKey> {
-  const root = rootFromMnemonic(mnemonic);
+export function deriveLocalTaprootAccounts(
+  mnemonic: string,
+  passphrase = "",
+): Record<NetworkId, LocalAccountKey> {
+  const root = rootFromMnemonic(mnemonic, passphrase);
   return { mainnet: accountKeyFor(root, "mainnet"), testnet4: accountKeyFor(root, "testnet4") };
 }
 

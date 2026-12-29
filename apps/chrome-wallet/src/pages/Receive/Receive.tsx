@@ -1,16 +1,19 @@
 import { useState, useEffect, useMemo } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useWallet } from "../../hooks/useWallet";
-import { useWideMode } from "../../hooks/useWideMode";
 import { localArchAddress } from "../../utils/account-arch-address";
 import { resolveAccountAddresses } from "../../state/account-addresses";
 import { withStandardLocalKey } from "../../state/local-account-keys";
 import { signerInfo } from "../../wallets/capabilities";
 import { isAnsEnabledForNetwork, openAnsManager, resolvePrimaryName } from "../../utils/name-service";
 import CopyButton from "../../components/CopyButton";
-import ArchIcon from "../../components/ArchIcon";
+import BackBar from "../../components/BackBar";
+import { AddressText } from "../../components/Approve/TransferSummary";
+import { AssetIcon } from "../../components/TokenIcon";
 import { AddressGapNotice } from "../../components/AddressGapNotice";
-import { usePointerGlow } from "../../components/motion/usePointerGlow";
+import AccountAvatar from "../../components/AccountAvatar";
+import AssetTabs from "../../components/AssetTabs";
 import { receiveDestinations, type ReceiveTab } from "./receive-destinations";
 
 export default function Receive() {
@@ -18,9 +21,9 @@ export default function Receive() {
   // Never offer a seed wallet's previous address for new deposits, even
   // while the user is viewing it to move funds out.
   const activeAccount = selectedAccount && withStandardLocalKey(selectedAccount, state.network);
-  const wide = useWideMode(720);
-  const pointerGlow = usePointerGlow();
-  const [tab, setTab] = useState<ReceiveTab>("btc");
+  const navigate = useNavigate();
+  const [query] = useSearchParams();
+  const [tab, setTab] = useState<ReceiveTab>(() => (["btc", "ordinals"] as const).find((id) => id === query.get("asset")) ?? "arch");
   const [resolvedName, setResolvedName] = useState<{ key: string; name: string | null } | null>(null);
 
   // Worked out on this device from the active account alone, so it can
@@ -69,76 +72,67 @@ export default function Receive() {
 
   return (
     <div className="receive-page">
-      <div className="receive-header">
-        <h2 className="receive-title">Receive</h2>
-        <div className="receive-subtitle">Choose what you're receiving to get the right address.</div>
-      </div>
+      <BackBar title="Receive" onBack={() => navigate("/dashboard")} />
 
-      <div className="receive-segmented" role="tablist">
-        {destinations.map((d) => (
-          <button
-            key={d.id}
-            role="tab"
-            aria-selected={current.id === d.id}
-            className={`receive-segment ${current.id === d.id ? "active" : ""}`}
-            onClick={() => setTab(d.id)}
-          >
-            <span className="receive-segment-icon" aria-hidden>
-              {d.id === "arch" ? (
-                <ArchIcon size={12} color={current.id === "arch" ? "currentColor" : "var(--text-muted)"} />
-              ) : d.id === "ordinals" ? (
-                "◈"
-              ) : (
-                "₿"
-              )}
-            </span>
-            <span>{d.tabLabel}</span>
-          </button>
-        ))}
-      </div>
+      <AssetTabs
+        segmented
+        label="Receive asset"
+        panelId="receive-destination"
+        value={current.id}
+        onSelect={setTab}
+        options={destinations.map((d) => ({
+          id: d.id,
+          label: (
+            <>
+              <AssetIcon asset={d.id === "arch" ? "arch" : "btc"} className="asset-icon is-sm" />
+              <span>{d.tabLabel}</span>
+            </>
+          ),
+        }))}
+      />
 
-      <div className="receive-card">
-        <div className="receive-meta">
-          <div className="receive-meta-label">{current.title}</div>
-          <div className="receive-meta-network">{current.network}</div>
-          {current.id === "arch" && primaryName && (
-            <button
-              type="button"
-              className="receive-meta-network receive-meta-link"
-              title={`View ${primaryName} on ANS`}
-              onClick={() => void openAnsManager({ view: primaryName })}
-            >
-              {primaryName}
-            </button>
-          )}
-          {current.id === "arch" && isAnsEnabledForNetwork(state.network) && !primaryName && (
-            <button
-              type="button"
-              className="receive-meta-network receive-meta-link"
-              onClick={() => void openAnsManager("register")}
-            >
-              Get a .arch name
-            </button>
-          )}
-        </div>
-
+      <div className="receive-card" id="receive-destination" role="tabpanel" aria-labelledby={`receive-destination-${current.id}`}>
         {address ? (
           <>
-            <div className="receive-qr-frame" {...pointerGlow}>
-              <QRCodeSVG
-                value={address}
-                size={wide ? 176 : 148}
-                bgColor="#ffffff"
-                fgColor="#0d0f17"
-                level="M"
-                marginSize={2}
-              />
+            <div className="receive-ticket">
+              <div className="receive-owner">
+                <AccountAvatar id={activeAccount.id} label={activeAccount.label} />
+                <span title={activeAccount.label}>{activeAccount.label}</span>
+              </div>
+              <div className="receive-qr-frame">
+                <QRCodeSVG
+                  value={address}
+                  title={`Scan to receive on ${current.network}`}
+                  size={184}
+                  bgColor="#ffffff"
+                  fgColor="#0d0f17"
+                  level="M"
+                  marginSize={4}
+                />
+              </div>
+              <div className="receive-label">{current.title}</div>
+              <div className="receive-address-text" title={address}><AddressText address={address} /></div>
             </div>
-            <code className="receive-address-text mono" title={address}>{address}</code>
-            <CopyButton text={address} className="receive-copy-full" label="Copy address" />
             <div className="receive-accepts">
               Only send <strong>{current.accepts}</strong> on <strong>{current.network}</strong>.
             </div>
+            {current.note && <div className="receive-hint">{current.note}</div>}
+            <CopyButton key={address} text={address} className="receive-copy-full" label="Copy address" />
+            {current.id === "arch" && primaryName && (
+              <button
+                type="button"
+                className="link-btn"
+                title={`View ${primaryName} on ANS`}
+                onClick={() => void openAnsManager({ view: primaryName })}
+              >
+                {primaryName}
+              </button>
+            )}
+            {current.id === "arch" && isAnsEnabledForNetwork(state.network) && !primaryName && (
+              <button type="button" className="link-btn" onClick={() => void openAnsManager("register")}>
+                Get a .arch name
+              </button>
+            )}
           </>
         ) : current.id === "arch" ? (
           <div className="receive-empty">This account has no Arch address.</div>
@@ -150,8 +144,6 @@ export default function Receive() {
           <div className="receive-empty">This account has no verified address for this on {current.network}.</div>
         )}
       </div>
-
-      {current.note && <div className="receive-hint">{current.note}</div>}
     </div>
   );
 }

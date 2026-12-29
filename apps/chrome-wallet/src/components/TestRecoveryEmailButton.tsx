@@ -108,7 +108,7 @@ export default function TestRecoveryEmailButton({ email, resourceId }: Props) {
         disabled={disabled}
         title={tooltip}
       >
-        {status.kind === "sending" ? "Sending..." : "Send myself a test OTP"}
+        {status.kind === "sending" ? "Sending..." : "Send a test recovery code"}
       </button>
 
       <p
@@ -121,7 +121,7 @@ export default function TestRecoveryEmailButton({ email, resourceId }: Props) {
         }}
       >
         Verifies your recovery email is reachable. You don't need to
-        enter the code -- arrival in your inbox is enough. Counts
+        enter the code. Seeing it arrive is enough. Counts
         against the hourly recovery limit, so don't spam this
         right before a real recovery.
       </p>
@@ -158,7 +158,7 @@ function StatusRow({ status }: { status: Status }) {
         {status.candidates > 1
           ? ` (this email has ${status.candidates} wallets; code is for the active one)`
           : ""}
-        . Check your inbox -- you can discard the code.
+        . Check your inbox. You can ignore the code.
       </div>
     );
   }

@@ -18,27 +18,24 @@
 }
 
 .prime-page-title {
-  font-size: 16px;
+  font-size: 22px;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--text-primary);
 }
 
 .prime-refresh-btn {
-  width: 28px;
-  height: 28px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  background: var(--surface-card);
-  border: 1px solid var(--border-card);
+  background: transparent;
   color: var(--text-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
 }
 
 .prime-refresh-btn:hover:not(:disabled) {
-  border-color: var(--border-field);
+  background: var(--surface-subtle);
   color: var(--text-primary);
 }
 

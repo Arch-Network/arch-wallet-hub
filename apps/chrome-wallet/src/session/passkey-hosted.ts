@@ -22,6 +22,7 @@ import { Turnkey, TurnkeyPasskeyClient, type TStamper } from "@turnkey/sdk-brows
 import { WebauthnStamper } from "@turnkey/webauthn-stamper";
 import { PASSKEY_RP_ID } from "./constants";
 import { effectivePasskeyRpId, passkeyCreationSelection } from "./passkey-webauthn";
+import { openSmallWindow } from "../utils/small-window";
 import { withWalletWindowHeld } from "../utils/wallet-autoclose";
 import { TimeoutError } from "../utils/timeout";
 import { getPasskeyWait, setPasskeyWait, type PasskeyWait } from "./passkey-wait";
@@ -290,13 +291,8 @@ async function runHostedPasskey(request: CeremonyRequest): Promise<CeremonyResul
   });
 }
 
-async function focusPasskeyPage(opened: { tabId: number; windowId?: number }): Promise<void> {
+async function focusPasskeyPage(opened: { tabId: number }): Promise<void> {
   try {
-    if (opened.windowId != null) {
-      await chrome.windows.update(opened.windowId, { focused: true });
-      return;
-    }
-    // Tab fallback: activating the tab doesn't raise the window it's in.
     const tab = await chrome.tabs?.update?.(opened.tabId, { active: true });
     if (tab?.windowId != null) await chrome.windows?.update?.(tab.windowId, { focused: true });
   } catch {
@@ -304,34 +300,10 @@ async function focusPasskeyPage(opened: { tabId: number; windowId?: number }): P
   }
 }
 
-async function openPasskeyPage(): Promise<{ tabId: number; windowId?: number }> {
-  if (chrome.windows?.create) {
-    try {
-      const win = await chrome.windows.create({
-        url: PASSKEY_PAGE_URL,
-        type: "popup",
-        focused: true,
-        width: 440,
-        height: 640,
-      });
-      const tabId = win?.tabs?.[0]?.id ?? (win?.id != null
-        ? (await chrome.tabs.query({ windowId: win.id }))[0]?.id
-        : undefined);
-      if (tabId != null) return { tabId, windowId: win?.id };
-      if (win?.id != null) {
-        try {
-          await chrome.windows.remove(win.id);
-        } catch {
-          /* already gone */
-        }
-      }
-    } catch {
-      /* popup windows are unavailable; open a tab instead */
-    }
-  }
-  const tab = await chrome.tabs.create({ url: PASSKEY_PAGE_URL, active: true });
-  if (tab.id == null) throw new Error("Could not open the passkey page");
-  return { tabId: tab.id };
+async function openPasskeyPage(): Promise<{ tabId: number }> {
+  const tabId = await openSmallWindow(PASSKEY_PAGE_URL, { width: 440, height: 640 });
+  if (tabId === undefined) throw new Error("Could not open the passkey page");
+  return { tabId };
 }
 
 async function waitForPasskeyPage(tabId: number): Promise<void> {
@@ -351,10 +323,10 @@ async function waitForPasskeyPage(tabId: number): Promise<void> {
   }
 }
 
-async function closePasskeyPage(opened: { tabId: number; windowId?: number }): Promise<void> {
+async function closePasskeyPage(opened: { tabId: number }): Promise<void> {
   try {
-    if (opened.windowId != null) await chrome.windows.remove(opened.windowId);
-    else await chrome.tabs.remove(opened.tabId);
+    const tab = await chrome.tabs.get(opened.tabId);
+    if ((tab.pendingUrl || tab.url) === PASSKEY_PAGE_URL) await chrome.tabs.remove(opened.tabId);
   } catch {
     /* the user already closed it */
   }

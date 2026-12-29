@@ -25,9 +25,9 @@ export function littleEndian(value: bigint | number, size: number): number[] {
   return Array.from({ length: size }, (_, i) => Number((n >> BigInt(8 * i)) & 0xffn));
 }
 
-/** `SanitizedMessageUtil.hash` as the 64-character hex string that gets signed. */
-export function archMessageHashHex({ header, account_keys, recent_blockhash, instructions }: ArchMessage): string {
-  const bytes = Uint8Array.from([
+/** `SanitizedMessageUtil.serialize`. */
+export function archMessageBytes({ header, account_keys, recent_blockhash, instructions }: ArchMessage): Uint8Array {
+  return Uint8Array.from([
     header.num_required_signatures,
     header.num_readonly_signed_accounts,
     header.num_readonly_unsigned_accounts,
@@ -43,7 +43,34 @@ export function archMessageHashHex({ header, account_keys, recent_blockhash, ins
       ...data,
     ]),
   ]);
+}
+
+/** The 64-character hex string that gets signed for a serialized message. */
+export function archBytesHashHex(bytes: Uint8Array): string {
   return bytesToHex(sha256(utf8.encode(bytesToHex(sha256(bytes)))));
+}
+
+/** `SanitizedMessageUtil.hash` as the 64-character hex string that gets signed. */
+export function archMessageHashHex(message: ArchMessage): string {
+  return archBytesHashHex(archMessageBytes(message));
+}
+
+/** Well above the 4,096-byte transaction limit in arch-network `sdk/src/types/runtime_transaction.rs`. */
+export const MAX_ARCH_MESSAGE_BYTES = 10_240;
+
+/**
+ * Why `messageHex` can't stand for the message behind `messageHashHex`, or
+ * null when it does. A site can send any bytes next to a hash, so nothing
+ * read from them may be shown before this passes.
+ */
+export function archMessageMismatch(messageHex: unknown, messageHashHex: string): string | null {
+  if (typeof messageHex !== "string" || !/^(?:[0-9a-f]{2})+$/.test(messageHex)) {
+    return "The transaction must be lowercase hex.";
+  }
+  if (messageHex.length / 2 > MAX_ARCH_MESSAGE_BYTES) return "The transaction is larger than Arch accepts.";
+  return archBytesHashHex(hexToBytes(messageHex)) === messageHashHex
+    ? null
+    : "The transaction doesn't match the hash to sign.";
 }
 
 /** BIP-341 key-path digest of the BIP-322 `to_sign` transaction for a Taproot address. */

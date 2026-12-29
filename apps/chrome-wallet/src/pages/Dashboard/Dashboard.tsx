@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback, useMemo, useRef, type KeyboardEvent } from "react";
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useWallet } from "../../hooks/useWallet";
-import { useBtcUsdPrice } from "../../hooks/useBtcUsdPrice";
+import { useUsdPrices } from "../../hooks/useUsdPrices";
 import { useWideMode } from "../../hooks/useWideMode";
 import { useRetryCountdown } from "../../hooks/useRetryCountdown";
 import {
@@ -10,18 +10,17 @@ import {
   isIndexerNotFoundError,
   isIndexerRateLimitError,
   type BtcAddressRuneBalance,
-  type BtcInscriptionSummary,
   type IndexerClient
 } from "../../utils/indexer";
 import { formatRuneAmount, labelForRune } from "../../utils/runes-format";
-import { InscriptionThumb } from "../../components/InscriptionThumb";
 import { fetchWalletOverview } from "../../utils/wallet-overview";
 import { fetchBtcHoldings, type AddressSats } from "../../utils/btc-holdings";
 import { resolveAccountAddresses } from "../../state/account-addresses";
 import { rememberShownError } from "../../utils/hub-error";
 import { hubRetryAfterMs } from "../../utils/hub-rate-limit";
-import { deriveArchAccountAddress } from "../../utils/sdk";
-import { formatBtc, formatBtcAmount, formatArchAmount, timestampToMs, formatBtcUsd, formatUsd } from "../../utils/format";
+import { localArchAddress } from "../../utils/account-arch-address";
+import { formatAmountText, formatBtc, formatBtcAmount, timestampToMs, formatBtcUsd, formatUsd } from "../../utils/format";
+import { rawTokenAmountToInput } from "../../utils/send-amounts";
 import { tokenUsdValue, usdPerUnitForMint } from "../../utils/token-usd";
 import { enrichIndexerTokens, type EnrichedToken } from "../../utils/enrich-token";
 import { resolveBtcTxTimestampMs } from "../../utils/btc-timestamps";
@@ -31,24 +30,27 @@ import { normalizeArchStatus } from "../../utils/tx-status";
 import {
   configureSwapEngineFromAppState,
 } from "../../utils/swap-engine";
-import { isAnsEnabledForNetwork, openAnsManager } from "../../utils/name-service";
-import ArchIcon from "../../components/ArchIcon";
+import AssetTabs from "../../components/AssetTabs";
 import PortfolioHero from "../../components/PortfolioHero";
 import { AddressGapNotice } from "../../components/AddressGapNotice";
 import { LegacyAddressNotice } from "../../components/LegacyAddressNotice";
 import { signerInfo } from "../../wallets/capabilities";
 import { BtcAddressBreakdown } from "./BtcAddressBreakdown";
-import { TokenIcon } from "../../components/TokenIcon";
+import NativeAssetSheet from "./NativeAssetSheet";
+import { AssetIcon, TokenIcon } from "../../components/TokenIcon";
 import { ActivityRow, type ActivityRowTx } from "../../components/ActivityRow";
 import ErrorBanner from "../../components/ErrorBanner";
-import { usePointerGlow } from "../../components/motion/usePointerGlow";
 import {
   getActiveTokenMorphMint,
   runViewTransition,
   setActiveTokenMorphMint,
 } from "../../components/motion/viewTransition";
-import PrimeSummaryCard from "../../prime/PrimeSummaryCard";
+import PrimeSummaryCard, { hasPrimeActivity } from "../../prime/PrimeSummaryCard";
+import { usePrimePortfolio } from "../../prime/usePrimePortfolio";
 import { createFetchSequence } from "../../utils/fetch-sequence";
+
+// Its own chunk: most visits to Home never open the gallery.
+const Collectibles = lazy(() => import("../Collectibles/Collectibles"));
 
 interface TokenBalance {
   mint: string;
@@ -87,11 +89,7 @@ function rowButtonProps(onActivate: (el?: HTMLElement | null) => void) {
 
 function SectionError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
-    <div
-      className="asset-row"
-      role="alert"
-      style={{ justifyContent: "space-between", color: "var(--text-muted)", fontSize: 12 }}
-    >
+    <div className="section-error" role="alert">
       <span>{message}</span>
       <button type="button" className="btn btn-sm btn-secondary" onClick={onRetry}>
         Retry
@@ -100,48 +98,53 @@ function SectionError({ message, onRetry }: { message: string; onRetry: () => vo
   );
 }
 
-function SkeletonBalance() {
+function SkeletonHero() {
   return (
-    <div className="balance-hero">
-      <div className="skeleton skeleton-balance" />
-      <div className="skeleton skeleton-balance-label" />
-    </div>
+    <>
+      <div className="balance-hero">
+        <div className="skeleton skeleton-balance-label" />
+        <div className="skeleton skeleton-balance" />
+        <div className="skeleton skeleton-balance-label" />
+      </div>
+      <div className="dashboard-shell">
+        <div className="action-bar">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="skeleton skeleton-action" />
+          ))}
+        </div>
+      </div>
+    </>
   );
 }
 
-function SkeletonActions() {
-  return (
-    <div className="action-bar">
-      {[1, 2, 3].map((i) => (
-        <div key={i} className="skeleton skeleton-action" />
-      ))}
-    </div>
-  );
-}
-
-function SkeletonAssetRow() {
+function SkeletonRow() {
   return (
     <div className="asset-row">
       <div className="skeleton skeleton-icon" />
       <div className="asset-info">
-        <div className="skeleton skeleton-text" style={{ width: "50%" }} />
-        <div className="skeleton skeleton-text-sm" style={{ width: "30%" }} />
+        <div className="skeleton skeleton-text" style={{ width: "45%" }} />
+        <div className="skeleton skeleton-text-sm" style={{ width: "25%" }} />
       </div>
       <div className="skeleton skeleton-text" style={{ width: 60, marginLeft: "auto" }} />
     </div>
   );
 }
 
-function SkeletonTxRow() {
+function Chevron() {
   return (
-    <div className="tx-row">
-      <div className="skeleton" style={{ width: 28, height: 28, borderRadius: "50%", flexShrink: 0 }} />
-      <div className="tx-info">
-        <div className="skeleton skeleton-text" style={{ width: "60%" }} />
-        <div className="skeleton skeleton-text-sm" style={{ width: "40%" }} />
-      </div>
-      <div className="skeleton" style={{ width: 56, height: 18, borderRadius: 10 }} />
-    </div>
+    <svg className="row-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <polyline points="9 18 15 12 9 6" />
+    </svg>
+  );
+}
+
+function ActionIcon({ children }: { children: string }) {
+  return (
+    <span className="action-btn-icon">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d={children} />
+      </svg>
+    </span>
   );
 }
 
@@ -296,16 +299,18 @@ async function recentBtcTxsFor(
 export default function Dashboard() {
   const { activeAccount, state, loading: walletLoading } = useWallet();
   const navigate = useNavigate();
-  const { price: btcUsd } = useBtcUsdPrice();
+  const prices = useUsdPrices();
+  const { btcUsd } = prices;
   // Matches the 880px breakpoint that flips the dashboard into a
   // two-column grid (`html[data-layout="fluid"] .dashboard-grid`).
-  // Above that width Portfolio sits beside Recent Activity, so the
-  // section has room to surface more APL tokens inline before the
-  // "+N more tokens" link kicks in. Below it we stay compact so the
-  // popup (400px fixed) and narrow side panels don't grow a long
-  // Portfolio column that pushes Recent Activity off-screen.
+  // Above that width the assets sit beside Recent activity, so there is
+  // room for more of them before the "All tokens" row kicks in.
   const wideLayout = useWideMode(880);
-  const inlineTokenCap = wideLayout ? 6 : 2;
+  const inlineTokenCap = wideLayout ? 10 : 6;
+  const prime = usePrimePortfolio();
+  const primeActive = hasPrimeActivity(prime.snapshot);
+  const [tab, setTab] = useState<"tokens" | "collectibles">("tokens");
+  const [openAsset, setOpenAsset] = useState<"arch" | "btc" | null>(null);
 
   const [btcBalance, setBtcBalance] = useState<number | null>(null);
   const [btcPending, setBtcPending] = useState<number>(0);
@@ -320,15 +325,19 @@ export default function Dashboard() {
   // by a best-effort fetch that runs alongside the wallet overview;
   // null = still loading, [] = no runes (hides the section).
   const [runes, setRunes] = useState<BtcAddressRuneBalance[] | null>(null);
-  // Inscriptions held at the active BTC address. First page only
-  // (server caps at 100); the dashboard card shows the first 6.
-  const [inscriptions, setInscriptions] = useState<BtcInscriptionSummary[] | null>(null);
-  // The indexer client used to fetch thumbnails. Stable reference
-  // across renders so the InscriptionThumb effect doesn't refire
-  // every time the dashboard re-renders for unrelated state.
-  const [thumbIndexer, setThumbIndexer] = useState<IndexerClient | null>(null);
   const [archLamports, setArchLamports] = useState<number | null>(null);
-  const [archAddress, setArchAddress] = useState<string>("");
+  // The key in use, which is the previous one while the user is viewing
+  // it (LegacyAddressNotice), so Home shows the funds they came to move.
+  const archAddress = activeAccount ? localArchAddress(activeAccount) : "";
+  const [hidden, setHidden] = useState(() => {
+    try { return window.localStorage?.getItem("arch_hide_balances") === "1"; }
+    catch { return false; }
+  });
+  const toggleBalances = () => {
+    try { window.localStorage?.setItem("arch_hide_balances", hidden ? "0" : "1"); }
+    catch { /* Keep the toggle usable when storage is unavailable. */ }
+    setHidden(!hidden);
+  };
   const [tokens, setTokens] = useState<TokenBalance[] | null>(null);
   const [recentTxs, setRecentTxs] = useState<RecentTx[] | null>(null);
 
@@ -353,8 +362,6 @@ export default function Dashboard() {
     setTxsLoaded(true);
   }, []);
 
-  const pointerGlow = usePointerGlow();
-
   // A relink can add addresses without changing any other account field.
   const btcAddressKey = activeAccount
     ? resolveAccountAddresses(activeAccount, state.network).all.join(",")
@@ -373,7 +380,6 @@ export default function Dashboard() {
       setBtcPending(0);
       setBtcProtected(0);
       setRunes([]);
-      setInscriptions([]);
       setArchLamports(0);
       setTokens([]);
       setRecentTxs([]);
@@ -383,9 +389,7 @@ export default function Dashboard() {
       return;
     }
     const inputAddr = activeAccount.btcAddress;
-    const archAddr =
-      activeAccount.archAddress ||
-      (activeAccount.publicKeyHex ? deriveArchAccountAddress(activeAccount.publicKeyHex) : "");
+    const archAddr = archAddress;
     const addresses = resolveAccountAddresses(activeAccount, state.network);
     const fetchKey = `${state.network}:${activeAccount.id}:${inputAddr}:${archAddr}:${btcAddressKey}`;
     const now = Date.now();
@@ -411,9 +415,7 @@ export default function Dashboard() {
       setArchLamports(null);
       setTokens(null);
       setRunes(null);
-      setInscriptions(null);
       setRecentTxs(null);
-      setArchAddress("");
       setAirdropLoading(false);
       setBusyRetryAt(null);
       setOverviewLoaded(false);
@@ -434,7 +436,7 @@ export default function Dashboard() {
       const indexer = await getIndexer();
       if (!isCurrent()) return;
       const btcIdentity = addresses.identity ?? addresses.all[0] ?? "";
-      // Inscriptions and runes live at the ordinals address.
+      // Runes live at the ordinals address.
       const ordinalsAddress = addresses.ordinals;
 
     const isTestnetNetwork = state.network === "testnet4";
@@ -494,7 +496,6 @@ export default function Dashboard() {
       }
 
       const lamports = overview?.arch?.account?.lamports_balance ?? 0;
-      const archAddr = activeAccount.archAddress ?? overview?.archAccountAddress ?? "";
       if (!btcUnknown) {
         setBtcBalance(holdings.confirmed);
         setBtcPending(holdings.pending);
@@ -502,7 +503,6 @@ export default function Dashboard() {
         setBtcByAddress(holdings.byAddress);
       }
       if (!archUnknown) setArchLamports(lamports);
-      setArchAddress(archAddr);
       setOverviewLoaded(true);
 
       // Fetch aggregated rune balances in parallel with the rest of
@@ -521,25 +521,6 @@ export default function Dashboard() {
           });
       } else {
         setRunes([]);
-      }
-
-      // Fetch the first page of inscriptions held at this address.
-      // Same best-effort pattern: silent fallback to empty on error,
-      // the next refresh retries. We stash the indexer instance
-      // alongside the data so InscriptionThumb has a stable
-      // reference for its content-fetch effect.
-      setThumbIndexer(indexer);
-      if (ordinalsAddress) {
-        indexer
-          .getBtcAddressInscriptions(ordinalsAddress)
-          .then((r) => {
-            if (isCurrent()) setInscriptions(Array.isArray(r?.inscriptions) ? r.inscriptions : []);
-          })
-          .catch(() => {
-            if (isCurrent()) setInscriptions((prev) => prev ?? []);
-          });
-      } else {
-        setInscriptions([]);
       }
 
       // A transfer between the account's own addresses appears under
@@ -685,7 +666,7 @@ export default function Dashboard() {
   }, [
     activeAccount?.id,
     activeAccount?.btcAddress,
-    activeAccount?.archAddress,
+    archAddress,
     activeAccount?.publicKeyHex,
     btcAddressKey,
     markDashboardLoaded,
@@ -762,7 +743,6 @@ export default function Dashboard() {
   }, [fetchAll]);
 
   const isTestnet = state.network === "testnet4";
-  const ansEnabled = isAnsEnabledForNetwork(state.network);
   // A balance that failed to load stays null; it renders as
   // "Unavailable", never as zero. While a rate-limit retry is pending
   // it is still loading, so it keeps the skeleton instead.
@@ -775,6 +755,14 @@ export default function Dashboard() {
   // Stable between renders so the hero doesn't re-value on every countdown tick.
   const heroTokens = useMemo(() => tokens ?? [], [tokens]);
   const canSign = activeAccount ? signerInfo(activeAccount).canSign : false;
+  const walletEmpty =
+    balancesReady &&
+    btcBalance === 0 &&
+    btcPending === 0 &&
+    archLamports === 0 &&
+    tokens !== null &&
+    tokens.length === 0 &&
+    !showTokensError;
   const btcAddresses = activeAccount
     ? resolveAccountAddresses(activeAccount, state.network)
     : { records: [], identity: null };
@@ -787,394 +775,348 @@ export default function Dashboard() {
   useEffect(() => {
     configureSwapEngineFromAppState(state);
   }, [state]);
+
+  const btcTotal = btcBalance === null ? null : btcBalance + btcPending;
+  const btcUsdValue = btcTotal === null ? null : formatBtcUsd(btcTotal, btcUsd);
+  const archText = archLamports === null ? null : rawTokenAmountToInput(String(archLamports), 9);
+
+  const openToken = (tk: TokenBalance, rowEl?: HTMLElement | null) => {
+    const to = `/tokens/${encodeURIComponent(tk.mint)}`;
+    rowEl
+      ?.closest(".holdings")
+      ?.querySelectorAll("[data-vt-token-icon], [data-vt-token-name]")
+      .forEach((node) => {
+        node.removeAttribute("data-vt-token-icon");
+        node.removeAttribute("data-vt-token-name");
+      });
+    rowEl?.querySelector(".asset-icon")?.setAttribute("data-vt-token-icon", "active");
+    rowEl?.querySelector(".token-name-text")?.setAttribute("data-vt-token-name", "active");
+    setActiveTokenMorphMint(tk.mint);
+    void import("../TokenDetail/TokenDetail").then(() => {
+      runViewTransition(
+        () => navigate(to, { state: { tokenPreview: { ...tk, tokenAccount: "" } } }),
+        { type: "token", from: "/dashboard", to },
+      );
+    });
+  };
+
+  const watchOnlyTitle = canSign ? undefined : "Watch-only wallet";
+  const allTokens = tokens ?? [];
+
+  const tokenList = (
+    <div className="holdings">
+      {balancesReady ? (
+        <div className="asset-row clickable" {...rowButtonProps(() => setOpenAsset("arch"))}>
+          <AssetIcon asset="arch" />
+          <div className="asset-info">
+            <div className="asset-name">Arch</div>
+            <div className="asset-sub">ARCH</div>
+          </div>
+          {archText === null ? (
+            <div className="asset-balance is-unavailable">Unavailable</div>
+          ) : (
+            <div className="asset-balance" title={`${archText} ARCH`}>{formatAmountText(archText, 6)}</div>
+          )}
+        </div>
+      ) : (
+        <SkeletonRow />
+      )}
+
+      {tokensLoaded && tokens !== null ? (
+        allTokens.slice(0, inlineTokenCap).map((tk) => {
+          const usd = tokenUsdValue(
+            tk.balance,
+            tk.decimals,
+            usdPerUnitForMint(tk.mint, state.network, prices),
+          );
+          const isMorphActive = getActiveTokenMorphMint() === tk.mint;
+          return (
+            <div className="asset-row clickable" key={tk.mint} {...rowButtonProps((rowEl) => openToken(tk, rowEl))}>
+              <TokenIcon
+                image={tk.image}
+                symbol={tk.symbol}
+                wrapperClassName="asset-icon"
+                vtTokenIconActive={isMorphActive}
+              />
+              <div className="asset-info">
+                <div className="asset-name">
+                  <span className="token-name-text" data-vt-token-name={isMorphActive ? "active" : undefined}>
+                    {tk.name}
+                  </span>
+                </div>
+                <div className="asset-sub">{tk.symbol}</div>
+              </div>
+              <div className="asset-balance-group">
+                <div className="asset-balance" title={`${tk.uiAmount} ${tk.symbol}`}>{formatAmountText(tk.uiAmount)}</div>
+                {usd != null && <div className="asset-balance-usd">{formatUsd(usd)}</div>}
+              </div>
+            </div>
+          );
+        })
+      ) : showTokensError ? (
+        <SectionError message="Couldn't load tokens" onRetry={retryLoad} />
+      ) : (
+        <SkeletonRow />
+      )}
+
+      {balancesReady ? (
+        <div className="asset-row clickable" {...rowButtonProps(() => setOpenAsset("btc"))}>
+          <AssetIcon asset="btc" />
+          <div className="asset-info">
+            <div className="asset-name">Bitcoin</div>
+            <div className="asset-sub">
+              {btcPending !== 0 ? (
+                <span className="asset-pending">
+                  {btcPending > 0 ? "+" : ""}{formatAmountText(formatBtcAmount(btcPending))} pending
+                </span>
+              ) : "BTC"}
+            </div>
+          </div>
+          <div className="asset-balance-group">
+            {btcTotal === null ? (
+              <div className="asset-balance is-unavailable">Unavailable</div>
+            ) : (
+              <div className="asset-balance" title={formatBtc(btcTotal)}>{formatAmountText(formatBtcAmount(btcTotal))}</div>
+            )}
+            {btcUsdValue && <div className="asset-balance-usd">{btcUsdValue}</div>}
+          </div>
+        </div>
+      ) : (
+        <SkeletonRow />
+      )}
+
+      {/* Runes: Bitcoin-native fungible tokens, absent for most wallets. */}
+      {runes?.map((r) => (
+        <div
+          className="asset-row clickable"
+          key={r.rune_id}
+          {...rowButtonProps(() => navigate(`/rune/${encodeURIComponent(r.rune_id)}`))}
+        >
+          <span className="token-icon asset-icon rune" aria-hidden="true">
+            {r.symbol && r.symbol.trim().length > 0 ? r.symbol : "\u00A4"}
+          </span>
+          <div className="asset-info">
+            <div className="asset-name">{r.spaced_name}</div>
+            <div className="asset-sub">Rune</div>
+          </div>
+          <div className="asset-balance" title={labelForRune(r)}>
+            {formatRuneAmount(r.amount, r.divisibility, { maxFractionDigits: 8 })}
+          </div>
+        </div>
+      ))}
+
+      {allTokens.length > inlineTokenCap && (
+        <button type="button" className="row-link" onClick={() => navigate("/tokens")}>
+          All {allTokens.length} tokens
+          <Chevron />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <>
-      {/* Balance hero -- bleeds edge-to-edge of the main column in wide
-          side panel mode. Lives outside .dashboard-shell so it isn't
-          constrained by the inner max-width. */}
       {balancesReady ? (
         <PortfolioHero
+          prices={prices}
           snapshot={{
             network: state.network,
-            btcSats: btcBalance === null ? null : btcBalance + btcPending,
+            btcSats: btcTotal,
             btcPartial: Object.values(btcByAddress).some((s) => s === null),
             archLamports,
             tokenCount: tokens === null ? null : tokens.length,
             tokensUnavailable: showTokensError,
           }}
+          hidden={hidden}
+          onToggle={toggleBalances}
           tokens={heroTokens}
           refreshing={refreshing}
           onRefresh={handleRefresh}
         />
       ) : (
-        <SkeletonBalance />
+        <SkeletonHero />
       )}
 
-      <div className="dashboard-shell">
-      {error && <ErrorBanner message={error} />}
-      {busySeconds !== null && (
-        <div className="warning-banner">
-          {busySeconds > 0 ? `Busy right now. Retrying in ${busySeconds}s…` : "Busy right now. Retrying…"}
-        </div>
-      )}
-      {activeAccount && <AddressGapNotice account={activeAccount} network={state.network} />}
-      {activeAccount && <LegacyAddressNotice account={activeAccount} network={state.network} />}
-
-      {balancesReady ? (
-        <>
+      <div className="dashboard-shell" data-private={hidden}>
+        {balancesReady && (
           <div className="action-bar">
-            <button className="action-btn" onClick={() => navigate("/send")} disabled={!canSign} title={canSign ? undefined : "Watch-only wallet"} {...pointerGlow}>
-              <span className="action-btn-icon">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M22 2L11 13" /><path d="M22 2L15 22l-4-9-9-4 20-7z" />
-                </svg>
-              </span>
+            <button className="action-btn" onClick={() => navigate("/send")} disabled={!canSign} title={watchOnlyTitle}>
+              <ActionIcon>M5 19 19 5M7 5h12v12</ActionIcon>
               Send
             </button>
-            <button className="action-btn action-btn-primary" onClick={() => navigate("/receive")} {...pointerGlow}>
-              <span className="action-btn-icon">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 3v13" /><path d="M5 12l7 7 7-7" /><path d="M3 21h18" />
-                </svg>
-              </span>
+            <button className="action-btn" onClick={() => navigate("/receive")}>
+              <ActionIcon>M19 5 5 19M17 19H5V7</ActionIcon>
               Receive
             </button>
-            <button className="action-btn" onClick={() => navigate("/swap")} disabled={!canSign} title={canSign ? undefined : "Watch-only wallet"} {...pointerGlow}>
-              <span className="action-btn-icon">
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M7 4v16" /><path d="M3 8l4-4 4 4" /><path d="M17 20V4" /><path d="M21 16l-4 4-4-4" />
-                </svg>
-              </span>
+            <button className="action-btn" onClick={() => navigate("/swap")} disabled={!canSign} title={watchOnlyTitle}>
+              <ActionIcon>M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4</ActionIcon>
               Swap
             </button>
-          </div>
-          <div className="dashboard-links">
-            {isTestnet && (
-              <button className="link-btn" onClick={handleAirdrop} disabled={airdropLoading || !archAddress}>
-                {airdropLoading ? "Requesting test ARCH…" : "Get test ARCH"}
-              </button>
-            )}
-            {ansEnabled && (
-              <button className="link-btn" onClick={() => void openAnsManager("explore")}>
-                .arch names
-              </button>
-            )}
-            <button className="link-btn" onClick={() => navigate("/tokens")}>
-              All tokens
-            </button>
-          </div>
-        </>
-      ) : (
-        <SkeletonActions />
-      )}
-
-      {/* Portfolio + Recent Activity. The grid wrapper collapses to a
-          single column on narrow viewports and splits side-by-side on
-          wide side panels (>= 880px). */}
-      <div className="dashboard-grid">
-      <div className="dashboard-assets-col">
-
-      <PrimeSummaryCard />
-
-      {/* Unified holdings list. BTC -> Arch -> APL tokens -> runes ->
-          Collectibles, all rendered as uniform rows inside a single
-          card so the dashboard reads as one continuous holdings
-          surface instead of a stack of per-asset-class boxes. Runes
-          and Collectibles rows are omitted entirely when empty. */}
-      <div className="section">
-        <div className="section-title">Assets</div>
-        <div className="card holdings">
-          {/* Bitcoin -- the hero asset. Always shown, even for a
-              brand-new BTC-only wallet. Carries the optional
-              pending/locked breakdown. */}
-          {balancesReady ? (
-            <div className={`asset-row btc-row ${btcPending !== 0 ? "has-pending" : ""}`}>
-              <div className="btc-row-head">
-                <div className="asset-icon btc">₿</div>
-                <div className="asset-info">
-                  <div className="asset-name">Bitcoin</div>
-                  <div className="asset-sub">BTC</div>
-                </div>
-                <div className="asset-balance-group">
-                  {btcBalance === null ? (
-                    <div className="asset-balance is-unavailable">Unavailable</div>
-                  ) : (
-                    <>
-                      <div className="asset-balance">{formatBtcAmount(btcBalance + btcPending)}</div>
-                      {formatBtcUsd(btcBalance + btcPending, btcUsd) && (
-                        <div className="asset-balance-usd">
-                          {formatBtcUsd(btcBalance + btcPending, btcUsd)}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              </div>
-              {(btcPending !== 0 || btcProtected > 0 || btcAddresses.records.length > 1) && (
-                <div className="btc-breakdown">
-                  {activeAccount && (
-                    <BtcAddressBreakdown
-                      records={btcAddresses.records}
-                      byAddress={btcByAddress}
-                      identity={btcAddresses.identity}
-                      signerLabel={signerInfo(activeAccount).label}
-                    />
-                  )}
-                  {btcPending !== 0 && (
-                    <>
-                      <div className="btc-breakdown-row">
-                        <span className="btc-breakdown-label">Confirmed</span>
-                        <span className="btc-breakdown-value">{formatBtcAmount(btcBalance ?? 0)}</span>
-                      </div>
-                      <div className="btc-breakdown-row">
-                        <span className="btc-breakdown-label">Pending</span>
-                        <span className={`btc-breakdown-value is-pending ${btcPending > 0 ? "incoming" : "outgoing"}`}>
-                          {btcPending > 0 ? "+" : ""}{(btcPending / 1e8).toFixed(8)}
-                        </span>
-                      </div>
-                    </>
-                  )}
-                  {btcProtected > 0 && (
-                    <div
-                      className="btc-breakdown-row is-locked"
-                      title="Locked in Ordinal inscriptions and/or Rune balances. These outputs are excluded from BTC sends to prevent accidental loss."
-                    >
-                      <span className="btc-breakdown-label">Locked in inscriptions/runes</span>
-                      <span className="btc-breakdown-value">{formatBtcAmount(btcProtected)}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          ) : (
-            <SkeletonAssetRow />
-          )}
-
-          {/* Arch */}
-          {balancesReady ? (
-            <div className="asset-row">
-              <div className="asset-icon arch"><ArchIcon size={18} /></div>
-              <div className="asset-info">
-                <div className="asset-name">Arch</div>
-                <div className="asset-sub">ARCH</div>
-              </div>
-              {archUnavailable ? (
-                <div className="asset-balance is-unavailable">Unavailable</div>
-              ) : (
-                <div className="asset-balance">{formatArchAmount(archLamports ?? 0)}</div>
-              )}
-            </div>
-          ) : (
-            <SkeletonAssetRow />
-          )}
-
-          {/* APL tokens (capped inline; overflow folds into a
-              "+N more tokens" row that deep-links to the token list). */}
-          {tokensLoaded && tokens !== null
-            ? (() => {
-                const allTokens = tokens ?? [];
-                const visible = allTokens.slice(0, inlineTokenCap);
-                const hiddenCount = allTokens.length - visible.length;
-                return (
-                  <>
-                    {visible.map((tk) => {
-                      const usd = tokenUsdValue(
-                        tk.balance,
-                        tk.decimals,
-                        usdPerUnitForMint(tk.mint, state.network, btcUsd),
-                      );
-                      const isMorphActive = getActiveTokenMorphMint() === tk.mint;
-                      return (
-                        <div
-                          className="asset-row clickable"
-                          key={tk.mint}
-                          {...rowButtonProps((rowEl) => {
-                            const to = `/tokens/${encodeURIComponent(tk.mint)}`;
-                            rowEl
-                              ?.closest(".card")
-                              ?.querySelectorAll("[data-vt-token-icon], [data-vt-token-name]")
-                              .forEach((node) => {
-                                node.removeAttribute("data-vt-token-icon");
-                                node.removeAttribute("data-vt-token-name");
-                              });
-                            rowEl?.querySelector(".asset-icon")?.setAttribute("data-vt-token-icon", "active");
-                            rowEl?.querySelector(".token-name-text")?.setAttribute("data-vt-token-name", "active");
-                            setActiveTokenMorphMint(tk.mint);
-                            void import("../TokenDetail/TokenDetail").then(() => {
-                              runViewTransition(
-                                () => navigate(to, { state: { tokenPreview: { ...tk, tokenAccount: "" } } }),
-                                { type: "token", from: "/dashboard", to },
-                              );
-                            });
-                          })}
-                        >
-                          <TokenIcon
-                            image={tk.image}
-                            symbol={tk.symbol}
-                            size={28}
-                            wrapperClassName="asset-icon apl"
-                            vtTokenIconActive={isMorphActive}
-                          />
-                          <div className="asset-info">
-                            <div className="asset-name">
-                              <span
-                                className="token-name-text"
-                                data-vt-token-name={isMorphActive ? "active" : undefined}
-                              >
-                                {tk.name}
-                              </span>
-                            </div>
-                            <div className="asset-sub">{tk.symbol}</div>
-                          </div>
-                          <div className="asset-balance-group">
-                            <div className="asset-balance" title={`${tk.uiAmount} ${tk.symbol}`}>{tk.uiAmount}</div>
-                            {usd != null && (
-                              <div className="asset-balance-usd">{formatUsd(usd)}</div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {hiddenCount > 0 && (
-                      <div className="token-more-row" {...rowButtonProps(() => navigate("/tokens"))}>
-                        <div className="asset-icon apl">
-                          <ArchIcon size={24} color="var(--color-usd)" />
-                        </div>
-                        <div className="token-more-label">
-                          + {hiddenCount} more token{hiddenCount !== 1 ? "s" : ""}
-                        </div>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="9 18 15 12 9 6" />
-                        </svg>
-                      </div>
-                    )}
-                  </>
-                );
-              })()
-            : showTokensError
-              ? <SectionError message="Couldn't load tokens" onRetry={retryLoad} />
-              : <SkeletonAssetRow />
-          }
-
-          {/* Runes -- Bitcoin-native fungible tokens. Each row
-              deep-links into the rune send flow. Omitted for the
-              common BTC-only wallet. */}
-          {runes && runes.length > 0 &&
-            runes.map((r) => (
-              <div
-                className="asset-row clickable"
-                key={r.rune_id}
-                {...rowButtonProps(() => navigate(`/rune/${encodeURIComponent(r.rune_id)}`))}
-                title={`View ${r.spaced_name}`}
+            {isTestnet ? (
+              <button
+                className="action-btn"
+                onClick={handleAirdrop}
+                disabled={airdropLoading || !archAddress}
+                aria-label={airdropLoading ? "Requesting test ARCH…" : "Get test ARCH"}
               >
-                <div className="asset-icon rune">
-                  {r.symbol && r.symbol.trim().length > 0 ? r.symbol : "\u00A4"}
-                </div>
-                <div className="asset-info">
-                  <div className="asset-name">{r.spaced_name}</div>
-                  <div className="asset-sub">Rune</div>
-                </div>
-                <div className="asset-balance" title={labelForRune(r)}>
-                  {formatRuneAmount(r.amount, r.divisibility, { maxFractionDigits: 8 })}
-                </div>
-              </div>
-            ))}
+                <ActionIcon>M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3Z</ActionIcon>
+                {airdropLoading ? "Requesting…" : "Test ARCH"}
+              </button>
+            ) : (
+              <button
+                className="action-btn"
+                onClick={() => navigate("/prime/fund")}
+                disabled={!canSign}
+                title={canSign ? "Move funds into Arch Prime" : watchOnlyTitle}
+              >
+                <ActionIcon>M3.5 16.5L9 11l4 3.5 7.5-8M16.5 6.5h4v4</ActionIcon>
+                Fund Prime
+              </button>
+            )}
+          </div>
+        )}
 
-          {/* Collectibles -- single row summarizing inscriptions, with
-              a thumbnail preview that taps through to the gallery.
-              Omitted when the address holds no inscriptions. */}
-          {thumbIndexer && inscriptions && inscriptions.length > 0 && (
-            <div
-              className="asset-row clickable collectibles-row"
-              {...rowButtonProps(() => navigate("/collectibles"))}
-              title="View all collectibles"
-            >
-              <div className="asset-icon collectibles">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="3" width="7" height="7" rx="1.5" />
-                  <rect x="14" y="3" width="7" height="7" rx="1.5" />
-                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
-                  <rect x="14" y="14" width="7" height="7" rx="1.5" />
-                </svg>
-              </div>
-              <div className="asset-info">
-                <div className="asset-name">Collectibles</div>
-                <div className="asset-sub">
-                  {inscriptions.length === 1
-                    ? "1 inscription"
-                    : `${inscriptions.length} inscriptions`}
-                </div>
-              </div>
-              <div className="inscription-gallery-thumbs">
-                {inscriptions.slice(0, 3).map((insc) => (
-                  <InscriptionThumb
-                    key={insc.id}
-                    indexer={thumbIndexer}
-                    summary={insc}
-                    size={36}
-                  />
-                ))}
-                {inscriptions.length > 3 && (
-                  <div
-                    className="inscription-gallery-more"
-                    title={`+${inscriptions.length - 3} more inscriptions`}
-                  >
-                    +{inscriptions.length - 3}
-                  </div>
+        {error && <ErrorBanner message={error} />}
+        {busySeconds !== null && (
+          <div className="warning-banner">
+            {busySeconds > 0 ? `Busy right now. Retrying in ${busySeconds}s…` : "Busy right now. Retrying…"}
+          </div>
+        )}
+        {activeAccount && <AddressGapNotice account={activeAccount} network={state.network} />}
+        {activeAccount && <LegacyAddressNotice account={activeAccount} network={state.network} />}
+
+        {walletEmpty && (
+          <button type="button" className="dashboard-empty-guide" onClick={() => navigate("/receive")}>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM14 13v4h3m4-4v4m-8 4h3m3-1h3" />
+            </svg>
+            <span>
+              <strong>Add funds to get started</strong>
+              {isTestnet ? "Receive test ARCH or test BTC" : "Receive ARCH or Bitcoin"}
+            </span>
+            <Chevron />
+          </button>
+        )}
+
+        {/* One column in the popup; assets beside activity in a wide side panel (>= 880px). */}
+        <div className="dashboard-grid">
+          <div className="dashboard-assets-col">
+            {/* Open positions come first. Without any, Prime is a link below the assets. */}
+            {primeActive && <PrimeSummaryCard portfolio={prime} />}
+
+            <section className="section">
+              <AssetTabs
+                label="Assets"
+                panelId="home-assets"
+                options={[{ id: "tokens", label: "Tokens" }, { id: "collectibles", label: "Collectibles" }]}
+                value={tab}
+                onSelect={setTab}
+              />
+              <div id="home-assets" role="tabpanel" aria-labelledby={`home-assets-${tab}`}>
+                {tab === "tokens" ? tokenList : (
+                  <Suspense fallback={<div className="spinner-center"><div className="spinner" /></div>}>
+                    <Collectibles embedded />
+                  </Suspense>
                 )}
               </div>
-              <svg
-                className="inscription-gallery-chevron"
-                width="16" height="16" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
-              >
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
+            </section>
+
+            {!primeActive && tab === "tokens" && <PrimeSummaryCard portfolio={prime} />}
+          </div>
+
+          <section className="section">
+            <div className="section-head">
+              <h2>Recent activity</h2>
+              <button type="button" className="link-btn" onClick={() => navigate("/history")}>
+                See all
+              </button>
             </div>
-          )}
-        </div>
-      </div>
-
-      </div>
-
-      {/* Recent activity -- progressive loading */}
-      <div className="section">
-        <div className="card-header">
-          <div className="section-title">Recent Activity</div>
-          <button className="btn btn-sm btn-secondary" onClick={() => navigate("/history")}>
-            View all
-          </button>
-        </div>
-        <div className="card">
-          {txsLoaded && recentTxs !== null ? (
-            recentTxs.length > 0 ? (
-              recentTxs!.map((tx) => (
-                <ActivityRow
-                  key={`${tx.type}-${tx.txid}`}
-                  tx={tx}
-                  variant="activity"
-                  btcUsd={btcUsd}
-                />
-              ))
+            {txsLoaded && recentTxs !== null ? (
+              recentTxs.length > 0 ? (
+                recentTxs.map((tx) => (
+                  <ActivityRow key={`${tx.type}-${tx.txid}`} tx={tx} btcUsd={btcUsd} />
+                ))
+              ) : (
+                <div className="section-empty">Your activity will show up here.</div>
+              )
+            ) : showTxsError ? (
+              <SectionError message="Couldn't load recent activity" onRetry={retryLoad} />
             ) : (
-              <div style={{ padding: 12, textAlign: "center", color: "var(--text-muted)", fontSize: 12 }}>
-                No recent transactions
-              </div>
-            )
-          ) : showTxsError ? (
-            <SectionError message="Couldn't load recent activity" onRetry={retryLoad} />
-          ) : (
+              <>
+                <SkeletonRow />
+                <SkeletonRow />
+                <SkeletonRow />
+              </>
+            )}
+          </section>
+        </div>
+      </div>
+
+      {openAsset === "arch" && (
+        <NativeAssetSheet
+          asset="arch"
+          balance={hidden ? "••••••" : archText === null ? "Unavailable" : `${formatAmountText(archText, 9)} ARCH`}
+          usd={null}
+          canSign={canSign}
+          onClose={() => setOpenAsset(null)}
+        >
+          <div className="btc-breakdown-row">
+            <span className="btc-breakdown-label">Network</span>
+            <span className="btc-breakdown-value">{isTestnet ? "Arch Testnet" : "Arch Mainnet"}</span>
+          </div>
+          <div className="btc-breakdown-row">
+            <span className="btc-breakdown-label">Used for</span>
+            <span className="btc-breakdown-value">Network fees on Arch</span>
+          </div>
+        </NativeAssetSheet>
+      )}
+      {openAsset === "btc" && (
+        <NativeAssetSheet
+          asset="btc"
+          balance={hidden ? "••••••" : btcTotal === null ? "Unavailable" : `${formatAmountText(formatBtcAmount(btcTotal))} BTC`}
+          usd={hidden ? null : btcUsdValue}
+          canSign={canSign}
+          onClose={() => setOpenAsset(null)}
+        >
+          <div className="btc-breakdown-row">
+            <span className="btc-breakdown-label">Network</span>
+            <span className="btc-breakdown-value">{isTestnet ? "Bitcoin Testnet4" : "Bitcoin Mainnet"}</span>
+          </div>
+          {!hidden && activeAccount && (
+            <BtcAddressBreakdown
+              records={btcAddresses.records}
+              byAddress={btcByAddress}
+              identity={btcAddresses.identity}
+              signerLabel={signerInfo(activeAccount).label}
+            />
+          )}
+          {!hidden && btcPending !== 0 && (
             <>
-              <SkeletonTxRow />
-              <SkeletonTxRow />
-              <SkeletonTxRow />
+              <div className="btc-breakdown-row">
+                <span className="btc-breakdown-label">Confirmed</span>
+                <span className="btc-breakdown-value">{formatBtcAmount(btcBalance ?? 0)}</span>
+              </div>
+              <div className="btc-breakdown-row">
+                <span className="btc-breakdown-label">Pending</span>
+                <span className={`btc-breakdown-value is-pending ${btcPending > 0 ? "incoming" : "outgoing"}`}>
+                  {btcPending > 0 ? "+" : ""}{formatBtcAmount(btcPending)}
+                </span>
+              </div>
             </>
           )}
-        </div>
-      </div>
-      </div>
-      </div>
+          {!hidden && btcProtected > 0 && (
+            <>
+              <div className="btc-breakdown-row">
+                <span className="btc-breakdown-label">Locked in inscriptions/runes</span>
+                <span className="btc-breakdown-value">{formatBtcAmount(btcProtected)}</span>
+              </div>
+              <div className="btc-breakdown-note">
+                Bitcoin that carries an inscription or a rune is kept out of BTC sends so you can't spend it by accident.
+              </div>
+            </>
+          )}
+        </NativeAssetSheet>
+      )}
     </>
   );
 }
-

@@ -1,5 +1,5 @@
 /* ───────────────────────── Physical Spring Curves & Surface Motion ─────────────────────────
-   Real CSS linear() spring curves, Receive badge sheen, staggered onboarding
+   Real CSS linear() spring curves, staggered onboarding
    choice entrance, Unlock keystroke ring pulse, and wrong-password shake.
    All decorative motion stays strictly inside prefers-reduced-motion: no-preference
    and never targets Approve, BlindSign, ExportKey, RecoveryPhrase, Recover,
@@ -43,35 +43,7 @@
   );
 }
 
-/* Receive primary icon badge sheen layer */
-.action-btn-primary .action-btn-icon {
-  position: relative;
-  overflow: hidden;
-}
-
-.action-btn-primary .action-btn-icon::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(
-    115deg,
-    transparent calc(var(--sheen-pos) - 28%),
-    color-mix(in oklch, #ffffff 42%, transparent) var(--sheen-pos),
-    transparent calc(var(--sheen-pos) + 28%)
-  );
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  /* Receive badge @property sheen sweep on hover */
-  @media (hover: hover) and (pointer: fine) {
-    .action-btn-primary:hover:not(:disabled) .action-btn-icon::after {
-      --sheen-pos: 240%;
-      transition: --sheen-pos 560ms var(--ease-settle);
-    }
-  }
-
   /* 40ms staggered linear() spring entrance for IntentStep / CreateMethodStep */
   .onboarding-choice-stagger > .onboarding-choice-card {
     animation: choice-spring-in 380ms var(--ease-spring-snappy) backwards;

@@ -1,5 +1,5 @@
 import { type FeeTier, type FeeTierId } from "../utils/btc-fee-tiers";
-import { formatBtcUsd } from "../utils/format";
+import { formatBtc, formatBtcUsd } from "../utils/format";
 
 interface BtcFeeTierPickerProps {
   tiers: FeeTier[];
@@ -7,7 +7,7 @@ interface BtcFeeTierPickerProps {
   /**
    * vsize of the prepared transaction in vBytes. Used to render a
    * per-tier estimated total fee. May be 0 (e.g. before the first
-   * prepare completes); in that case the cards only show sat/vB.
+   * prepare completes); in that case the cards only show the time.
    */
   vsize: number;
   /** Optional BTC/USD rate so the card can show "~$0.42". */
@@ -18,8 +18,8 @@ interface BtcFeeTierPickerProps {
 
 /**
  * Three-button BTC fee picker. Each button shows the tier label, a
- * rough ETA ("~10 min"), the rate in sat/vB, and (when we have a
- * vsize + USD price) an approximate total fee in BTC and USD. The
+ * rough ETA ("~10 min") and, once there is a vsize, the total fee in
+ * USD, or in BTC without a price. The rate in sat/vB is the tooltip. The
  * picker itself is presentation-only -- selection state is owned by
  * the caller (Send.tsx) so it can re-prepare the PSBT.
  */
@@ -33,11 +33,7 @@ export default function BtcFeeTierPicker({
 }: BtcFeeTierPickerProps) {
   return (
     <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(3, 1fr)",
-        gap: 8,
-      }}
+      className="fee-tiers"
       role="radiogroup"
       aria-label="Bitcoin fee priority"
     >
@@ -51,38 +47,15 @@ export default function BtcFeeTierPicker({
             type="button"
             role="radio"
             aria-checked={selected}
+            title={`${formatRate(tier.satPerVbyte)} sat/vB`}
             disabled={disabled}
             onClick={() => onSelect(tier.id)}
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "flex-start",
-              gap: 4,
-              padding: "10px 12px",
-              borderRadius: 8,
-              border: selected
-                ? "1px solid var(--color-primary)"
-                : "1px solid var(--border-field)",
-              background: selected
-                ? "var(--color-primary-tint)"
-                : "var(--surface-card)",
-              color: "var(--text-primary)",
-              cursor: disabled ? "not-allowed" : "pointer",
-              textAlign: "left",
-              opacity: disabled ? 0.6 : 1,
-            }}
           >
-            <span style={{ fontSize: 12, fontWeight: 600 }}>{tier.label}</span>
-            <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-              ~{formatEta(tier.etaMinutes)}
-            </span>
-            <span style={{ fontSize: 11 }}>
-              {formatRate(tier.satPerVbyte)} sat/vB
-            </span>
+            <strong>{tier.label}</strong>
+            <span>~{formatEta(tier.etaMinutes)}</span>
             {estFeeSats > 0 ? (
-              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                ≈ {estFeeSats.toLocaleString()} sats
-                {usdLabel ? ` (${usdLabel})` : ""}
+              <span>
+                {usdLabel ? `≈ ${usdLabel}` : formatBtc(estFeeSats)}
               </span>
             ) : null}
           </button>

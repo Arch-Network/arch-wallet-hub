@@ -100,16 +100,14 @@ test.describe("Motion", () => {
     await popup.reload();
   }
 
-  test("the active indicator travels and screens settle", async () => {
+  test("Home rises in and screens settle", async () => {
     await openWallet("/dashboard");
-    await expect(popup.locator(".action-btn")).toHaveCount(3);
+    await expect(popup.locator(".action-btn")).toHaveCount(4);
     expect(await takeMotion()).toContain("rise-in");
 
     await popup.locator(".app-nav").getByRole("button", { name: "Settings" }).click();
     await expect(popup.locator(".segmented").first()).toBeVisible();
-    const motion = await takeMotion();
-    expect(motion).toContain("left on ::before");
-    expect(motion).toContain("animate() on .app-body");
+    expect(await takeMotion()).toContain("animate() on .app-body");
   });
 
   test("recovery phrase and key export screens hold still", async () => {
@@ -127,7 +125,7 @@ test.describe("Motion", () => {
     await popup.getByRole("button", { name: "Copy phrase" }).click();
     expect(await takeMotion()).toEqual([]);
 
-    await openWallet("/settings");
+    await openWallet("/settings/security");
     await popup.getByRole("button", { name: "Show recovery phrase" }).click();
     await takeMotion();
     await popup.locator("#show-phrase-password").fill(PASSWORD);
@@ -191,6 +189,7 @@ test.describe("Motion", () => {
     await popup.locator(".action-btn", { hasText: "Receive" }).click();
     await popup.getByRole("tab", { name: "Arch" }).click();
     await popup.getByRole("button", { name: "Copy address" }).click();
+    await popup.getByRole("button", { name: "Back" }).click();
     await popup.locator(".app-nav").getByRole("button", { name: "Settings" }).click();
     await expect(popup.locator(".segmented").first()).toBeVisible();
     expect(await takeMotion()).toEqual([]);
@@ -259,7 +258,7 @@ test.describe("Motion", () => {
     await openWallet("/dashboard");
     const heroRolling = popup.locator(".balance-amount .rolling-number");
     await expect(heroRolling).toBeVisible();
-    await expect(heroRolling.locator(".sr-only")).toContainText("BTC");
+    await expect(heroRolling.locator(".sr-only")).toContainText("ARCH");
     await expect(heroRolling.locator(".rolling-number-reels")).toHaveAttribute("aria-hidden", "true");
     expect(await heroRolling.locator(".rolling-digit-track").count()).toBeGreaterThan(0);
 
@@ -284,7 +283,8 @@ test.describe("Motion", () => {
 
     await popup.locator("#unlock-password").fill("wrong-password-123");
     await popup.getByRole("button", { name: "Unlock", exact: true }).click();
-    await expect(popup.locator("#unlock-error")).toContainText("Incorrect password");
+    await expect(popup.locator("#unlock-error")).toContainText("That password didn't match. Check it and try again.");
+    await expect(popup.locator("#unlock-password")).toHaveValue("wrong-password-123");
     await expect(popup.locator(".unlock-vault-card")).toHaveClass(/has-error/);
     const motion = await takeMotion();
     expect(motion).toContain("unlock-vault-shake");
@@ -312,6 +312,8 @@ function recordMotion(): void {
   const moving = /^(top|left|width|height|opacity|transform)$/;
   const sample = () => {
     for (const animation of document.getAnimations()) {
+      // Tied to the scroll position: it moves only as far as the user scrolls.
+      if (animation.timeline !== document.timeline) continue;
       const effect = animation.effect as KeyframeEffect;
       if (animation instanceof CSSAnimation) {
         if (!busy.has(animation.animationName)) seen.add(animation.animationName);

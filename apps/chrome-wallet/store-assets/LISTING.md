@@ -10,27 +10,29 @@ Arch Wallet
 
 ## Short Description (132 characters max)
 
-Bitcoin, ARCH and APL tokens in one wallet for Arch Prime. Send, receive, swap and connect to apps on Arch Network.
+The store takes this from `description` in `wxt.config.ts`, so it changes with a release, not in the dashboard:
+
+Arch Network wallet for ARCH, APL tokens and Bitcoin
 
 ## Detailed Description
 
-Arch Wallet is a non-custodial browser extension for Arch Prime and Arch Network. Hold Bitcoin, ARCH and APL tokens, move them, and connect to apps from one place.
+Arch Wallet is a non-custodial browser extension for Arch Prime and Arch Network. Hold ARCH, Arch tokens and Bitcoin, move them, and connect to apps from one place.
 
 KEY FEATURES
 
-• Portfolio: see your Bitcoin, ARCH, token and Rune balances together, with US dollar values on mainnet for assets that have a price.
+• Portfolio: see your ARCH, token, Bitcoin and Rune balances together, with US dollar values on mainnet for assets that have a price.
 
-• Send and receive: send BTC, ARCH, APL tokens, Runes and inscriptions. Review the details before you sign, and receive with an address or QR code.
+• Send and receive: send ARCH, Arch tokens, BTC, Runes and inscriptions. Review the details before you sign, and receive with an address or QR code.
 
 • Swap: swap between Arch Bitcoin (aBTC) and Arch USD (aUSD) inside the wallet.
 
 • Collectibles: view your Bitcoin inscriptions and APL NFTs.
 
-• Activity: follow Bitcoin and Arch transactions in one history, with links to block explorers.
+• Activity: follow Arch and Bitcoin transactions in one history, with links to block explorers.
 
 • Your choice of sign-in: create a wallet with a passkey, an email code, an Ethereum or Solana wallet, or a 12-word recovery phrase. You can also import an existing recovery phrase, link Xverse, UniSat or Phantom, or watch an address.
 
-• Connect to apps: compatible apps can request a connection and ask you to approve transactions and signatures.
+• Connect to apps: compatible apps can request a connection and ask you to approve transactions and signatures. For Arch transactions, the wallet reads the transaction itself and shows what each step does before you sign.
 
 • Light and dark: follow your system theme or pick one, and open the wallet as a popup or in the side panel.
 
@@ -65,6 +67,17 @@ English
 
 https://github.com/Arch-Network/arch-wallet-hub/blob/main/PRIVACY_POLICY.md
 
+## Data Usage (Privacy tab)
+
+Keep these answers in step with `PRIVACY_POLICY.md`. Tick:
+
+- **Personally identifiable information:** the email address used for sign-in or recovery
+- **Financial and payment information:** public addresses, and transactions prepared through the Wallet Hub
+- **Authentication information:** emailed sign-in codes and session credentials. Passwords and recovery phrases are not sent to us
+- **Location:** the Wallet Hub's request logs include the IP address
+
+Leave the others unticked. All three certifications apply: data is not sold, not used for unrelated purposes, and not used for creditworthiness or lending.
+
 ## Single Purpose Description
 
 Arch Wallet serves a single purpose: it is a cryptocurrency wallet that lets users manage Bitcoin and Arch Network assets and connect to decentralized applications. The extension requires host_permissions on all URLs because it injects a JavaScript provider object (window.arch) into web pages so that Arch-compatible apps can communicate with the wallet.
@@ -73,7 +86,7 @@ Arch Wallet serves a single purpose: it is a cryptocurrency wallet that lets use
 
 Screenshots (1280x800, 24-bit PNG, recommended upload order):
 
-1. `screenshot-home-light.png`: portfolio value and actions
+1. `screenshot-home-light.png`: ARCH balance, actions and tokens
 2. `screenshot-home-dark.png`: asset list and recent activity
 3. `screenshot-send-light.png`: review step of an ARCH transfer
 4. `screenshot-activity-dark.png`: Bitcoin and Arch history

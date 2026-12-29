@@ -272,6 +272,8 @@ export interface AppState {
   accounts: WalletAccount[];
   /** Only in `StoredState`: a state with recovery phrases can't be passed off as this one. */
   localSeeds?: never;
+  /** Only in `StoredState`: optional BIP-39 passphrases for seed wallets. */
+  localPassphrases?: never;
   /** Only in `StoredState`. */
   spendLedger?: never;
   connectedSites: Record<string, ConnectedSite>;
@@ -314,8 +316,9 @@ export interface AppState {
  * site has spent recently. Only the service worker (`wallet-vault.ts`)
  * handles this type.
  */
-export type StoredState = Omit<AppState, "localSeeds" | "spendLedger"> & {
+export type StoredState = Omit<AppState, "localSeeds" | "localPassphrases" | "spendLedger"> & {
   localSeeds?: Record<string, string>;
+  localPassphrases?: Record<string, string>;
   spendLedger?: SpendLedger;
 };
 
@@ -453,7 +456,7 @@ export const DEFAULT_STATE: AppState = {
   schemaVersion: CURRENT_SCHEMA_VERSION,
   initialized: false,
   locked: true,
-  network: "testnet4",
+  network: "mainnet",
   activeAccountId: null,
   accounts: [],
   connectedSites: {},

@@ -56,10 +56,10 @@ export default function SubmittedTransfer({ initial, network, label }: Props) {
             }
           : {
               badge: "…",
-              title: "Submitted — confirming",
+              title: "Submitted. Confirming",
               detail: outcome.txid
                 ? "Waiting for the Arch network to confirm. Don't approve it again."
-                : "Wallet Hub didn't answer, so it may have been sent. Checking — don't approve it again.",
+                : "Wallet Hub didn't answer, so it may have been sent. Checking. Don't approve it again.",
             };
 
   return (

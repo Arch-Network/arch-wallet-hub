@@ -1,4 +1,6 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
+import { SanitizedMessageUtil, SystemInstruction } from "@arch-network/arch-sdk";
+import bs58 from "bs58";
 import { existsSync } from "node:fs";
 
 import {
@@ -169,7 +171,7 @@ test.describe("Failures the wallet must not hide", () => {
 
     indexer.recover();
     await popup.getByRole("button", { name: "Retry" }).click();
-    await expect(popup.locator(".send-asset-balance")).toHaveText([/^0\.00100000 BTC$/, /^5\.25\d* ARCH$/]);
+    await expect(popup.locator(".send-asset-balance")).toHaveText(["5.25", "0.001"]);
     await expect(popup.getByText("No tokens held")).toBeVisible();
     await expect(popup.getByRole("alert")).toHaveCount(0);
   });
@@ -237,6 +239,51 @@ test.describe("Failures the wallet must not hide", () => {
 
     await warning.getByRole("checkbox").check();
     await sign.click();
+    await settled(dapp).toEqual({ value: { signature64Hex: expect.stringMatching(/^[0-9a-f]{128}$/) } });
+  });
+
+  test("a transaction sent with its hash is shown, checked against the network and signed", async () => {
+    const [me, to] = [ACCOUNT.archAddress, ARCH_RECIPIENT].map((address) => bs58.decode(address));
+    const block = "bb".repeat(32);
+    const message = SanitizedMessageUtil.createSanitizedMessage(
+      [SystemInstruction.transfer(me!, to!, 2_500_000_000n)],
+      me!,
+      Buffer.from(block, "hex"),
+    );
+    if (typeof message === "string") throw new Error(message);
+    const hash = [...Buffer.from(new TextDecoder().decode(SanitizedMessageUtil.hash(message)), "hex")];
+    const bytes = [...SanitizedMessageUtil.serialize(message)];
+    const asked: unknown[] = [];
+    await context.route("https://rpc.testnet.arch.network/**", (route) => {
+      asked.push(route.request().postDataJSON().params);
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ result: {} }) });
+    });
+
+    await seed({});
+    const dapp = await openDapp(context);
+    const sign = (sent: number[]) =>
+      dapp.evaluate(
+        ([hash, sent]) => {
+          const w = window as any;
+          w.arch.signArchMessageHash(Uint8Array.from(hash!), Uint8Array.from(sent!)).then(
+            (value: unknown) => (w.__result = { value }),
+            (error: Error) => (w.__result = { error: error.message }),
+          );
+        },
+        [hash, sent],
+      );
+
+    // Another transaction under the same hash never reaches the user.
+    await sign([...bytes.slice(0, -1), 1]);
+    await settled(dapp).toEqual({ error: expect.stringContaining("doesn't match the hash to sign") });
+    await dapp.evaluate(() => delete (window as any).__result);
+
+    const approval = await approvalFor(context, () => sign(bytes));
+    await expect(approval.locator(".tx-step")).toContainText("2.5 ARCH");
+    await expect(approval.getByText("The transaction is only valid here.")).toBeVisible();
+    await expect(approval.getByRole("group", { name: /signing warning/i })).toHaveCount(0);
+    expect(asked).toContain(block);
+    await approval.getByRole("button", { name: "Approve" }).click();
     await settled(dapp).toEqual({ value: { signature64Hex: expect.stringMatching(/^[0-9a-f]{128}$/) } });
   });
 

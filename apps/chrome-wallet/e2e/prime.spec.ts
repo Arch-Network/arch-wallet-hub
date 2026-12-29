@@ -219,11 +219,11 @@ test.describe("Arch Prime read-only portfolio & badge alerts", () => {
     await expect(slimCard).toBeVisible();
     await expect(slimCard).toContainText("Mainnet only");
 
-    // Bottom nav has 6 tabs with Prime and NFTs
+    // Bottom nav has 5 tabs, Prime right after Home
     const navButtons = popup.locator(".app-nav button");
-    await expect(navButtons).toHaveCount(6);
+    await expect(navButtons).toHaveCount(5);
     await expect(navButtons.nth(1)).toHaveText("Prime");
-    await expect(navButtons.nth(3)).toHaveText("NFTs");
+    await expect(navButtons.nth(3)).toHaveText("Activity");
 
     await slimCard.click();
     await expect(popup.getByTestId("prime-testnet-notice")).toBeVisible();
@@ -292,7 +292,7 @@ test.describe("Arch Prime read-only portfolio & badge alerts", () => {
 
     const slimCard = popup.getByTestId("prime-summary-slim");
     await expect(slimCard).toBeVisible();
-    await expect(slimCard).toContainText("View perps & bridge");
+    await expect(slimCard).toContainText("Perps and lending");
 
     await slimCard.click();
     await expect(popup.getByTestId("prime-empty-state")).toBeVisible();

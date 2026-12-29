@@ -316,8 +316,8 @@ describe("one signature at a time", () => {
     const { send, ask, pendingRequestsStore } = await boot();
     const bridge = fakeBridge();
     const { value } = await ask("previewBtcWithdrawal", 20_000, DESTINATION);
-    vi.spyOn(pendingRequestsStore, "list").mockResolvedValue([{ id: "r", type: "SIGN_MESSAGE", windowId: 7 }] as never);
-    const answer = await send({ type: "PRIME_FUND", method: "confirm", args: [value.id] }, { ...PAGE, tab: { windowId: 7 } });
+    vi.spyOn(pendingRequestsStore, "list").mockResolvedValue([{ id: "r", type: "SIGN_MESSAGE", approvalTabId: 7 }] as never);
+    const answer = await send({ type: "PRIME_FUND", method: "confirm", args: [value.id] }, { ...PAGE, tab: { id: 7, windowId: 1 } });
     expect(answer.ok).toBe(false);
     expect(bridge.sentTo("/admit")).toEqual([]);
   });

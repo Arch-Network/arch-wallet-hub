@@ -49,6 +49,9 @@ describe("waiting on the passkey window", () => {
         remove: windowsRemove,
       },
       tabs: {
+        create: vi.fn(async () => ({ id: 11 })),
+        update: vi.fn(async () => ({ windowId: 7 })),
+        remove: vi.fn(async () => { windowOpen = false; }),
         get: vi.fn(async () => ({ status: "complete", url: PASSKEY_PAGE_URL })),
       },
       scripting: {
@@ -72,9 +75,13 @@ describe("waiting on the passkey window", () => {
 
     await vi.waitFor(() => expect(getPasskeyWait()).not.toBeNull());
     expect(notified).toHaveBeenCalledTimes(1);
+    expect(chrome.windows.create).toHaveBeenCalledWith({
+      url: PASSKEY_PAGE_URL, type: "popup", focused: true, width: 440, height: 640,
+    });
+    expect(chrome.tabs.create).not.toHaveBeenCalled();
 
     getPasskeyWait()!.focus();
-    expect(windowsUpdate).toHaveBeenCalledWith(7, { focused: true });
+    await vi.waitFor(() => expect(windowsUpdate).toHaveBeenCalledWith(7, { focused: true }));
 
     getPasskeyWait()!.cancel();
     const err = await outcome;
@@ -82,7 +89,8 @@ describe("waiting on the passkey window", () => {
 
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).toBe(PASSKEY_CANCELLED_MESSAGE);
-    expect(windowsRemove).toHaveBeenCalledWith(7);
+    expect(chrome.tabs.remove).toHaveBeenCalledWith(11);
+    expect(windowsRemove).not.toHaveBeenCalled();
     expect(getPasskeyWait()).toBeNull();
     expect(notified).toHaveBeenCalledTimes(2);
   });

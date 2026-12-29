@@ -4,10 +4,13 @@
  * Approve page, so a page that skips its own checks is what's tested.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { type Instruction, SanitizedMessageUtil, SystemInstruction } from "@arch-network/arch-sdk";
 import * as bitcoin from "bitcoinjs-lib";
+import bs58 from "bs58";
 import { deriveLocalTaprootAccounts } from "../../crypto/local-seed";
 import { stubExtensionStorage, stubWebLocks, walletAccount, walletState } from "../../state/__tests__/extension-realms";
 import type { SiteSpendingCaps, WalletAccount } from "../../state/types";
+import { archBytesHashHex } from "../../prime/arch-message";
 import { encodeForMessage } from "../vault-rpc";
 import { bootBackground, PASSWORD } from "./background-realm";
 
@@ -19,6 +22,10 @@ const HASH = "cd".repeat(32);
 const DAY = 24 * 60 * 60 * 1000;
 const TOKEN = { type: "SEND_TOKEN_TRANSFER", payload: { mint: "m", to: "t", amount: "5" } };
 const HASH_REQUEST = { type: "SIGN_ARCH_MESSAGE_HASH", payload: { messageHashHex: HASH } };
+const PREVIEWED_REQUEST = {
+  type: "SIGN_ARCH_MESSAGE_HASH",
+  payload: { messageHashHex: archBytesHashHex(Uint8Array.of(1, 2)), messageHex: "0102" },
+};
 const hex = (text: string) => Buffer.from(text).toString("hex");
 
 const seed: WalletAccount = {
@@ -50,8 +57,8 @@ beforeAll(async () => {
 });
 afterEach(() => vi.useRealTimers());
 
-const vault = async (method: string, args: unknown[], windowId?: number) =>
-  worker.fromApprove({ type: "WALLET_VAULT", method, args }, windowId);
+const vault = async (method: string, args: unknown[], approvalTabId?: number) =>
+  worker.fromApprove({ type: "WALLET_VAULT", method, args }, approvalTabId);
 /** A vault call that must succeed. */
 const ask = async (method: string, ...args: unknown[]) => {
   const response = await vault(method, args);
@@ -72,18 +79,19 @@ async function connect(caps?: SiteSpendingCaps) {
   /** What the site asks for, and what a wallet page can do about it. */
   const request = async (type: string, payload: unknown) => {
     const { requestId } = await worker.send({ type, payload, id: "m" }, { id: "ext", tab });
-    await vi.waitFor(async () => expect((await worker.pendingRequestsStore.get(requestId))?.windowId).toBeDefined());
-    const windowId = (await worker.pendingRequestsStore.get(requestId))!.windowId!;
+    await vi.waitFor(async () => expect((await worker.pendingRequestsStore.get(requestId))?.approvalTabId).toBeDefined());
+    const approvalTabId = (await worker.pendingRequestsStore.get(requestId))!.approvalTabId!;
     const claimId = crypto.randomUUID();
     const claim = (submitting = false) =>
       worker.fromApprove({ type: "CLAIM_REQUEST", requestId, claimId, submitting });
     return {
       id: requestId as string,
-      windowId,
+      approvalTabId,
+      windowId: (await chrome.tabs.get(approvalTabId)).windowId,
       claim,
       authorize: (password?: string) =>
         vault("authorizeRequest", password === undefined ? [requestId, claimId] : [requestId, claimId, password]),
-      signPayload: () => vault("signLocalArchPayload", [seed.id, seed.btcAddress, HASH], windowId),
+      signPayload: () => vault("signLocalArchPayload", [seed.id, seed.btcAddress, HASH], approvalTabId),
       release: () => worker.fromApprove({ type: "RELEASE_REQUEST", requestId, claimId }),
       answer: () => worker.fromApprove({ type: "APPROVE_REQUEST", requestId, claimId, result: { txid: "t" } }),
       reject: () => worker.fromApprove({ type: "REJECT_REQUEST", requestId }),
@@ -165,7 +173,7 @@ describe("an ARCH cap", () => {
     const sign = () =>
       worker.fromApprove(
         { type: "EXTERNAL_WALLET_REQUEST", request: { provider: "xverse", method: "signMessage", args: {} } },
-        r.windowId,
+        r.approvalTabId,
       );
     expect((await sign()).error).toMatch(REFUSED_WITHOUT_CAP_CHECK);
 
@@ -174,7 +182,7 @@ describe("an ARCH cap", () => {
     expect(
       await worker.fromApprove(
         { type: "EXTERNAL_WALLET_REQUEST", request: { provider: "xverse", method: "signMessage", args: {} } },
-        under.windowId,
+        under.approvalTabId,
       ),
     ).toEqual({ success: true, data: { signature: "s" } });
     expect((await worker.pendingRequestsStore.get(under.id))!.inFlight).not.toHaveProperty("refundable");
@@ -243,6 +251,55 @@ describe("an ARCH cap", () => {
   });
 });
 
+describe("an ARCH transaction the site built itself", () => {
+  const me = bs58.decode(KEYS.mainnet.archAddress);
+  const friend = new Uint8Array(32).fill(8);
+  const built = (...instructions: Instruction[]) => {
+    const message = SanitizedMessageUtil.createSanitizedMessage(instructions, me, new Uint8Array(32).fill(0xbb));
+    if (typeof message === "string") throw new Error(message);
+    const bytes = SanitizedMessageUtil.serialize(message);
+    return { messageHashHex: archBytesHashHex(bytes), messageHex: Buffer.from(bytes).toString("hex") };
+  };
+  const send = (lamports: bigint) => built(SystemInstruction.transfer(me, friend, lamports));
+  const authorize = async (site: Awaited<ReturnType<typeof connect>>, payload: object) => {
+    const r = await site.request("SIGN_ARCH_MESSAGE_HASH", payload);
+    await r.claim();
+    return (await r.authorize()).value;
+  };
+
+  it("counts what it sends and its fee, together with transfers", async () => {
+    await ask("setNetwork", "mainnet");
+    try {
+      const site = await connect({ spendingLimitSatsPerDay: 20_000 });
+      expect(await authorize(site, send(4_000n))).toEqual(OK);
+      expect((await site.spend("6000")).decision).toEqual(OK);
+      expect(await authorize(site, send(1n))).toMatchObject({
+        code: "CAP_EXCEEDED",
+        asset: "arch",
+        recentAmount: "15000",
+        requestedAmount: "5001",
+      });
+      // It can't spend Bitcoin.
+      expect(await authorize(await connect({ btcSpendingLimitSatsPerDay: 0 }), send(1n))).toEqual(OK);
+    } finally {
+      await ask("setNetwork", "testnet4");
+    }
+  });
+
+  it("needs the password when it does more than send ARCH, or on Testnet", async () => {
+    const password = { ok: false, code: "PASSWORD_REQUIRED", kind: "arch-tx" };
+    const caps = { spendingLimitSatsPerDay: 1_000_000 };
+    expect(await authorize(await connect(caps), send(1n))).toEqual(password);
+    await ask("setNetwork", "mainnet");
+    try {
+      const more = built(SystemInstruction.transfer(me, friend, 1n), SystemInstruction.assign(me, friend));
+      expect(await authorize(await connect(caps), more)).toEqual(password);
+    } finally {
+      await ask("setNetwork", "testnet4");
+    }
+  });
+});
+
 describe("a spend that never happened", () => {
   it.each(["release", "reject"] as const)("is given back on %s, unless something was signed", async (undo) => {
     const site = await connect({ spendingLimitSatsPerDay: 1000 });
@@ -292,6 +349,7 @@ describe("what the caps can't measure", () => {
   const unreadable: Array<[string, string, { type: string; payload: unknown }]> = [
     ["a token transfer", "token", TOKEN],
     ["an Arch transaction hash", "blind", HASH_REQUEST],
+    ["a previewed Arch transaction", "arch-tx", PREVIEWED_REQUEST],
     ["a hash passed off as a message", "blind", { type: "SIGN_MESSAGE", payload: { message: hex(HASH) } }],
     ["a message of raw bytes", "blind", { type: "SIGN_MESSAGE", payload: { message: "00ff00ff" } }],
     [
@@ -518,4 +576,20 @@ it("a locked wallet authorizes nothing", async () => {
   await r.claim();
   expect(await r.authorize()).toMatchObject({ ok: false, error: { name: "KeystoreLockedError" } });
   await worker.keystore.unlock(PASSWORD);
+});
+
+describe("an Arch transaction sent with its hash", () => {
+  it("never reaches the user when it isn't the one behind the hash", async () => {
+    const { tab } = await connect();
+    const { payload } = PREVIEWED_REQUEST;
+    for (const messageHex of ["0103", "zz", 5, null]) {
+      const answer = await worker.send(
+        { type: "SIGN_ARCH_MESSAGE_HASH", payload: { ...payload, messageHex }, id: "m" },
+        { id: "ext", tab },
+      );
+      expect(answer).toMatchObject({ success: false });
+      expect(answer.error).toContain("SIGN_ARCH_MESSAGE_HASH refused");
+      expect(answer.requestId).toBeUndefined();
+    }
+  });
 });

@@ -242,7 +242,7 @@ describe("SendInscription", () => {
   it("shows the fee in BTC once on the review screen", async () => {
     const el = await renderPage();
     await goToReview(el);
-    expect(el.textContent).toContain("1,234 sats (0.00001234 BTC)");
+    expect(el.textContent).toContain("0.00001234 BTC");
     expect(el.textContent).not.toContain("BTC BTC");
   });
 

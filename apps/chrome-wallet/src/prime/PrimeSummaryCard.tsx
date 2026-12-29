@@ -7,9 +7,8 @@ import {
   healthLabel,
   healthToneClass,
 } from "./format";
-import { usePrimePortfolio } from "./usePrimePortfolio";
-import { useWallet } from "../hooks/useWallet";
-import { isWatchAccount } from "../state/types";
+import type { PrimePortfolioSnapshot } from "./types";
+import type { UsePrimePortfolioResult } from "./usePrimePortfolio";
 import "./PrimeSummaryCard.css";
 
 function ChevronRight() {
@@ -31,43 +30,28 @@ function ChevronRight() {
   );
 }
 
+/** Something is at stake in Arch Prime: a balance, a position, or a transfer on its way. */
+export function hasPrimeActivity(snapshot: PrimePortfolioSnapshot | null): boolean {
+  if (snapshot?.status !== "ok") return false;
+  const { account, pendingBridgeCount } = snapshot;
+  return (account !== null && (account.positions.length > 0 || account.equity > 0)) || pendingBridgeCount > 0;
+}
+
 /**
- * Compact Arch Prime summary mounted on Dashboard.
- * Shows full equity/health metrics when active on Mainnet; falls back to
- * a slim 1-line link to /prime when flat, on Testnet, loading, or errored.
- * A signing wallet on Mainnet also gets a shortcut to /prime/fund.
+ * Arch Prime on Home: equity and health while there is something there,
+ * else (nothing yet, Testnet, loading, or a failed read) one line to /prime.
  */
-export default function PrimeSummaryCard() {
+export default function PrimeSummaryCard({ portfolio }: { portfolio: UsePrimePortfolioResult }) {
   const navigate = useNavigate();
-  const { snapshot, loading } = usePrimePortfolio();
-  const { activeAccount } = useWallet();
+  const { snapshot, loading } = portfolio;
 
-  const canFund =
-    (snapshot?.status === "ok" || snapshot?.status === "empty") && activeAccount !== null && !isWatchAccount(activeAccount);
-  const fundButton = canFund && (
-    <button
-      type="button"
-      className="btn btn-secondary btn-sm prime-summary-fund"
-      onClick={() => navigate("/prime/fund")}
-      data-testid="prime-summary-fund"
-    >
-      Deposit / Fund
-    </button>
-  );
-
-  const account = snapshot?.account ?? null;
-  const hasRichSummary =
-    snapshot?.status === "ok" &&
-    ((account !== null && (account.positions.length > 0 || account.equity > 0)) ||
-      (snapshot.pendingBridgeCount ?? 0) > 0);
-
-  if (!hasRichSummary) {
+  if (!snapshot || !hasPrimeActivity(snapshot)) {
     const subLabel =
       snapshot?.status === "testnet"
         ? "Mainnet only"
         : loading
-          ? "Loading..."
-          : "View perps & bridge";
+          ? "Loading…"
+          : "Perps and lending";
     return (
       <div className="section">
         <button
@@ -87,11 +71,11 @@ export default function PrimeSummaryCard() {
             <ChevronRight />
           </div>
         </button>
-        {fundButton}
       </div>
     );
   }
 
+  const account = snapshot.account;
   const tone = healthToneClass(snapshot.health);
   const posCount = account?.positions.length ?? 0;
   const pnl = account?.unrealizedPnl ?? 0;
@@ -147,7 +131,6 @@ export default function PrimeSummaryCard() {
           )}
         </div>
       </button>
-      {fundButton}
     </div>
   );
 }

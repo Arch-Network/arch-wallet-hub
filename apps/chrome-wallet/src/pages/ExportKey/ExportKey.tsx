@@ -1,5 +1,5 @@
 /**
- * Show a Turnkey wallet's seed phrase or account private key.
+ * Show a Turnkey wallet's recovery phrase or account private key.
  *
  * The secret is decrypted inside https://export.turnkey.com. This page
  * stamps the export with the user's signing session and never reads the
@@ -15,7 +15,7 @@ import { verifyFreshlyForExport } from "../../session/export-verification";
 import SessionBootstrapper from "../../session/SessionBootstrapper";
 import BackBar from "../../components/BackBar";
 import { isTurnkeyAccount, type WalletAccount } from "../../state/types";
-import { isInSidePanel, openWalletPopup } from "../../utils/runtime-context";
+import { isInSidePanel, isInToolbarPopup, openWalletPopup } from "../../utils/runtime-context";
 import {
   TURNKEY_EXPORT_IFRAME_URL,
   revealAccountKey,
@@ -64,13 +64,13 @@ export default function ExportKey() {
     try {
       // Export always re-verifies (passkey tap / email code), so a
       // passkey wallet always needs the prompt the side panel can't show.
-      if (account.authMethod === "passkey" && isInSidePanel()) {
+      if (account.authMethod === "passkey" && (isInSidePanel() || isInToolbarPopup())) {
         await openWalletPopup({
           path: "/export",
           query: { material },
         });
         setPhase("intro");
-        setError("Continue in the popup window. The side panel can't show the passkey prompt.");
+        setError("Continue in the wallet tab. The side panel can't show the passkey prompt.");
         return;
       }
       // Fresh verification even if a signing session is live: a session
@@ -153,41 +153,35 @@ export default function ExportKey() {
   if (!activeAccount || !isTurnkeyAccount(activeAccount)) {
     return (
       <>
-        <BackBar onBack={() => navigate("/settings")} />
-        <div className="page-header" style={{ marginBottom: 16 }}>
-          <h2 className="page-title">Export</h2>
-          <div className="page-subtitle">
+        <BackBar title="Export" onBack={() => navigate("/settings/security")} />
+        <p className="page-subtitle">
             Passkey and email wallets only. A linked wallet keeps its keys where it was created
-          </div>
-        </div>
+          </p>
       </>
     );
   }
 
-  const noun = material === "key" ? "private key" : "seed phrase";
-  const title = material === "key" ? "Private key" : material === "seed" ? "Seed phrase" : "Export";
+  const noun = material === "key" ? "private key" : "recovery phrase";
+  const title = material === "key" ? "Private key" : material === "seed" ? "Recovery phrase" : "Export";
 
   return (
     <>
-      <BackBar onBack={() => navigate(material ? "/export" : "/settings")} disabled={phase === "working"} />
-      <div className="page-header" style={{ marginBottom: 16 }}>
-        <h2 className="page-title">{title}</h2>
-        <div className="page-subtitle">
+      <BackBar title={title} onBack={() => navigate(material ? "/export" : "/settings/security")} disabled={phase === "working"} />
+      <p className="page-subtitle">
           {material
             ? `Anyone with this ${noun} can spend this address`
             : "Take this wallet to another device"}
-        </div>
-      </div>
+        </p>
 
       {!material && (
         <div className="card">
           <button type="button" className="key-material-choice" onClick={() => navigate("/export?material=seed")}>
-            Seed phrase
+            Recovery phrase
             <span>12 words for the whole wallet</span>
           </button>
           <button type="button" className="key-material-choice" onClick={() => navigate("/export?material=key")}>
             Private key
-            <span>WIF for this Taproot address</span>
+            <span>WIF for your Bitcoin address</span>
           </button>
         </div>
       )}

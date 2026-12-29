@@ -1,3 +1,5 @@
+import { generateMnemonic } from "@scure/bip39";
+import { wordlist } from "@scure/bip39/wordlists/english";
 import { describe, it, expect } from "vitest";
 import * as bitcoin from "bitcoinjs-lib";
 import * as ecc from "@bitcoinerlab/secp256k1";
@@ -33,6 +35,7 @@ describe("local-seed", () => {
     expect(validateMnemonicPhrase("")).toBe(false);
     expect(validateMnemonicPhrase("not a valid mnemonic phrase at all")).toBe(false);
     expect(validateMnemonicPhrase("abandon abandon abandon")).toBe(false);
+    expect(validateMnemonicPhrase(TEST_MNEMONIC.split(" ").join(", "))).toBe(true);
   });
 
   it("derives canonical BIP-86 mainnet Taproot address (BIP-86 vector)", () => {
@@ -62,6 +65,13 @@ describe("local-seed", () => {
     expect(
       ecc.verifySchnorr(hexToBytes(digestHex), outputKey, hexToBytes(sigHex)),
     ).toBe(true);
+  });
+
+  it.each([[15, 160], [18, 192], [21, 224]])("still signs for a %i-word phrase an earlier build imported", (words, bits) => {
+    const phrase = generateMnemonic(wordlist, bits);
+    expect(phrase.split(" ")).toHaveLength(words);
+    const { btcAddress } = deriveLocalTaprootAccount(phrase, "mainnet");
+    expect(signLocalArchPayload(phrase, btcAddress, "ab".repeat(32))).toMatch(/^[0-9a-f]{128}$/);
   });
 
   it("rejects non-32-byte payload in signLocalArchPayload", () => {

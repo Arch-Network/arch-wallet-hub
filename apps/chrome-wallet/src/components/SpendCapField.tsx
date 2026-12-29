@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import { WrongPasswordError } from "../crypto/keystore-public";
+import PasswordInput from "./PasswordInput";
 
 interface Props {
   title: string;
@@ -97,17 +98,15 @@ export default function SpendCapField({ title, description, unit, inputMode, val
           <label className="input-label" htmlFor={`${id}-password`}>
             Wallet password
           </label>
-          <input
+          <PasswordInput
             id={`${id}-password`}
-            className="input"
-            type="password"
             autoComplete="current-password"
             autoFocus
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? `${id}-error` : undefined}
-            style={{ width: "100%", boxSizing: "border-box", marginBottom: 8 }}
+            style={{ marginBottom: 8 }}
           />
           <div style={{ display: "flex", gap: 8 }}>
             <button
