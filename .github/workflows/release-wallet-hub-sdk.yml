@@ -16,6 +16,7 @@ permissions: {}
 
 jobs:
   publish:
+    # npm requires a GitHub-hosted runner for publish --provenance.
     runs-on: ubuntu-latest
     permissions:
       contents: read
