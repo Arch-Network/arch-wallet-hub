@@ -12,13 +12,13 @@ function makeServiceWithMockClient(createSubOrgImpl: ReturnType<typeof vi.fn>) {
 }
 
 describe("TurnkeyService.createSubOrganizationWithWalletApiKey", () => {
-  it("creates a V4 sub-org with secp256k1 API key and no authenticators or email for Ethereum", async () => {
+  it("creates a V8 sub-org with secp256k1 API key and no authenticators or email for Ethereum", async () => {
     const createSubOrganization = vi.fn().mockResolvedValue({
       activity: {
         id: "act-eth-1",
         status: "ACTIVITY_STATUS_COMPLETED",
         result: {
-          createSubOrganizationResultV4: {
+          createSubOrganizationResultV8: {
             subOrganizationId: "suborg-eth-1",
             rootUserIds: ["root-eth-1"],
             wallet: {
@@ -56,7 +56,7 @@ describe("TurnkeyService.createSubOrganizationWithWalletApiKey", () => {
 
     expect(createSubOrganization).toHaveBeenCalledTimes(1);
     const callArg = createSubOrganization.mock.calls[0][0];
-    expect(callArg.type).toBe("ACTIVITY_TYPE_CREATE_SUB_ORGANIZATION_V4");
+    expect(callArg.type).toBe("ACTIVITY_TYPE_CREATE_SUB_ORGANIZATION_V8");
     expect(callArg.organizationId).toBe("parent-org-1");
     expect(callArg.parameters.rootUsers).toEqual([
       {
@@ -69,18 +69,19 @@ describe("TurnkeyService.createSubOrganizationWithWalletApiKey", () => {
           },
         ],
         authenticators: [],
+        oauthProviders: [],
       },
     ]);
     expect(callArg.parameters.rootUsers[0].userEmail).toBeUndefined();
   });
 
-  it("creates a V4 sub-org with ed25519 API key for Solana", async () => {
+  it("creates a V8 sub-org with ed25519 API key for Solana", async () => {
     const createSubOrganization = vi.fn().mockResolvedValue({
       activity: {
         id: "act-sol-1",
         status: "ACTIVITY_STATUS_COMPLETED",
         result: {
-          createSubOrganizationResultV4: {
+          createSubOrganizationResultV8: {
             subOrganizationId: "suborg-sol-1",
             rootUserIds: ["root-sol-1"],
             wallet: {
@@ -111,8 +112,23 @@ describe("TurnkeyService.createSubOrganizationWithWalletApiKey", () => {
     expect(res.subOrganizationId).toBe("suborg-sol-1");
     expect(res.walletId).toBe("wallet-sol-1");
     const callArg = createSubOrganization.mock.calls[0][0];
-    expect(callArg.parameters.rootUsers[0].apiKeys[0].curveType).toBe("API_KEY_CURVE_ED25519");
-    expect(callArg.parameters.rootUsers[0].authenticators).toEqual([]);
+    expect(callArg.type).toBe("ACTIVITY_TYPE_CREATE_SUB_ORGANIZATION_V8");
+    expect(callArg.parameters.rootUsers).toEqual([
+      {
+        userName: "ext-user-2",
+        apiKeys: [
+          {
+            apiKeyName: "solana-wallet-auth",
+            publicKey: "cd".repeat(32),
+            curveType: "API_KEY_CURVE_ED25519",
+          },
+        ],
+        authenticators: [],
+        oauthProviders: [],
+      },
+    ]);
+    expect(res.rootUserId).toBe("root-sol-1");
+    expect(res.addresses).toEqual(["bc1psolwalletaddr"]);
   });
 
   it("throws if the Turnkey activity does not complete", async () => {
