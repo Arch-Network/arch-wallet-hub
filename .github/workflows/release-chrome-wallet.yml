@@ -21,7 +21,7 @@ permissions: {}
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
     # Job-level env so EVERY build invocation (incl. the rebuild that
@@ -139,7 +139,7 @@ jobs:
 
   github-release:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: write
     steps:
@@ -176,7 +176,7 @@ jobs:
 
   chrome-web-store:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     if: ${{ !inputs.skip_cws }}
     # Publishing reaches every user's browser (--auto-publish). Configure
     # required reviewers on this environment and move the CWS_* secrets
@@ -250,7 +250,7 @@ jobs:
   alert-on-failure:
     needs: [build, github-release, chrome-web-store]
     if: ${{ failure() }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       issues: write
     steps:

@@ -16,7 +16,7 @@ permissions: {}
 jobs:
   secret-scan:
     name: Gitleaks secret scan
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: read
     steps:
@@ -64,7 +64,7 @@ jobs:
     # heavier and can be noisy, so it runs on the weekly schedule / on
     # manual dispatch instead of blocking PRs.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: read
     steps:
@@ -95,7 +95,7 @@ jobs:
 
   lockfile-lint:
     name: Lockfile integrity (lockfile-lint)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: read
     strategy:
@@ -142,7 +142,7 @@ jobs:
 
   npm-audit:
     name: npm audit (per workspace)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: read
     strategy:
@@ -179,7 +179,7 @@ jobs:
 
   actionlint:
     name: actionlint
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: read
     steps:

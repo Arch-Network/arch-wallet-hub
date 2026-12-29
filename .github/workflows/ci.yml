@@ -20,7 +20,7 @@ concurrency:
 jobs:
   sdk:
     name: wallet-hub-sdk (typecheck, build, test)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
       contents: read
     defaults:
@@ -46,7 +46,7 @@ jobs:
 
   hub:
     name: wallet-hub-api (typecheck, build, test)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
     steps:
@@ -83,7 +83,7 @@ jobs:
 
   extension:
     name: chrome-wallet (typecheck, test, build)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: read
     steps:

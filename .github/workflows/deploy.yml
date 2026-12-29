@@ -29,7 +29,7 @@ jobs:
   build-and-deploy:
     # Manual runs can be started from any branch; only main deploys.
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
