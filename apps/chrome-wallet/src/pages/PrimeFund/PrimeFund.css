@@ -19,6 +19,23 @@
   padding-inline: 6px;
 }
 
+.prime-fund-options {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.prime-fund-options summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+
+.prime-fund-options a {
+  color: var(--text-primary);
+  display: block;
+  padding: 8px 0;
+  text-decoration: underline;
+}
+
 .prime-fund-step {
   display: flex;
   flex-direction: column;
