@@ -82,6 +82,8 @@ describe("Solana funding before the aUSD deposit", () => {
     expect(links.map((link) => link.href)).toEqual([
       "https://www.bitpont.com/swap/sol/usdc/#swap-workspace",
       "https://www.bitpont.com/bridge/polygon/usdc/solana/usdc/#bridgeTicket",
+      "https://www.bitpont.com/bridge/arbitrum/usdc/solana/usdc/#bridgeTicket",
+      "https://www.bitpont.com/bridge/evm-56/usdc/solana/usdc/#bridgeTicket",
     ]);
     for (const link of links) {
       expect(link.target).toBe("_blank");
@@ -112,14 +114,14 @@ describe("Solana funding before the aUSD deposit", () => {
     await toggle(false);
     await toggle(true);
     expect(read).toHaveBeenCalledTimes(2);
-    expect(host.querySelectorAll("a")).toHaveLength(2);
+    expect(host.querySelectorAll("a")).toHaveLength(4);
   });
 
   it("discards the old minimum while away and waits for a new check on return", async () => {
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     render();
     await toggle(true);
-    expect(host.querySelectorAll("a")).toHaveLength(2);
+    expect(host.querySelectorAll("a")).toHaveLength(4);
     expect(host.textContent).toContain("12.5 USDC");
 
     visibility.mockReturnValue("hidden");

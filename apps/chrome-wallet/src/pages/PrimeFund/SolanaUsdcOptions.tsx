@@ -68,6 +68,12 @@ function CheckedOptions({ route }: { route: AusdRoute }) {
       <a href="https://www.bitpont.com/bridge/polygon/usdc/solana/usdc/#bridgeTicket" target="_blank" rel="noopener noreferrer">
         Bridge Polygon USDC to Solana ↗
       </a>
+      <a href="https://www.bitpont.com/bridge/arbitrum/usdc/solana/usdc/#bridgeTicket" target="_blank" rel="noopener noreferrer">
+        Bridge Arbitrum USDC to Solana ↗
+      </a>
+      <a href="https://www.bitpont.com/bridge/evm-56/usdc/solana/usdc/#bridgeTicket" target="_blank" rel="noopener noreferrer">
+        Bridge Binance-Peg USDC on BNB Smart Chain to Solana ↗
+      </a>
     </>
   );
 }
