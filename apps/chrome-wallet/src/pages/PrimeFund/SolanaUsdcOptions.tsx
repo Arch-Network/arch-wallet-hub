@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { funding } from "../../prime/funding-client";
 import type { AusdRoute } from "../../prime/funding-types";
 import { formatBaseUnits } from "../../utils/amount-display";
@@ -16,8 +16,20 @@ export default function SolanaUsdcOptions({ route, enabled }: Props) {
 
 function FundingDisclosure({ route }: { route: AusdRoute }) {
   const [open, setOpen] = useState(false);
+
+  // An external quote can outlive the deposit terms. Recheck only when the user expands again.
+  useEffect(() => {
+    if (!open) return;
+    const closeIfHidden = () => {
+      if (document.visibilityState === "hidden") setOpen(false);
+    };
+    closeIfHidden();
+    document.addEventListener("visibilitychange", closeIfHidden);
+    return () => document.removeEventListener("visibilitychange", closeIfHidden);
+  }, [open]);
+
   return (
-    <details className="prime-fund-options" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="prime-fund-options" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Need USDC on Solana?</summary>
       {open && <CheckedOptions route={route} />}
     </details>

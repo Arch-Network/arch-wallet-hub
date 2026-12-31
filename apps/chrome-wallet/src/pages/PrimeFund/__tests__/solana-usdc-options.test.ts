@@ -45,6 +45,7 @@ describe("Solana funding before the aUSD deposit", () => {
 
   afterEach(() => {
     act(() => root.unmount());
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -112,6 +113,29 @@ describe("Solana funding before the aUSD deposit", () => {
     await toggle(true);
     expect(read).toHaveBeenCalledTimes(2);
     expect(host.querySelectorAll("a")).toHaveLength(2);
+  });
+
+  it("discards the old minimum while away and waits for a new check on return", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    render();
+    await toggle(true);
+    expect(host.querySelectorAll("a")).toHaveLength(2);
+    expect(host.textContent).toContain("12.5 USDC");
+
+    visibility.mockReturnValue("hidden");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(host.querySelector("details")!.open).toBe(false);
+    expect(host.querySelector("a")).toBeNull();
+    expect(host.textContent).not.toContain("12.5 USDC");
+
+    visibility.mockReturnValue("visible");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(read).toHaveBeenCalledTimes(1);
+    read.mockResolvedValueOnce({ ...active, depositsPaused: true });
+    await toggle(true);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(host.querySelector("a")).toBeNull();
+    expect(host.textContent).toContain("Deposits are paused");
   });
 
   it("ignores a late success after reopening on a paused route", async () => {
