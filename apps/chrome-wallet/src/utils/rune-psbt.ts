@@ -21,14 +21,7 @@
  * order keeps the approval-screen preview consistent and makes
  * test golden values stable.
  *
- * Fee + size estimation:
- *   - We run coin-select with an initial 1-input fee estimate
- *   - Re-estimate with actual input count
- *   - Re-select once with the bumped fee (a single refinement
- *     iteration is sufficient -- the size delta from an extra
- *     input is ~57.5 vbytes, which at typical fee rates of 5-30
- *     sat/vB is ~300-1700 sats; if the first selection had ANY
- *     headroom this won't need another iteration)
+ * Fee: coins are selected again until the fee covers every input picked.
  */
 import * as bitcoin from "bitcoinjs-lib";
 import * as ecc from "@bitcoinerlab/secp256k1";
@@ -130,34 +123,24 @@ export async function buildUnsignedRunePsbt(
     }
   }
 
-  // First pass: assume 1 input for the fee estimate, then refine.
-  let estimatedFee = Math.ceil(estimateRuneTxSize(1) * feeRate);
-  let selection = selectUtxosForRuneSend({
-    utxos,
-    targetRuneId: runeId,
-    targetAmount: amount,
-    recipientDustSats: RUNE_OUTPUT_DUST_SATS,
-    changeDustSats: CHANGE_DUST_SATS,
-    feeSats: estimatedFee
-  });
-
-  // Second pass with the actual input count. If this needs another
-  // input than the first pass picked, the larger fee (and possibly
-  // the new input's value) is reflected in the resulting selection.
-  const firstInputCount =
-    selection.runedInputs.length + selection.btcInputs.length;
-  estimatedFee = Math.ceil(estimateRuneTxSize(firstInputCount) * feeRate);
-  selection = selectUtxosForRuneSend({
-    utxos,
-    targetRuneId: runeId,
-    targetAmount: amount,
-    recipientDustSats: RUNE_OUTPUT_DUST_SATS,
-    changeDustSats: CHANGE_DUST_SATS,
-    feeSats: estimatedFee
-  });
-
-  const inputCount =
-    selection.runedInputs.length + selection.btcInputs.length;
+  // Every input adds to the fee, and a larger fee can need another input,
+  // so select again until the fee covers the inputs picked.
+  const select = (inputs: number) =>
+    selectUtxosForRuneSend({
+      utxos,
+      targetRuneId: runeId,
+      targetAmount: amount,
+      recipientDustSats: RUNE_OUTPUT_DUST_SATS,
+      changeDustSats: CHANGE_DUST_SATS,
+      feeSats: Math.ceil(estimateRuneTxSize(inputs) * feeRate)
+    });
+  let selection = select(1);
+  let inputCount = selection.runedInputs.length + selection.btcInputs.length;
+  for (let paidFor = 1; inputCount > paidFor; ) {
+    paidFor = inputCount;
+    selection = select(paidFor);
+    inputCount = selection.runedInputs.length + selection.btcInputs.length;
+  }
   const finalFee = Math.ceil(estimateRuneTxSize(inputCount) * feeRate);
   const changeSats = selection.totalInputSats - RUNE_OUTPUT_DUST_SATS - finalFee;
 

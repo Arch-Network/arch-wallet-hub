@@ -45,6 +45,8 @@ const MIN_FALLBACK_FEE_RATE = 5;
  * 50,000-sat output can never be selected as fee fodder over a plain
  * 10,000-sat output.
  *
+ * `feeSats` can be a function of the input count, since each input adds to the fee.
+ *
  * Two failure modes, distinguishable by error code:
  *   - INSUFFICIENT_SPENDABLE_BTC: spendable subset alone can't cover
  *     target+fee, but protected UTXOs would have. Caller is expected
@@ -60,12 +62,12 @@ const MIN_FALLBACK_FEE_RATE = 5;
 export function selectUtxos(
   utxos: BtcUtxo[],
   targetSats: number,
-  feeSats: number
+  feeSats: number | ((inputCount: number) => number)
 ): { selected: BtcUtxo[]; totalInput: number } {
   const { spendable, spendableSats, protectedSats } =
     partitionByProtection(utxos);
 
-  const needed = targetSats + feeSats;
+  const neededWith = (inputCount: number) => targetSats + (typeof feeSats === "number" ? feeSats : feeSats(inputCount));
   const sorted = [...spendable].sort((a, b) => b.value - a.value);
   const selected: BtcUtxo[] = [];
   let total = 0;
@@ -73,9 +75,10 @@ export function selectUtxos(
   for (const utxo of sorted) {
     selected.push(utxo);
     total += utxo.value;
-    if (total >= needed) break;
+    if (total >= neededWith(selected.length)) break;
   }
 
+  const needed = neededWith(Math.max(selected.length, 1));
   if (total < needed) {
     // Caller can distinguish the two failure modes by the error code:
     // if some protected UTXOs would have unblocked the send, point
@@ -138,12 +141,10 @@ export async function buildUnsignedPsbt(params: BuildPsbtParams): Promise<BuildP
     }
   }
 
-  const estimatedFee = Math.ceil(estimateTxSize(1, 2) * feeRate);
-  const { selected, totalInput } = selectUtxos(utxos, amountSats, estimatedFee);
-
-  const actualSize = estimateTxSize(selected.length, 2);
-  const actualFee = Math.ceil(actualSize * feeRate);
-  const changeSats = totalInput - amountSats - actualFee;
+  const feeWith = (inputs: number, outputs: number) => Math.ceil(estimateTxSize(inputs, outputs) * feeRate);
+  // Enough for the inputs picked and the recipient. A change output pays for itself below.
+  const { selected, totalInput } = selectUtxos(utxos, amountSats, (inputs) => feeWith(inputs, 1));
+  const changeSats = totalInput - amountSats - feeWith(selected.length, 2);
 
   const psbt = new bitcoin.Psbt({ network });
 
@@ -164,7 +165,8 @@ export async function buildUnsignedPsbt(params: BuildPsbtParams): Promise<BuildP
   // this is non-standard and would prevent the tx from relaying,
   // so we drop the change output and fold it into the fee.
   const changeDust = dustThresholdForAddress(fromAddress);
-  if (changeSats > changeDust) {
+  const hasChange = changeSats > changeDust;
+  if (hasChange) {
     psbt.addOutput({ address: fromAddress, value: BigInt(changeSats) });
   }
 
@@ -174,9 +176,10 @@ export async function buildUnsignedPsbt(params: BuildPsbtParams): Promise<BuildP
     fromAddress,
     toAddress,
     amountSats,
-    feeSats: actualFee,
+    // What the transaction really pays, including change too small to return.
+    feeSats: totalInput - amountSats - (hasChange ? changeSats : 0),
     feeRate,
-    changeSats: changeSats > changeDust ? changeSats : 0,
+    changeSats: hasChange ? changeSats : 0,
     inputCount: selected.length
   };
 }
