@@ -35,14 +35,14 @@ The script will:
 2. Create an app:
    ```bash
    curl -X POST http://localhost:3005/v1/platform/apps \
-     -H "X-API-Key: $PLATFORM_ADMIN_API_KEY" \
+     -H "X-Admin-Api-Key: $PLATFORM_ADMIN_API_KEY" \
      -H "Content-Type: application/json" \
      -d '{"name": "Test App"}'
    ```
 3. Create an API key for the app:
    ```bash
    curl -X POST http://localhost:3005/v1/platform/apps/{appId}/api-keys \
-     -H "X-API-Key: $PLATFORM_ADMIN_API_KEY" \
+     -H "X-Admin-Api-Key: $PLATFORM_ADMIN_API_KEY" \
      -H "Content-Type: application/json" \
      -d '{"name": "Test Key"}'
    ```
