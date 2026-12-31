@@ -95,6 +95,25 @@ describe("isProtectedUtxo", () => {
     ).toBe(true);
   });
 
+  it.each([
+    ["a numeric rune amount", { runes: [{ rune_id: "1:1", amount: 5 }] }],
+    ["a rune with no amount", { runes: [{ rune_id: "1:1" }] }],
+    ["a pending rune with no amount", { risky_runes: [{ rune_id: "1:1" }] }],
+    ["an empty amount", { runes: [{ rune_id: "1:1", amount: "" }] }],
+    ["a null rune entry", { runes: [null] }],
+    ["runes that aren't a list", { runes: { rune_id: "1:1" } }],
+    ["inscriptions that aren't a list", { inscriptions: { id: "x" } }],
+  ])("protects a UTXO with %s", (_name, extra) => {
+    const u = { ...plain(100), ...extra } as unknown as BtcUtxo;
+    expect(isProtectedUtxo(u)).toBe(true);
+    expect(partitionByProtection([u]).spendable).toEqual([]);
+  });
+
+  it.each([{ runes: null, inscriptions: null }, { runes: [{ rune_id: "1:1", amount: 0 }] }])(
+    "leaves %j spendable",
+    (extra) => expect(isProtectedUtxo({ ...plain(100), ...extra } as unknown as BtcUtxo)).toBe(false),
+  );
+
   it("handles a UTXO carrying BOTH inscriptions AND runes", () => {
     const u: BtcUtxo = {
       txid: "x",

@@ -5,6 +5,7 @@ import type { BtcUtxo, IndexerClient } from "./indexer";
 import { partitionByProtection } from "./btc-protection";
 import { dustThresholdForAddress } from "./btc-dust";
 import { requireRecipientAddress } from "./btc-address";
+import { loadBtcUtxos } from "./btc-utxos";
 
 // bitcoinjs-lib v6 needs an ECC backend wired in for taproot helpers.
 // `@bitcoinerlab/secp256k1` is a pure-JS implementation that works in
@@ -52,9 +53,8 @@ const MIN_FALLBACK_FEE_RATE = 5;
  *   - INSUFFICIENT_BALANCE: total balance (spendable + protected) is
  *     also under target+fee. Plain "not enough BTC" failure.
  *
- * Behavior on legacy / unenriched UTXO lists is unchanged: when no
- * UTXO carries protection metadata, partitionByProtection returns
- * the entire list as spendable and selection proceeds as before.
+ * Expects outputs from `loadBtcUtxos`, which refuses a list whose asset
+ * data is missing.
  */
 /** Exported for unit tests; `buildUnsignedPsbt` is the production entry. */
 export function selectUtxos(
@@ -121,8 +121,8 @@ export async function buildUnsignedPsbt(params: BuildPsbtParams): Promise<BuildP
   const network = networkFromAddress(fromAddress);
   const toAddress = requireRecipientAddress(params.toAddress, network);
 
-  const utxos = await indexer.getBtcAddressUtxos(fromAddress);
-  if (!Array.isArray(utxos) || utxos.length === 0) {
+  const utxos = await loadBtcUtxos(indexer, fromAddress);
+  if (utxos.length === 0) {
     const err = new Error("No UTXOs available for this address");
     (err as any).code = "NO_UTXOS";
     throw err;

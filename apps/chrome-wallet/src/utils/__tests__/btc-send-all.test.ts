@@ -15,6 +15,7 @@ const inscribed = (value: number, txid: string): BtcUtxo => ({
 function indexerWith(utxos: BtcUtxo[]): IndexerClient {
   return {
     getBtcAddressUtxos: async () => utxos,
+    getBtcAddressSummary: async () => ({ spendable_value: 0, protected_value: 0 }),
     getBtcFeeEstimates: async () => ({}),
   } as unknown as IndexerClient;
 }

@@ -45,6 +45,7 @@ function makeUtxo(
 function mockIndexer(utxos: BtcUtxo[], feeRate = 5) {
   return {
     getBtcAddressUtxos: async () => utxos,
+    getBtcAddressSummary: async () => ({ spendable_value: 0, protected_value: 0 }),
     getBtcFeeEstimates: async () => ({ "1": feeRate, "3": feeRate, "6": feeRate })
   } as any;
 }

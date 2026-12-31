@@ -65,6 +65,7 @@ import {
   selectPsbtInputsToSign,
 } from "../../utils/psbt-checks";
 import { collectPsbtInputAssets, hasPsbtInputAssets, withRuneMetadata, type PsbtInputAssets } from "../../utils/psbt-assets";
+import { loadBtcUtxos } from "../../utils/btc-utxos";
 import { PsbtAssetsNotice } from "./PsbtAssetsNotice";
 import { signerForAccount } from "../../signers/Signer";
 import { isExternalAccount, isWatchAccount, type NetworkId, type WalletAccount } from "../../state/types";
@@ -1034,7 +1035,7 @@ export default function Approve() {
     (async () => {
       if (!address) throw new Error("This account has no address on the selected network.");
       const indexer = await getIndexer();
-      const utxos = await indexer.getBtcAddressUtxos(address);
+      const utxos = await loadBtcUtxos(indexer, address);
       const psbt = parsePsbt(psbtCheck.psbt);
       assertSignedInputsAreNetworkUtxos(psbt, inputsToSign, utxos);
       return withRuneMetadata(collectPsbtInputAssets(psbt, inputsToSign, utxos), () =>

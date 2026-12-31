@@ -29,6 +29,7 @@ import type { BtcFeeEstimates, IndexerClient } from "./indexer";
 import { dustThresholdForAddress } from "./btc-dust";
 import { selectUtxosForInscriptionSend } from "./inscription-coin-select";
 import { requireRecipientAddress } from "./btc-address";
+import { loadBtcUtxos } from "./btc-utxos";
 
 const MIN_FALLBACK_FEE_RATE = 5;
 
@@ -80,6 +81,8 @@ export interface BuildInscriptionPsbtResult {
   feeRate: number;
   inputCount: number;
   btcInputCount: number;
+  /** Other inscriptions on the same output, which go to the recipient too. */
+  otherInscriptionIds: string[];
 }
 
 export async function buildUnsignedInscriptionPsbt(
@@ -90,8 +93,8 @@ export async function buildUnsignedInscriptionPsbt(
   const network = networkFromAddress(fromAddress);
   const toAddress = requireRecipientAddress(params.toAddress, network);
 
-  const utxos = await indexer.getBtcAddressUtxos(fromAddress);
-  if (!Array.isArray(utxos) || utxos.length === 0) {
+  const utxos = await loadBtcUtxos(indexer, fromAddress);
+  if (utxos.length === 0) {
     const err = new Error("No UTXOs available for this address");
     (err as any).code = "NO_UTXOS";
     throw err;
@@ -176,6 +179,9 @@ export async function buildUnsignedInscriptionPsbt(
     feeSats: finalFee,
     feeRate,
     inputCount,
-    btcInputCount: selection.btcInputs.length
+    btcInputCount: selection.btcInputs.length,
+    otherInscriptionIds: (selection.inscribedUtxo.inscriptions ?? [])
+      .map((i) => i?.id || "Unknown inscription")
+      .filter((id) => id !== inscriptionId)
   };
 }

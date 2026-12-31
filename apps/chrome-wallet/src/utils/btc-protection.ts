@@ -15,11 +15,9 @@
  * the same helpers can be used by selectUtxos (hot path), Dashboard
  * balance display, and tests with mocked UTXO arrays.
  *
- * Mainnet fallback: when the upstream indexer hasn't enriched UTXOs
- * yet (no inscriptions / runes / risky_runes fields), every UTXO is
- * treated as plain BTC. This is the "safe mode" for installs where
- * mainnet sync is still in progress -- worse-case behavior matches
- * the pre-protection wallet exactly.
+ * Asset data that can't be read counts as protected. A list that simply
+ * leaves it out looks the same as plain BTC here, so anything that spends
+ * must load its outputs through `loadBtcUtxos`, which checks for that.
  */
 import type { BtcUtxo } from "./indexer";
 
@@ -33,28 +31,26 @@ export type ProtectionReason =
   | { kind: "rune"; count: number }
   | { kind: "risky_rune"; count: number };
 
-function inscriptionCount(utxo: BtcUtxo): number {
-  const arr = utxo.inscriptions;
-  return Array.isArray(arr) ? arr.length : 0;
+/** Absent on plain outputs. Any other shape we don't know counts as one asset. */
+function entriesOf(value: unknown): unknown[] {
+  if (value === undefined || value === null) return [];
+  return Array.isArray(value) ? value : [value];
 }
 
-function nonZeroRuneCount(runes: BtcUtxo["runes"]): number {
-  if (!Array.isArray(runes)) return 0;
-  // Defensive: filter out zero-balance rune entries. The indexer
-  // doesn't ship these today (verified on testnet), but a 0-amount
-  // entry would otherwise lock a plain UTXO. BigInt cast keeps us
-  // safe for u128 amounts encoded as decimal strings.
-  let n = 0;
-  for (const r of runes) {
-    if (!r || typeof r.amount !== "string") continue;
-    try {
-      if (BigInt(r.amount) > 0n) n += 1;
-    } catch {
-      // Garbage amount string: treat as protected (defensive).
-      n += 1;
-    }
-  }
-  return n;
+function inscriptionCount(utxo: BtcUtxo): number {
+  return entriesOf(utxo.inscriptions).length;
+}
+
+/**
+ * Rune entries that hold something, or that can't be read. Only an entry
+ * that clearly says zero is skipped: spending an output by mistake loses
+ * the runes for good, while keeping one back only delays a send.
+ */
+function nonZeroRuneCount(runes: unknown): number {
+  return entriesOf(runes).filter((entry) => {
+    const amount = (entry as { amount?: unknown } | null)?.amount;
+    return !(amount === 0 || (typeof amount === "string" && /^0+$/.test(amount)));
+  }).length;
 }
 
 /**
