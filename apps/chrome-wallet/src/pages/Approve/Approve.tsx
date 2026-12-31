@@ -86,7 +86,6 @@ import {
 } from "../../session/ensure-signing-session";
 import SessionBootstrapper from "../../session/SessionBootstrapper";
 import { getPasskeyWait, subscribePasskeyWait } from "../../session/passkey-wait";
-import { ARCH_PRIME_APP_URL } from "../../prime/types";
 import { assessOriginRisk, hostnameFromOrigin } from "../../utils/phishing";
 import { resolveName, resolvePrimaryName } from "../../utils/name-service";
 import {
@@ -1073,12 +1072,9 @@ export default function Approve() {
     setPsbtLargeOutflowAck(false);
   }, [requestId, selectedAccountId, psbtDecode.summary?.netUserSats]);
 
+  // No origin is exempt, Arch Prime included: code injected there could
+  // otherwise get any transaction signed with one ordinary-looking click.
   const signsUnread = useMemo(() => request !== null && isBlindSignRequest(request), [request]);
-  // Arch Prime's exact origin skips the warning for a request that comes
-  // without its transaction, which is all it sends until arch-prime#2190.
-  // What the wallet can read is judged the same for every site.
-  const trustsUnread =
-    request?.origin === ARCH_PRIME_APP_URL && ((request.payload as any)?.messageHex ?? null) === null;
 
   // A site can send the transaction along with its hash. It is only shown
   // once it is proven to be the transaction behind the hash being signed.
@@ -1116,9 +1112,7 @@ export default function Approve() {
   const signingRisk: SigningRisk | null = !signsUnread
     ? null
     : !archTx.preview
-      ? trustsUnread
-        ? null
-        : "blind"
+      ? "blind"
       : !archTx.preview.complete
         ? "partial"
         : archTx.preview.dangerous
